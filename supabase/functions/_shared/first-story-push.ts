@@ -7,8 +7,8 @@
  * people whose first story fell in the last 24 h, with the guide off, never sent before, with push
  * on and outside the quiet hours (item 5). This module FIRST records every valid candidate with
  * `drive.mark_first_story_push_sent`, and only after that write sends each one through the one push
- * path (the `send` of `_shared/push-send.ts`, in process, #1046). The kind is outside every cap
- * (`PUSH_KINDS.first_story.outsideCaps`), so the gate asks consent and nothing else.
+ * path (the `send` of `_shared/push-send.ts`, in process, #1046), where the gate asks consent and
+ * the quiet hours.
  *
  * Mark before send is the decision of #1072 (item 3.n.3, once in a life by the person's id): at most
  * once. Sending first and marking after repeated the push every hour, up to the end of the 24 h
@@ -19,14 +19,22 @@
  * Once in a life also needs two runs never to overlap: the cron is hourly and a run ends inside the
  * wall clock of an Edge Function, far below the hour.
  *
- * The copy is `copy`'s, transcribed from `docs/design/copy/push-2026-11.md`, section B: the same
- * text for the guest and the new account, no variable, no hours, no order to turn the guide on.
+ * The text is the campaign's (`drive.push_campaign_bundle('first_story')`, epic #1312), variant
+ * `default`, no variable, read once per run: switched off, nobody is marked and nothing leaves; a
+ * person with no text in any language of the fallback is not marked either, and is counted.
  *
  * Pure: no remote import and no `Deno` global, so `_tests/first-story-push.test.ts` drives it.
  * Logs carry counts and error codes, never a user id or the text.
  */
 import { type DriveRpc, singleGateOutcome } from './push-gate.ts';
-import { normalizeCopyLang, type RankingCopyLang } from './ranking-comm-i18n.ts';
+import {
+  type CampaignCopy,
+  type CampaignSkipReason,
+  campaignSendField,
+  logCampaignSkip,
+  readActiveCampaign,
+  resolveCampaignCopy,
+} from './push-campaign.ts';
 
 /** `data.type` of the piece, and the kind the gate knows. */
 export const FIRST_STORY_TYPE = 'first_story';
@@ -34,51 +42,21 @@ export const FIRST_STORY_TYPE = 'first_story';
 /** Free in every tier (BR-COMUNICACAO-008 item 4). */
 export const FIRST_STORY_DEEPLINK = 'tuggi://map';
 
-/** `first_story.push.title` and `first_story.push.body`. */
-export const FIRST_STORY_COPY: Readonly<Record<RankingCopyLang, { title: string; body: string }>> = {
-  pt: {
-    title: 'Sua primeira história no Tuggi',
-    body: 'Parabéns, a descoberta começou. Continue explorando: o mapa mostra o que mais tem na sua região.',
-  },
-  en: {
-    title: 'Your first story on Tuggi',
-    body: 'Congrats, your discoveries start here. Keep exploring: the map shows what else is in your area.',
-  },
-  es: {
-    title: 'Tu primera historia en Tuggi',
-    body: 'Felicidades, empezaste a descubrir. Sigue explorando: el mapa te muestra qué más hay en tu región.',
-  },
-  fr: {
-    title: 'Ta première histoire avec Tuggi',
-    body: "Bravo, la découverte commence. Continue d'explorer, la carte montre ce qu'il y a d'autre dans ta région.",
-  },
-  it: {
-    title: 'La tua prima storia con Tuggi',
-    body: "Complimenti, la scoperta è iniziata. Continua a esplorare: la mappa mostra cos'altro c'è nella tua zona.",
-  },
-  de: {
-    title: 'Deine erste Geschichte mit Tuggi',
-    body: 'Glückwunsch, es geht los. Entdecke weiter: Die Karte zeigt, was es in deiner Region noch gibt.',
-  },
-};
-
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** People sent to at the same time, the width of the weekly sender. */
 export const SEND_CONCURRENCY = 10;
 
-/** The copy for `drive.profiles.language` as stored; outside the six it reads English (item 11). */
-export function firstStoryCopy(language: unknown): { title: string; body: string } {
-  return FIRST_STORY_COPY[normalizeCopyLang(typeof language === 'string' ? language : null)];
-}
+/** The one variant of the campaign. */
+export const FIRST_STORY_VARIANT = 'default';
 
 /** The one-person `/send` body, the same body `firebase-push-notification/send` takes. */
-export function firstStorySendBody(userId: string, language: unknown): Record<string, unknown> {
-  const copy = firstStoryCopy(language);
+export function firstStorySendBody(userId: string, copy: CampaignCopy): Record<string, unknown> {
   return {
     type: 'user',
     userIds: [userId],
     push_kind: FIRST_STORY_TYPE,
+    campaign: campaignSendField(copy.campaign),
     notification: {
       title: copy.title,
       body: copy.body,
@@ -108,6 +86,10 @@ export interface FirstStoryReport {
   outcomes: Record<FirstStoryOutcome, number>;
   /** Rows without a valid `user_id`: not sent. */
   invalid: number;
+  /** `ok`, or why the campaign sent nothing this run (switched off, unreadable, unknown). */
+  campaign: 'ok' | CampaignSkipReason;
+  /** Valid candidates with no text in their language, English or Portuguese: not marked, not sent. */
+  no_copy: number;
   /** Rows `mark_first_story_push_sent` wrote, before any send. */
   marked: number;
   /**
@@ -129,7 +111,6 @@ function outcomeOf(status: number, answer: unknown): FirstStoryOutcome {
     case 'sent':
       return 'sent';
     case 'denied':
-    case 'inactive':
       return 'denied';
     case 'not_delivered':
       return 'not_delivered';
@@ -138,9 +119,9 @@ function outcomeOf(status: number, answer: unknown): FirstStoryOutcome {
   }
 }
 
-async function deliver(deps: FirstStoryDeps, userId: string, language: unknown): Promise<FirstStoryOutcome> {
+async function deliver(deps: FirstStoryDeps, userId: string, copy: CampaignCopy): Promise<FirstStoryOutcome> {
   try {
-    const { status, body } = await deps.send(firstStorySendBody(userId, language));
+    const { status, body } = await deps.send(firstStorySendBody(userId, copy));
     const outcome = outcomeOf(status, body);
     if (outcome === 'failed') {
       deps.log(`[first-story-push] send failed: status=${status} gate=${singleGateOutcome(body) ?? 'none'}`);
@@ -182,6 +163,8 @@ export async function runFirstStoryPush(deps: FirstStoryDeps): Promise<FirstStor
     candidates: rows.length,
     outcomes: { sent: 0, denied: 0, not_delivered: 0, failed: 0 },
     invalid: 0,
+    campaign: 'ok',
+    no_copy: 0,
     marked: 0,
     unmarked: 0,
   };
@@ -197,7 +180,23 @@ export async function runFirstStoryPush(deps: FirstStoryDeps): Promise<FirstStor
     if (!people.has(row.user_id)) people.set(row.user_id, row.language);
   }
 
-  const entries = [...people.entries()];
+  const entries: Array<[string, CampaignCopy]> = [];
+  if (people.size > 0) {
+    const read = await readActiveCampaign(deps.drive, FIRST_STORY_TYPE, deps.log);
+    if (!read.ok) {
+      report.campaign = read.reason;
+      deps.log(`[first-story-push] ${JSON.stringify(report)}`);
+      return report;
+    }
+    for (const [userId, language] of people) {
+      const resolved = resolveCampaignCopy(read.bundle, FIRST_STORY_VARIANT, language);
+      if (resolved.ok) entries.push([userId, resolved.copy]);
+      else {
+        report.no_copy += 1;
+        logCampaignSkip(deps.log, FIRST_STORY_TYPE, resolved.reason);
+      }
+    }
+  }
   if (entries.length > 0) {
     const marked = await mark(deps, entries.map(([userId]) => userId));
     if (marked === null) {
@@ -210,8 +209,8 @@ export async function runFirstStoryPush(deps: FirstStoryDeps): Promise<FirstStor
 
   for (let i = 0; i < entries.length; i += SEND_CONCURRENCY) {
     await Promise.all(
-      entries.slice(i, i + SEND_CONCURRENCY).map(async ([userId, language]) => {
-        report.outcomes[await deliver(deps, userId, language)] += 1;
+      entries.slice(i, i + SEND_CONCURRENCY).map(async ([userId, copy]) => {
+        report.outcomes[await deliver(deps, userId, copy)] += 1;
       })
     );
   }

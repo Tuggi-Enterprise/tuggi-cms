@@ -9,11 +9,12 @@ import { getSecretKey } from '../_shared/supabase-client.ts';
 // que `isOwnMachineKey` aceita. BR-COMUNICACAO-012, BR-USUARIO-043.
 import { requireAdmin } from '../_shared/auth-middleware.ts';
 // BR-COMUNICACAO-019 item 3.i (#1071, operator 2026-11-02): the summary of yesterday is a push
-// again, beside the opening notice, outside every cap. The ranking pieces ride the same window.
-// Both pass the one gate (`_shared/push-gate.ts`) through the sender of `_shared/push-send.ts`,
-// called in process: a call per person to `/send` over HTTP spends the Supabase budget of
-// function-to-function calls (#1046).
-import { readActiveWindowDays, readUserActive, singleGateOutcome } from '../_shared/push-gate.ts';
+// again, beside the opening notice. The ranking pieces ride the same window. Both pass the one
+// gate (`_shared/push-gate.ts`) through the sender of `_shared/push-send.ts`, called in process: a
+// call per person to `/send` over HTTP spends the Supabase budget of function-to-function calls
+// (#1046). Their texts and switches are the campaigns of the CMS (epic #1312), read once per run.
+import { type DriveRpc, readActiveWindowDays, readUserActive, singleGateOutcome } from '../_shared/push-gate.ts';
+import { type BundleRead, type CampaignCopy, campaignSendField, logCampaignSkip, readActiveCampaign } from '../_shared/push-campaign.ts';
 import { createPushSender } from '../_shared/push-send.ts';
 import { composeDailySummaryPush, DAILY_SUMMARY_TYPE, dailySummarySendBody } from '../_shared/daily-push-i18n.ts';
 // The ranking pieces of #747 ride THIS daily window and never schedule one of their own —
@@ -24,16 +25,12 @@ import {
   dailyWindowStep,
   RANKING_PUSH_TYPE,
   RANKING_PUSH_TYPES,
+  rankingPushCopy,
   type RankingDecision,
   type RankingPiece,
   type RecipientConsent,
   type ScoreboardWeekRow,
 } from '../_shared/ranking-communication.ts';
-import {
-  normalizeCopyLang,
-  rankingCopyVars,
-  resolveRankingPushCopy,
-} from '../_shared/ranking-comm-i18n.ts';
 // The e-mail plan — the four gates of BR-COMUNICACAO-017, pure and tested in
 // `tests/api/ranking-email.test.ts`. This file resolves the audience and delivers; it decides
 // nothing about who is mailable.
@@ -498,6 +495,17 @@ Deno.serve(async (req) => {
       }
     };
     const today = new Date().toISOString().split('T')[0];
+    // One read of each campaign per run, and only of the ones a person of this run needs.
+    const campaignReads = new Map<string, Promise<BundleRead>>();
+    const campaignOf = (kind: string): Promise<BundleRead> => {
+      let read = campaignReads.get(kind);
+      if (!read) {
+        read = readActiveCampaign(driveClient as unknown as DriveRpc, kind, (line) => console.log(`[${requestId}] ${line}`));
+        campaignReads.set(kind, read);
+      }
+      return read;
+    };
+    const campaignLog = (line: string) => console.log(`[${requestId}] ${line}`);
     let rankingSent = 0;
     let dailySent = 0;
 
@@ -509,46 +517,47 @@ Deno.serve(async (req) => {
       // retry) already had it; an attempt count that could not be read counts as a pass, because a
       // second summary is worse than none. Both counts zero: nothing to tell, nothing leaves.
       if (attemptsSoFar === 0) {
-        const daily = composeDailySummaryPush(user.language, user.heard_count, user.missed_count);
-        if (daily) {
-          const outcome = await pushOutcome(dailySummarySendBody(user.user_id, daily, today), DAILY_SUMMARY_TYPE);
+        const campaign = await campaignOf(DAILY_SUMMARY_TYPE);
+        const daily = campaign.ok
+          ? composeDailySummaryPush(campaign.bundle, user.language, user.heard_count, user.missed_count)
+          : null;
+        if (daily && !daily.ok) {
+          logCampaignSkip(campaignLog, DAILY_SUMMARY_TYPE, daily.reason);
+          tally(DAILY_SUMMARY_TYPE, daily.reason);
+        } else if (daily) {
+          const outcome = await pushOutcome(dailySummarySendBody(user.user_id, daily.copy, today), DAILY_SUMMARY_TYPE);
           tally(DAILY_SUMMARY_TYPE, outcome);
           if (outcome === 'sent') dailySent += 1;
         }
       }
 
       // One piece per person per day, the most perishable (BR-COMUNICACAO-012 item 1.4.e), and
-      // whether it may leave NOW is the gate's: cap, quiet hours, consent (BR-COMUNICACAO-019).
+      // whether it may leave NOW is the gate's: quiet hours and consent (BR-COMUNICACAO-019).
       const decision = ranking.byUserId.get(user.user_id);
-      const rankingLang = normalizeCopyLang(user.language);
-      const rankingCopy = decision
-        ? resolveRankingPushCopy(
-            decision.piece,
-            rankingLang,
-            // `{{rank}}` arrives already formatted as the ordinal of `rankingLang`, and
-            // `{{count}}` only exists for whoever has a measured live streak — see
-            // `rankingCopyVars`. Both are facts about this recipient and nobody else.
-            rankingCopyVars(decision.piece, rankingLang, {
+      let rankingCopy: CampaignCopy | null = null;
+      if (decision) {
+        const campaign = await campaignOf(RANKING_PUSH_TYPE[decision.piece]);
+        // `{{rank}}` arrives already formatted as the ordinal of the language the text leaves in,
+        // and `{{count}}` only exists for whoever has a measured live streak — see
+        // `rankingCopyVars`. Both are facts about this recipient and nobody else.
+        const resolved = campaign.ok
+          ? rankingPushCopy(decision.piece, campaign.bundle, user.language, {
               rank: decision.rank,
               points: decision.points,
               streakDays: ranking.streakDaysByUserId.get(user.user_id) ?? null,
             })
-          )
-        : null;
-
-      // Copy missing = the piece does NOT leave. Nothing else takes the slot any more.
-      if (decision && !rankingCopy) {
-        console.log(
-          `[${requestId}] 🔇 ranking: '${decision.piece}' has no copy in ` +
-          `'${rankingLang}' — piece withheld.`
-        );
+          : null;
+        if (resolved?.ok) rankingCopy = resolved.copy;
+        // Copy missing or campaign off = the piece does NOT leave. Nothing else takes the slot.
+        else if (resolved) logCampaignSkip(campaignLog, RANKING_PUSH_TYPE[decision.piece], resolved.reason);
       }
 
       const rankingPayload = rankingCopy && decision ? {
         type: 'user',
         userIds: [user.user_id],
-        // The kind the gate counts (`_shared/push-gate.ts`, `PUSH_KINDS`).
+        // The kind the gate knows (`_shared/push-gate.ts`, `PUSH_KINDS`).
         push_kind: RANKING_PUSH_TYPE[decision.piece],
+        campaign: campaignSendField(rankingCopy.campaign),
         notification: {
           title: rankingCopy.title,
           body: rankingCopy.body,
@@ -578,7 +587,7 @@ Deno.serve(async (req) => {
 
       tally(kind, outcome);
       if (outcome === 'sent') rankingSent += 1;
-      // The gate answered "denied" at the first evaluation of the day (quiet hours or cap), so the
+      // The gate answered "denied" at the first evaluation of the day (quiet hours or consent), so the
       // piece is evaluated once more on the next hourly run, from scratch:
       // a streak that stopped being true by then is not chosen again (BR-COMUNICACAO-019 item 5).
       const step = dailyWindowStep(outcome, attemptsSoFar);

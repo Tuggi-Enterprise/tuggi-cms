@@ -25,11 +25,12 @@ import {
 } from './fcm-errors.ts';
 import {
   emptyGateTally,
+  parsePushCampaign,
   parsePushKind,
   PUSH_KINDS,
   pushGateRequest,
-  readActiveWindowDays,
   sendThroughPushGate,
+  type PushCampaignSend,
   type PushGateOutcome,
   type PushKind,
 } from './push-gate.ts';
@@ -100,7 +101,7 @@ function stringifyData(data: unknown): Record<string, string> {
 const NO_ACTIVE_TOKEN = 'NO_ACTIVE_TOKEN';
 /** `delivery_error` when the send threw before or around FCM (OAuth exchange, network). */
 const SEND_EXCEPTION = 'SEND_EXCEPTION';
-/** `delivery_error` of an `inboxAlways` row whose push the gate refused: consent off, or not active. */
+/** `delivery_error` of an `inboxAlways` row whose push the gate refused: consent off. */
 const PUSH_NOT_ALLOWED = 'PUSH_NOT_ALLOWED';
 /** `delivery_error` of an `inboxAlways` row whose push the gate could not decide (missing or erroring SQL). */
 const PUSH_GATE_UNAVAILABLE = 'PUSH_GATE_UNAVAILABLE';
@@ -469,10 +470,10 @@ export function createPushSender(supabase: any, requestId: string) {
   };
 
   /**
-   * BR-COMUNICACAO-019 items 4, 5 and 9 (#955): the push goes person by person through
-   * `sendThroughPushGate`, so the cap counts people and `record_push_sent` follows what the
-   * provider accepted for that person. `kind = null` is the partner push, which the rule does
-   * not reach ("Não se aplica a: push ao parceiro").
+   * BR-COMUNICACAO-019 items 5 and 9 (#955, epic #1312): the push goes person by person through
+   * `sendThroughPushGate`, so consent and quiet hours are asked per person and
+   * `record_campaign_send` follows what the provider accepted for that person. `kind = null` is the
+   * partner push, which the rule does not reach ("Não se aplica a: push ao parceiro").
    *
    * `persistInbox`: the inbox row is written only after the gate said yes, because the inbox
    * mirrors the pushes that left; a piece the gate held back goes to the opening notice
@@ -506,7 +507,6 @@ export function createPushSender(supabase: any, requestId: string) {
   };
 
   const driveRpc = supabase.schema('drive');
-  let activeWindowDays: number | null | undefined;
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
   const gatedSendToUsers = async (
@@ -526,6 +526,8 @@ export function createPushSender(supabase: any, requestId: string) {
        * marked by the gate's answer as a row written before the gate is.
        */
       inboxRowId?: string;
+      /** The campaign of the push, recorded per person after the gate said `sent` (epic #1312). */
+      campaign?: PushCampaignSend | null;
     }
   ) => {
     const ids = [...new Set((Array.isArray(userIds) ? userIds : []).filter((id) => typeof id === 'string' && UUID_RE.test(id)))];
@@ -536,10 +538,6 @@ export function createPushSender(supabase: any, requestId: string) {
     let tokenCount = 0;
     let unrecorded = 0;
     if (ids.length === 0) return { stats, tally, tokenCount };
-
-    if (kind && PUSH_KINDS[kind].requiresActive && activeWindowDays === undefined) {
-      activeWindowDays = await readActiveWindowDays(driveRpc);
-    }
 
     // The devices of the whole audience, 200 people per read instead of two reads per person.
     const tokensByUser = new Map<string, Set<string>>();
@@ -642,24 +640,24 @@ export function createPushSender(supabase: any, requestId: string) {
         const result = await sendThroughPushGate(
           driveRpc,
           pushGateRequest(uid, kind),
-          activeWindowDays ?? null,
-          () => deliverTo(uid, writtenInboxId)
+          () => deliverTo(uid, writtenInboxId),
+          opts.campaign ?? null
         );
         tally[result.outcome] += 1;
         // `deliverTo` never ran for these outcomes, so the row written before the gate says why.
         if (writtenInboxId) {
-          if (result.outcome === 'denied' || result.outcome === 'inactive') {
+          if (result.outcome === 'denied') {
             await recordDeliveryFailure(writtenInboxId, [PUSH_NOT_ALLOWED]);
           } else if (result.outcome === 'gate_missing' || result.outcome === 'gate_error') {
             await recordDeliveryFailure(writtenInboxId, [PUSH_GATE_UNAVAILABLE]);
           }
         }
-        if (result.outcome === 'sent' && !result.recorded) unrecorded += 1;
+        if (result.campaignRecorded === false) unrecorded += 1;
       }));
     }
 
-    // Counts only, never an id (BR-USUARIO-043). `denied` is consent, cap or quiet hours: the
-    // SQL answers a boolean (BR-COMUNICACAO-019 item 6 wants the reason; asked of `data` on #955).
+    // Counts only, never an id (BR-USUARIO-043). `denied` is consent or quiet hours: the SQL answers
+    // a boolean. `unrecorded`: sent pushes of a campaign that `record_campaign_send` did not keep.
     console.log(
       `[${requestId}] 🚦 push gate kind=${kind ?? 'partner'} ${JSON.stringify(tally)}` +
       (unrecorded > 0 ? ` unrecorded=${unrecorded}` : '')
@@ -711,20 +709,30 @@ export function createPushSender(supabase: any, requestId: string) {
     const localizedLangs = localized ? Object.keys(localized) : [];
 
     // BR-COMUNICACAO-019 item 9 (#955): a push that does not pass the gate is a defect. A topic
-    // reaches whoever subscribed with nobody counted, and a broadcast without its inbox has no
-    // list of people to count — both are refused instead of sent around the cap.
+    // reaches whoever subscribed with nobody asked, and a broadcast without its inbox has no list
+    // of people to ask — both are refused instead of sent around the gate.
     const refuse = (error: string, message: string): PushSendAnswer =>
       ({ status: 400, body: { success: false, error, message, requestId } });
     if (type === 'topic') {
-      return refuse('TOPIC_NOT_GATED', 'A topic send cannot pass the per-person push cap.');
+      return refuse('TOPIC_NOT_GATED', 'A topic send cannot pass the per-person push gate.');
     }
     if (type === 'broadcast' && body.persist === false) {
-      return refuse('BROADCAST_NEEDS_INBOX', 'A broadcast is capped person by person through its inbox rows.');
+      return refuse('BROADCAST_NEEDS_INBOX', 'A broadcast is gated person by person through its inbox rows.');
     }
     let userKind: PushKind | null = null;
+    let campaign: PushCampaignSend | null = null;
     if (type === 'user' && !isPartnerTemplate) {
       userKind = body.push_kind === undefined ? 'cms_direct' : parsePushKind(body.push_kind);
       if (!userKind) return refuse('INVALID_PUSH_KIND', 'push_kind is not a known kind.');
+      // Epic #1312: the campaign whose text this is, `{ campaign_id, variant, language }`, recorded after the
+      // gate said `sent`. A malformed one is refused rather than sent unrecorded, and a CMS campaign
+      // without one would escape its own limit per person.
+      if (body.campaign !== undefined) {
+        campaign = parsePushCampaign(body.campaign);
+        if (!campaign) return refuse('INVALID_CAMPAIGN', 'campaign must be { campaign_id, variant, language }.');
+      } else if (userKind === 'cms_campaign') {
+        return refuse('CAMPAIGN_REQUIRED', 'A cms_campaign push names its campaign.');
+      }
     }
     // BR-COMUNICACAO-019 3.r.2 (#1182): once in a life is the row's unique index. A welcome sent
     // over HTTP would write no row of its own to be refused by it, and push a second time.
@@ -838,6 +846,7 @@ export function createPushSender(supabase: any, requestId: string) {
         deeplink,
         skipWithoutDevice: false,
         inboxRowId: internal?.inboxRowId,
+        campaign,
       });
       stats = sent.stats;
       gateTally = sent.tally;

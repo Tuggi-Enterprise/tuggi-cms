@@ -9,7 +9,9 @@
  *   -> 200 { claimed, outcomes: { sent, denied, not_delivered, failed }, invalid, unfinished,
  *      trip_question: { asked, marked, already_spent, mark_failed } },
  *      summed over every claim page (50 rows a page, 40 pages at most). `trip_question` is the
- *      first-Sunday question of BR-COMUNICACAO-019 3.u.3 (#1276)
+ *      first-Sunday question of BR-COMUNICACAO-019 3.u.3 (#1276). `campaigns: { claimed, outcomes,
+ *      invalid, unfinished, claim_error }` are the fixed-text campaigns of the CMS, paged by
+ *      `drive.claim_campaign_push` after the weekly pieces (epic #1312)
  *   -> 400 { error: 'invalid_now' } when `now` is present and not an ISO 8601 date-time
  *   -> 401 any other caller, 405 any other method, 500 when the first claim fails
  *

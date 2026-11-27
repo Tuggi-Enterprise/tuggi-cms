@@ -11,6 +11,8 @@ import { assert, assertEquals } from './assert.ts';
 import { fetchBodies, fetchCalls, loadHandler, network, scenario } from './harness.ts';
 import { routeRevisionSendBody } from '../_shared/route-revision-push.ts';
 import { PUSH_KINDS } from '../_shared/push-gate.ts';
+import { parsePushCampaignBundle } from '../_shared/push-campaign.ts';
+import { bundleAnswer, bundleOf, CAMPAIGN_ID, forms } from './fakes/campaign-bundle.ts';
 
 const USER = '55555555-5555-4555-8555-555555555555';
 const INBOX_ID = '66666666-6666-4666-8666-666666666666';
@@ -160,14 +162,20 @@ Deno.test('BR-COMUNICACAO-022 (#1052): a failed write is logged and the send sti
  * with push on or off; the push itself still needs the gate's yes. One row per call, never two.
  */
 const ROUTE = '77777777-7777-4777-8777-777777777777';
-const routeRevisionBody = routeRevisionSendBody({
+const ROUTE_BUNDLE = parsePushCampaignBundle(
+  'route_revision',
+  bundleOf('route_revision', { approved: { pt: forms('Seu roteiro foi aprovado', '“{{name}}” está no ar.') } }),
+)!;
+const routeRevisionBuilt = routeRevisionSendBody({
   decision: 'approved',
   edit: false,
   routeId: ROUTE,
   routeName: 'Praias de Búzios',
   authorId: USER,
   language: 'pt',
-});
+}, ROUTE_BUNDLE);
+if (!('body' in routeRevisionBuilt)) throw new Error('the route revision fixture has no text');
+const routeRevisionBody = routeRevisionBuilt.body;
 
 async function sendBody(body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
   scenario.calls.length = 0;
@@ -210,7 +218,8 @@ Deno.test('BR-COMUNICACAO-019 3.o (#1123): route revision with push off writes t
   assertEquals(rows[0].user_id, USER);
   assertEquals(rows[0].type, 'route_revision_approved');
   assertEquals(rows[0].title, 'Seu roteiro foi aprovado');
-  assertEquals(rows[0].deeplink, `tuggi://route?id=${ROUTE}`);
+  // #1220: the approval opens the route with the art to share.
+  assertEquals(rows[0].deeplink, `tuggi://route?id=${ROUTE}&share=1`);
   assertEquals(fcmSends(), []);
   assertEquals(deliveryWrites().map((w) => w.delivery_error), ['PUSH_NOT_ALLOWED']);
 });
@@ -262,7 +271,7 @@ Deno.test('BR-COMUNICACAO-019 item 9 (#1123): any other kind with push off still
   scenario.rpcs = { push_allowed: { data: false, error: null } };
   scriptFcm([]);
 
-  for (const pushKind of ['cms_direct', 'first_story', 'daily_summary', 'weekly_thursday_local']) {
+  for (const pushKind of ['cms_direct', 'first_story', 'daily_summary', 'weekly_thursday_local', 'cms_campaign']) {
     const { body } = await sendBody({ ...routeRevisionBody, push_kind: pushKind });
     const gate = body.gate as Record<string, number>;
     assertEquals(gate.denied, 1, pushKind);
@@ -291,10 +300,17 @@ async function postWelcome(payload: unknown): Promise<{ status: number; body: Re
   return { status: res.status, body: await res.json() };
 }
 
-/** Devices as `setDevices`, and the profile read of the welcome answers `language`. */
+const WELCOME_TEXTS = {
+  push: { de: forms('Willkommen bei Tuggi', 'Eine Nachricht wartet.'), pt: forms('Boas-vindas ao Tuggi', 'Uma mensagem espera.'), en: forms('Welcome to Tuggi', 'A message waits.') },
+  inbox: { de: forms('Willkommen bei Tuggi', 'Brief\n\nGründer von Tuggi'), pt: forms('Boas-vindas ao Tuggi', 'Carta'), en: forms('Welcome to Tuggi', 'Letter') },
+};
+const WELCOME_BUNDLE = bundleAnswer(bundleOf('account_welcome', WELCOME_TEXTS));
+
+/** Devices as `setDevices`, the profile read of the welcome answers `language`, the campaign is on. */
 function setWelcome(tokens: string[], language: string): void {
   setDevices(tokens);
   scenario.tables.profiles = (chain: string[]) => (chain.includes('maybeSingle') ? { language } : []);
+  scenario.rpcs = { ...scenario.rpcs, push_campaign_bundle: WELCOME_BUNDLE, record_campaign_send: { data: null, error: null } };
 }
 
 function fcmData(): Array<Record<string, string>> {
@@ -316,20 +332,32 @@ Deno.test('BR-COMUNICACAO-019 3.r.4, 3.r.7 (#1182): push on writes one Correio r
   assertEquals(rows[0].type, 'account_welcome');
   assertEquals(rows[0].title, 'Willkommen bei Tuggi');
   assertEquals(rows[0].deeplink, 'tuggi://map');
-  assert(String(rows[0].body).endsWith('Gründer von Tuggi · @leandroramos'), String(rows[0].body));
+  // The row is the `inbox` variant, the push the `push` variant: one message, two texts (3.r.7).
+  assertEquals(rows[0].body, 'Brief\n\nGründer von Tuggi');
   const data = fcmData();
   assertEquals(data.length, 1);
   assertEquals(data[0].notification_id, INBOX_ID);
   assertEquals(data[0].type, 'account_welcome');
   assert(!('deeplink' in data[0]), 'the tap opens the Correio');
   assert(scenario.calls.includes('rpc:push_allowed'), 'consent is asked');
-  assert(!scenario.calls.includes('rpc:record_push_sent'), 'outside every cap: no slot taken');
+  assert(!scenario.calls.includes('rpc:record_push_sent'), 'no cap: nothing counts a slot');
+  assert(scenario.calls.indexOf('rpc:push_allowed') < scenario.calls.indexOf('rpc:record_campaign_send'), 'recorded after the gate');
   assertEquals(deliveryWrites(), []);
+});
+
+Deno.test('#1316: the welcome campaign switched off writes no row and sends nothing', async () => {
+  setWelcome(TOKENS, 'pt');
+  scenario.rpcs = { ...scenario.rpcs, push_campaign_bundle: bundleAnswer(bundleOf('account_welcome', WELCOME_TEXTS, { is_active: false })) };
+  scriptFcm([accepted]);
+  const { status, body } = await postWelcome({ user_id: USER });
+  assertEquals([status, body], [200, { outcome: 'campaign_off' }]);
+  assertEquals([inboxInserts(), fcmSends()], [[], []]);
+  assert(!scenario.calls.includes('rpc:push_allowed'));
 });
 
 Deno.test('BR-COMUNICACAO-019 3.r.4 (#1182): push off writes the row, sends nothing and marks PUSH_NOT_ALLOWED', async () => {
   setWelcome(TOKENS, 'pt-BR');
-  scenario.rpcs = { push_allowed: { data: false, error: null } };
+  scenario.rpcs = { ...scenario.rpcs, push_allowed: { data: false, error: null } };
   scriptFcm([]);
 
   const { status, body } = await postWelcome({ user_id: USER });
@@ -392,7 +420,57 @@ Deno.test('BR-COMUNICACAO-019 3.r.2 (#1182): /send refuses account_welcome, whic
   assertEquals(fcmSends(), []);
 });
 
-Deno.test('BR-COMUNICACAO-019 (operator, 2026-11-24): the CMS direct push leaves the cap, the broadcast keeps it', () => {
+Deno.test('BR-COMUNICACAO-019 (operator, 2026-11-24): the CMS direct push leaves the quiet hours, the broadcast keeps them', () => {
   assertEquals(PUSH_KINDS.cms_direct.requested, true);
   assertEquals(PUSH_KINDS.cms_broadcast.requested, false);
+});
+
+/** #1316: the campaign of a `/send` is recorded once per person, only after the gate said sent. */
+const CAMPAIGN = { campaign_id: CAMPAIGN_ID, variant: 'default', language: 'pt' };
+
+Deno.test('#1316: a sent push of a campaign calls record_campaign_send once, after push_allowed, with what left', async () => {
+  setDevices([TOKENS[0]]);
+  const recorded: Array<Record<string, unknown> | undefined> = [];
+  scenario.rpcs = {
+    push_allowed: { data: true, error: null },
+    record_campaign_send: (args) => {
+      recorded.push(args);
+      return { data: null, error: null };
+    },
+  };
+  scriptFcm([accepted]);
+  const { status, body } = await sendBody({ ...routeRevisionBody, push_kind: 'first_story', campaign: CAMPAIGN });
+  assertEquals([status, (body.gate as Record<string, number>).sent], [200, 1]);
+  const rpcs = scenario.calls.filter((c) => c.startsWith('rpc:'));
+  assertEquals(rpcs, ['rpc:push_allowed', 'rpc:record_campaign_send']);
+  assertEquals(recorded.length, 1);
+  assertEquals(recorded[0], {
+    p_campaign_id: CAMPAIGN_ID,
+    p_user_id: USER,
+    p_variant: 'default',
+    p_language: 'pt',
+  });
+});
+
+Deno.test('#1316: denied, not delivered or failed never records the campaign send', async () => {
+  for (const [allowed, fcm] of [[false, accepted], [true, () => fcmRefusal('UNREGISTERED')]] as const) {
+    setDevices([TOKENS[0]]);
+    scenario.rpcs = { push_allowed: { data: allowed, error: null }, record_campaign_send: { data: null, error: null } };
+    scriptFcm([fcm]);
+    await sendBody({ ...routeRevisionBody, push_kind: 'first_story', campaign: CAMPAIGN });
+    assert(!scenario.calls.includes('rpc:record_campaign_send'), String(allowed));
+  }
+});
+
+Deno.test('#1316: a malformed campaign is refused, and a cms_campaign push without one too', async () => {
+  setDevices([TOKENS[0]]);
+  scriptFcm([accepted]);
+  for (const campaign of [{ campaign_id: 'x', variant: 'default', language: 'pt' }, { ...CAMPAIGN, language: 'xx' }, { ...CAMPAIGN, variant: 'A B' }, 'c']) {
+    const { status, body } = await sendBody({ ...routeRevisionBody, push_kind: 'first_story', campaign });
+    assertEquals([status, body.error], [400, 'INVALID_CAMPAIGN'], JSON.stringify(campaign));
+  }
+  const { campaign: _named, ...unnamed } = routeRevisionBody;
+  const { status, body } = await sendBody({ ...unnamed, push_kind: 'cms_campaign' });
+  assertEquals([status, body.error], [400, 'CAMPAIGN_REQUIRED']);
+  assertEquals(fcmSends(), []);
 });

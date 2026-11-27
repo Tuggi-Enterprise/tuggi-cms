@@ -3,17 +3,19 @@
  * e-mail stop link of scope `trip_reminder`, the copy of the push and the e-mail, and the CMS "send a
  * test to me" (`trip-message-test`). #1238: one reminder per trip, with that trip's hours or none.
  * #1244: the concierge copy, and the day ask of a month-only trip (`trip_month_ask`, 023 item 2.1).
- * Providers and the database are simulated.
+ * Providers and the database are simulated. #1316 (epic #1312): the push text is the campaign
+ * `trip_reminder` (`drive.push_campaign_bundle`); the texts below are fixtures in the shape the
+ * campaign holds them, copied from the copy of #1244 where a sentence is asserted.
  */
 import { assert, assertEquals } from './assert.ts';
 import { fetchCalls, loadHandler, network, scenario } from './harness.ts';
 import { PUSH_KINDS } from '../_shared/push-gate.ts';
+import { parsePushCampaignBundle, type PushCampaignBundle } from '../_shared/push-campaign.ts';
+import { bundleAnswer, bundleOf, CAMPAIGN_ID, forms } from './fakes/campaign-bundle.ts';
 import {
   EMAIL_SUBJECT_MAX,
-  PUSH_BODY_MAX,
   PUSH_TITLE_MAX,
   TRIP_EMAIL_COPY,
-  TRIP_PUSH_COPY,
   safeCity,
   tripReminderEmail,
   tripReminderPush,
@@ -48,9 +50,43 @@ const MONTH_ASK: DueReminder = { ...BEFORE, piece: 'trip_month_ask', date_precis
 const MONTH_ASK_FACTS: TripFacts = { ...MONTH_ASK, balance_minutes: null };
 const LANGS = ['pt', 'en', 'es', 'fr', 'it', 'de'] as const;
 
+const M2_PT = 'Você ganhou {{trip_hours}} de guia para usar até {{date}}. Com ele ligado, nenhuma história passa batido.';
+const M3_PT = 'Leve o Tuggi e nenhum lugar com história passa batido: ele vai contando enquanto você dirige ou caminha.';
+const M5_PT = 'Hoje, não deixe a história do caminho passar batido. O Tuggi te conta enquanto você segue, de carro ou a pé.';
+const ASK_PT = 'Já sabe o dia? Marque no Tuggi, e a gente te lembra na hora certa de ouvir as histórias do caminho.';
+const ASK_HOURS_PT = 'Você ganhou {{trip_hours}} para ouvir a história do caminho até {{date}}. Já sabe o dia? Marque no Tuggi.';
+/** The campaign `trip_reminder` of the tests: every variant in pt, some in en, fr and de. */
+const TRIP_TEXTS = {
+  m2: { pt: forms('{{destination}} te espera', M2_PT), en: forms('{{destination}} awaits', 'You got {{trip_hours}}, valid until {{date}}.') },
+  m2_no_destination: { pt: forms('Falta pouco para a sua viagem', M2_PT), en: forms('Your trip is almost here', 'You got {{trip_hours}}, valid until {{date}}.') },
+  m3: { pt: forms('{{destination}} te espera', M3_PT), de: forms('{{destination}} wartet auf dich', 'Nimm Tuggi mit.') },
+  m3_no_destination: { pt: forms('Falta pouco para a sua viagem', M3_PT) },
+  m4: { pt: forms('Boa viagem, o Tuggi vai junto', 'Você tem {{balance}} de guia. Ligue o guia e ouça a história dos lugares por onde passar, até dirigindo.') },
+  m5: { pt: forms('Boa viagem, o Tuggi vai junto', M5_PT) },
+  month_ask: {
+    pt: forms('Chegou {{month}}, e {{destination}} te espera', ASK_PT),
+    en: forms("It's {{month}}, and {{destination}} awaits", 'Know the day yet? Add it in Tuggi.'),
+    de: forms('{{month}} ist da, {{destination}} wartet', 'Weißt du schon den Tag?'),
+  },
+  month_ask_no_destination: {
+    pt: forms('Chegou {{month}}, o mês da sua viagem', ASK_PT),
+    fr: forms('Voilà {{month}}, le mois de ton voyage', 'Tu connais le jour ?'),
+  },
+  month_ask_hours: { pt: forms('Chegou {{month}}, e {{destination}} te espera', ASK_HOURS_PT) },
+  month_ask_hours_no_destination: { pt: forms('Chegou {{month}}, o mês da sua viagem', ASK_HOURS_PT) },
+};
+const TRIP_BUNDLE_RAW = bundleOf('trip_reminder', TRIP_TEXTS);
+const TRIP_BUNDLE: PushCampaignBundle = parsePushCampaignBundle('trip_reminder', TRIP_BUNDLE_RAW)!;
+
+/** The push of the facts with the test campaign, `null` when there is none (the old shape of the tests). */
+function pushOf(facts: TripFacts, lang: string): { title: string; body: string } | null {
+  const r = tripReminderPush(facts, lang, TRIP_BUNDLE);
+  return r.ok ? { title: r.copy.title, body: r.copy.body } : null;
+}
+
 type Call = { fn: string; args: Record<string, unknown> | undefined };
 
-function fakeDeps(over: Partial<TripReminderDeps> & { reminders?: unknown; entitlement?: unknown } = {}) {
+function fakeDeps(over: Partial<TripReminderDeps> & { reminders?: unknown; entitlement?: unknown; bundle?: unknown } = {}) {
   const calls: Call[] = [];
   const pushes: Record<string, unknown>[] = [];
   const mails: Record<string, unknown>[] = [];
@@ -65,6 +101,7 @@ function fakeDeps(over: Partial<TripReminderDeps> & { reminders?: unknown; entit
       ],
     },
     record_message_send: 'rec',
+    push_campaign_bundle: 'bundle' in over ? over.bundle : TRIP_BUNDLE_RAW,
   };
   const deps: TripReminderDeps = {
     drive: {
@@ -120,10 +157,30 @@ Deno.test('BR-COMUNICACAO-016 and 019 3.s: the reminder push declares `trip_remi
   const push = f.pushes[0] as { push_kind: string; userIds: string[]; notification: { title: string; body: string; data: Record<string, string> } };
   assertEquals(push.push_kind, 'trip_reminder');
   assertEquals(push.userIds, [USER]);
-  assertEquals(push.notification.data, { type: 'trip_reminder', deeplink: 'tuggi://map', piece: 'trip_reminder_before', variant: 'a' });
+  assertEquals(push.notification.data, { type: 'trip_reminder', deeplink: 'tuggi://map', piece: 'trip_reminder_before', variant: 'm2' });
   assertEquals(push.notification.title, 'Lisboa te espera');
   assertEquals(push.notification.body, 'Você ganhou 1 h de guia para usar até 6 de março. Com ele ligado, nenhuma história passa batido.');
-  assertEquals(PUSH_KINDS.trip_reminder, { requested: true, requiresActive: false, vacancyPriority: 4, outsideCaps: true });
+  assertEquals((push as unknown as { campaign: unknown }).campaign, { campaign_id: CAMPAIGN_ID, variant: 'm2', language: 'pt' });
+  assertEquals(PUSH_KINDS.trip_reminder, { requested: true });
+});
+
+Deno.test('#1316: the campaign is read once per run; switched off, no push leaves and the e-mail and the phone still go', async () => {
+  const two = fakeDeps({ reminders: [{ ...BEFORE, phone: null }, { ...BEFORE, trip_id: 'trip-2', phone: null }] });
+  await runTripReminders(two.deps);
+  assertEquals(two.calls.filter((c) => c.fn === 'push_campaign_bundle').length, 1);
+  assertEquals(two.pushes.length, 2);
+
+  const off = fakeDeps({ bundle: { ...TRIP_BUNDLE_RAW, is_active: false } });
+  const report = await runTripReminders(off.deps);
+  assertEquals([off.pushes.length, report.push, report.email.sent, report.phone.sent], [0, { sent: 0, failed: 1 }, 1, 1]);
+  assertEquals(off.recorded().map((r) => [r.p_channel, r.p_outcome, r.p_reason]), [
+    ['push', 'failed', 'campaign_off'],
+    ['email', 'sent', null],
+    ['whatsapp', 'sent', null],
+  ]);
+  const unknown = fakeDeps({ bundle: null, reminders: [{ ...BEFORE, email: null, phone: null }] });
+  await runTripReminders(unknown.deps);
+  assertEquals(unknown.recorded().map((r) => r.p_reason), ['unknown_kind']);
 });
 
 Deno.test('BR-COMUNICACAO-023 item 7: a channel that fails or throws does not stop the others, and is recorded with its code', async () => {
@@ -174,7 +231,7 @@ Deno.test('BR-COMUNICACAO-023 item 6: the day reminder reads the balance; with i
     await runTripReminders(f.deps);
     const push = (f.pushes[0] as { notification: { title: string; body: string } }).notification;
     assertEquals(push.title, 'Boa viagem, o Tuggi vai junto');
-    assertEquals(push.body, TRIP_PUSH_COPY.m5_body.pt);
+    assertEquals(push.body, M5_PT);
   }
 });
 
@@ -184,7 +241,7 @@ Deno.test('BR-COMUNICACAO-023 items 2.1 and 6 (#1244): the day ask opens that tr
   assertEquals(report, { claimed: 1, push: { sent: 1, failed: 0 }, email: { sent: 1, failed: 0 }, phone: { sent: 0, failed: 0, skipped_month: 1 } });
   const push = f.pushes[0] as { push_kind: string; notification: { title: string; body: string; data: Record<string, string> } };
   assertEquals(push.push_kind, 'trip_reminder');
-  assertEquals(push.notification.data, { type: 'trip_reminder', deeplink: 'tuggi://trip?id=trip-1', piece: 'trip_month_ask', variant: 'a' });
+  assertEquals(push.notification.data, { type: 'trip_reminder', deeplink: 'tuggi://trip?id=trip-1', piece: 'trip_month_ask', variant: 'month_ask' });
   assertEquals(push.notification.title, 'Chegou fevereiro, e Lisboa te espera');
   assertEquals(push.notification.body, 'Já sabe o dia? Marque no Tuggi, e a gente te lembra na hora certa de ouvir as histórias do caminho.');
   const mail = f.mails[0] as { subject: string; text: string };
@@ -212,7 +269,7 @@ Deno.test('BR-COMUNICACAO-023 items 2.1 and 6 (#1244): the day ask opens that tr
 
 Deno.test('BR-COMUNICACAO-023 2.1.f (#1244): the day ask that is the first send of the trip also says its hours; without them it names none', () => {
   const first: TripFacts = { ...MONTH_ASK, trip_hours: { minutes: 60, expires_at: '2027-03-06T13:00:00Z' }, balance_minutes: null };
-  assertEquals(tripReminderPush(first, 'pt'), {
+  assertEquals(pushOf(first, 'pt'), {
     title: 'Chegou fevereiro, e Lisboa te espera',
     body: 'Você ganhou 1 h para ouvir a história do caminho até 6 de março. Já sabe o dia? Marque no Tuggi.',
   });
@@ -224,7 +281,7 @@ Deno.test('BR-COMUNICACAO-023 2.1.f (#1244): the day ask that is the first send 
   ]);
   const plain: TripFacts = { ...MONTH_ASK, balance_minutes: 90 };
   for (const lang of LANGS) {
-    const push = tripReminderPush(plain, lang);
+    const push = pushOf(plain, lang);
     const mail = tripReminderEmail(plain, lang);
     assert(push && mail, lang);
     // Not even the balance: hours are named only where the payload carries them (BR-MONETIZACAO-091).
@@ -232,20 +289,23 @@ Deno.test('BR-COMUNICACAO-023 2.1.f (#1244): the day ask that is the first send 
     assertEquals(mail.button, TRIP_EMAIL_COPY.month_ask_button[mail.lang]);
   }
   // Hours it should carry and cannot write: a missing fact, recorded, never the message without them.
-  assertEquals(tripReminderPush({ ...first, trip_hours: { minutes: 60, expires_at: 'x' } }, 'pt'), null);
+  assertEquals(pushOf({ ...first, trip_hours: { minutes: 60, expires_at: 'x' } }, 'pt'), null);
   assertEquals(tripReminderEmail({ ...first, trip_hours: { minutes: 60, expires_at: 'x' } }, 'pt'), null);
 });
 
 Deno.test('copy §2 and §3 (#1244): the day ask title keeps the destination while it fits, 40 in the push and 50 in the e-mail subject', () => {
   const rio: TripFacts = { ...MONTH_ASK, destination: { city: 'Rio de Janeiro', country_code: 'BR' }, balance_minutes: null };
-  assertEquals(tripReminderPush(rio, 'pt')?.title, 'Chegou fevereiro, o mês da sua viagem');
+  assertEquals(pushOf(rio, 'pt')?.title, 'Chegou fevereiro, o mês da sua viagem');
   const subject = tripReminderEmail(rio, 'pt')?.subject ?? '';
   assertEquals(subject, 'Chegou fevereiro, e Rio de Janeiro te espera');
   assert(subject.length <= EMAIL_SUBJECT_MAX, subject);
   // The month as Intl spells it: capitalised in en and de, lower case elsewhere.
-  assertEquals(tripReminderPush(MONTH_ASK_FACTS, 'en')?.title, "It's February, and Lisboa awaits");
-  assertEquals(tripReminderPush(MONTH_ASK_FACTS, 'de')?.title, 'Februar ist da, Lisboa wartet');
-  assertEquals(tripReminderPush({ ...MONTH_ASK_FACTS, destination: null }, 'fr')?.title, 'Voilà février, le mois de ton voyage');
+  assertEquals(pushOf(MONTH_ASK_FACTS, 'en')?.title, "It's February, and Lisboa awaits");
+  assertEquals(pushOf(MONTH_ASK_FACTS, 'de')?.title, 'Februar ist da, Lisboa wartet');
+  assertEquals(pushOf({ ...MONTH_ASK_FACTS, destination: null }, 'fr')?.title, 'Voilà février, le mois de ton voyage');
+  // #1316: the month is written in the language the text leaves in. `fr` has no `month_ask`, so
+  // with a city the title falls to the English one, with the English month.
+  assertEquals(pushOf(MONTH_ASK_FACTS, 'fr')?.title, "It's February, and Lisboa awaits");
   assertEquals(tripReminderEmail({ ...MONTH_ASK_FACTS, destination: null }, 'it')?.subject, 'Ecco febbraio, il mese del tuo viaggio');
 });
 
@@ -294,7 +354,7 @@ Deno.test('#1238 BR-MONETIZACAO-091 item 5 and ceiling: a trip that got no hours
   assertEquals([report.push.sent, report.email.sent], [1, 1]);
   const push = (f.pushes[0] as { notification: { title: string; body: string } }).notification;
   assertEquals(push.title, 'Lisboa te espera');
-  assertEquals(push.body, TRIP_PUSH_COPY.m3_body.pt);
+  assertEquals(push.body, M3_PT);
   const mail = f.mails[0] as { subject: string; text: string };
   assertEquals(mail.subject, 'Falta pouco para a viagem. Leve o Tuggi junto');
   for (const text of [push.title, push.body, mail.subject, mail.text]) {
@@ -344,45 +404,35 @@ Deno.test('security-reviewer #1230 condition 3: no address, number or secret in 
 // THE COPY
 // ===============================================================================================
 
-Deno.test('BR-COMUNICACAO-019 item 11 and copy §2: every reminder push, six languages, inside 40 and 110 at the worst case, no claim of a story at the destination', () => {
-  // The worst case of the copy's count (§2): 12 h 30 min, valid until the 28th of the longest month,
-  // which is February in pt and September in en, es, fr, it and de.
+Deno.test('#1316: every reminder piece resolves to its campaign variant, the title with the city only while it fits', () => {
   const worst = { minutes: 750, expires_at: '2027-02-28T13:00:00Z' };
-  const worstSeptember = { minutes: 750, expires_at: '2027-09-28T13:00:00Z' };
-  const cases: TripFacts[] = [
-    { ...BEFORE, balance_minutes: null },
-    { ...BEFORE, trip_hours: worst, balance_minutes: null },
-    { ...BEFORE, trip_hours: worstSeptember, balance_minutes: null },
-    { ...BEFORE, trip_hours: null, balance_minutes: null },
-    { ...BEFORE, piece: 'trip_reminder_day', trip_hours: null, balance_minutes: 750 },
-    { ...BEFORE, piece: 'trip_reminder_day', trip_hours: null, balance_minutes: 0 },
-    { ...BEFORE, trip_hours: null, date_precision: 'month', balance_minutes: null },
-    { ...BEFORE, destination: { city: 'São José dos Campos do Norte', country_code: 'BR' }, trip_hours: null, balance_minutes: null },
-    MONTH_ASK_FACTS,
-    { ...MONTH_ASK_FACTS, trip_date: '2027-09-01', trip_hours: worstSeptember },
-    { ...MONTH_ASK_FACTS, trip_date: '2027-09-01', trip_hours: worst },
-    { ...MONTH_ASK_FACTS, trip_date: '2027-09-01', destination: { city: 'São José dos Campos do Norte', country_code: 'BR' } },
+  const cases: Array<[TripFacts, string]> = [
+    [{ ...BEFORE, balance_minutes: null }, 'm2'],
+    [{ ...BEFORE, trip_hours: worst, balance_minutes: null }, 'm2'],
+    [{ ...BEFORE, trip_hours: null, balance_minutes: null }, 'm3'],
+    [{ ...BEFORE, piece: 'trip_reminder_day', trip_hours: null, balance_minutes: 750 }, 'm4'],
+    [{ ...BEFORE, piece: 'trip_reminder_day', trip_hours: null, balance_minutes: 0 }, 'm5'],
+    [{ ...BEFORE, destination: { city: 'São José dos Campos do Norte Grande', country_code: 'BR' }, trip_hours: null, balance_minutes: null }, 'm3_no_destination'],
+    [MONTH_ASK_FACTS, 'month_ask'],
+    [{ ...MONTH_ASK_FACTS, trip_hours: worst }, 'month_ask_hours'],
+    [{ ...MONTH_ASK_FACTS, destination: null }, 'month_ask_no_destination'],
   ];
-  for (const facts of cases) {
-    for (const lang of LANGS) {
-      const push = tripReminderPush(facts, lang);
-      assert(push, `${facts.piece}/${lang}`);
-      assert(push.title.length <= PUSH_TITLE_MAX, `${lang} title ${push.title}`);
-      assert(push.body.length <= PUSH_BODY_MAX, `${lang} body ${push.body.length}: ${push.body}`);
-      assert(!/\{\{/.test(push.title + push.body), `${lang}: ${push.title} ${push.body}`);
-      // Only the day ask asks (copy §2): one question, in its body, never a "!".
-      const asks = facts.piece === 'trip_month_ask';
-      assert(!/!/.test(push.title + push.body) && !/\?/.test(push.title), `${lang}: ${push.title} ${push.body}`);
-      assertEquals(/\?/.test(push.body), asks, `${lang} ${facts.piece}: ${push.body}`);
-      assert(!/ao chegar|when you get there|al llegar|sur place|quando arrivi|vor ort/i.test(push.body), `${lang} claims a story at the destination`);
-    }
+  for (const [facts, variant] of cases) {
+    const r = tripReminderPush(facts, 'pt', TRIP_BUNDLE);
+    assert(r.ok, `${variant}: ${JSON.stringify(r)}`);
+    assertEquals([variant, r.copy.campaign.variant], [variant, variant]);
+    assert(r.copy.title.length <= PUSH_TITLE_MAX, `${variant} title ${r.copy.title}`);
+    assert(!/\{\{/.test(r.copy.title + r.copy.body), `${variant}: ${r.copy.title} ${r.copy.body}`);
   }
-  assertEquals(tripReminderPush({ ...BEFORE, trip_hours: null, balance_minutes: null }, 'de')?.title, 'Lisboa wartet auf dich');
+  assertEquals(pushOf({ ...BEFORE, trip_hours: null, balance_minutes: null }, 'de')?.title, 'Lisboa wartet auf dich');
+  // A variant the campaign does not have is a push that does not leave.
+  const noM4 = parsePushCampaignBundle('trip_reminder', bundleOf('trip_reminder', { m5: TRIP_TEXTS.m5 }))!;
+  assertEquals(tripReminderPush({ ...BEFORE, piece: 'trip_reminder_day', trip_hours: null, balance_minutes: 90 }, 'pt', noM4), { ok: false, reason: 'no_text' });
 });
 
 Deno.test('BR-COMUNICACAO-023 item 6: the first reminder says until when the trip hours are valid', () => {
-  for (const lang of LANGS) {
-    const push = tripReminderPush({ ...BEFORE, balance_minutes: null }, lang);
+  for (const lang of ['pt', 'en']) {
+    const push = pushOf({ ...BEFORE, balance_minutes: null }, lang);
     assert(push && /6|mar/i.test(push.body), `${lang}: ${push?.body}`);
   }
   const mail = tripReminderEmail({ ...BEFORE, balance_minutes: null }, 'en');
@@ -404,7 +454,7 @@ Deno.test('a destination that is not a name is dropped, never the message', () =
   assertEquals(safeCity('Lisboa'), 'Lisboa');
   assertEquals(safeCity("L'Aquila"), "L'Aquila");
   for (const bad of ['[click](https://x.test)', 'win $$$ now', '<b>x</b>', 'a'.repeat(41), '']) assertEquals(safeCity(bad), null);
-  const push = tripReminderPush({ ...BEFORE, destination: { city: '[click](https://x.test)', country_code: 'PT' }, balance_minutes: null }, 'pt');
+  const push = pushOf({ ...BEFORE, destination: { city: '[click](https://x.test)', country_code: 'PT' }, balance_minutes: null }, 'pt');
   assertEquals(push?.title, 'Falta pouco para a sua viagem');
 });
 

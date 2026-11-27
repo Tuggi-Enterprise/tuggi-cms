@@ -8,10 +8,17 @@
  * and every `finish_weekly_push` call is read back. The handler tests prove the gate in front and,
  * with the real sender of `_shared/push-send.ts`, that a run reaches FCM with no call to another
  * function (#1046).
+ *
+ * #1316 (epic #1312): the campaign of each kind (`drive.push_campaign_bundle`) is read once per run;
+ * a campaign switched off sends nothing, the send names the campaign, and the same run pages the
+ * fixed-text campaigns of the CMS (`drive.claim_campaign_push`, `finish_campaign_push`). The texts
+ * below are fixtures; the product copy lives in the campaigns.
  */
 import { assert, assertEquals } from './assert.ts';
 import { fetchCalls, loadHandler, network, scenario } from './harness.ts';
 import { type DriveRpc, PUSH_KINDS } from '../_shared/push-gate.ts';
+import { bundleAnswer, bundleOf, CAMPAIGN_ID, forms } from './fakes/campaign-bundle.ts';
+import { parsePushCampaignBundle } from '../_shared/push-campaign.ts';
 import {
   CLAIM_PAGE_SIZE,
   MAX_CLAIM_PAGES,
@@ -21,11 +28,30 @@ import {
   WEEKLY_PUSH_KINDS,
   type WeeklyPushDeps,
 } from '../_shared/weekly-local-push.ts';
-import { PUSH_BODY_MAX, PUSH_TITLE_MAX, TRIP_PUSH_COPY } from '../_shared/trip-message-copy.ts';
 import { reminderReachable, tripQuestionPush } from '../_shared/trip-question.ts';
 
 /** The tally of a run with no trip question in it. */
 const NO_QUESTION = { asked: 0, marked: 0, already_spent: 0, mark_failed: 0 };
+
+/** The tally of a run with no CMS campaign due. */
+const NO_CAMPAIGNS = { claimed: 0, outcomes: { sent: 0, denied: 0, not_delivered: 0, failed: 0 }, invalid: 0, unfinished: 0, claim_error: null };
+
+const SIX = ['pt', 'en', 'es', 'fr', 'it', 'de'] as const;
+/** The question of the first Sunday, per language: fixtures, not copy. */
+const QUESTION_TEXTS = {
+  next_ask: Object.fromEntries(SIX.map((l) => [l, forms(`Next trip? ${l}`, `Add the date, we remind you ${l}`)])),
+  next_ask_no_reminder: Object.fromEntries(SIX.map((l) => [l, forms(`Next trip? ${l}`, `Add the date ${l}`)])),
+};
+const PIECE_TEXTS = {
+  event: { pt: forms('Evento {{name}}', 'Em {{city}}') },
+  route: { pt: forms('Rota {{name}}', 'Em {{city}}') },
+  reminder_city: { pt: forms('Lembrete', 'Em {{city}}'), en: forms('Reminder', 'In {{city}}') },
+};
+
+/** The bundle of each weekly kind, as `drive.push_campaign_bundle` answers it. */
+function weeklyBundle(kind: unknown, over: Record<string, unknown> = {}): Record<string, unknown> {
+  return bundleOf(String(kind), kind === 'weekly_first_sunday_local' ? QUESTION_TEXTS : PIECE_TEXTS, over);
+}
 
 const USER_A = '33333333-3333-4333-8333-333333333333';
 const USER_B = '44444444-4444-4444-8444-444444444444';
@@ -81,6 +107,8 @@ function fakeRun(
       if (fn === 'finish_weekly_push') return Promise.resolve(finishAnswer(args ?? {}));
       const answer = other?.(fn, args ?? {});
       if (answer) return Promise.resolve(answer);
+      if (fn === 'push_campaign_bundle') return Promise.resolve(bundleAnswer(weeklyBundle(args?.p_push_kind)));
+      if (fn === 'claim_campaign_push') return Promise.resolve({ data: [], error: null });
       return Promise.resolve({ data: null, error: { code: 'unexpected' } });
     },
   };
@@ -128,7 +156,7 @@ Deno.test('BR-COMUNICACAO-019 3.m (#1047): a claim row becomes one /send with th
   assertEquals(notification.data.deeplink, 'tuggi://event?id=55555555-5555-4555-8555-555555555555');
   assertEquals(notification.data.type, 'weekly_thursday_local');
   assertEquals(finishes(trail), [{ p_send_id: 101, p_outcome: 'sent' }]);
-  assertEquals(report, { claimed: 1, outcomes: { sent: 1, denied: 0, not_delivered: 0, failed: 0 }, invalid: 0, unfinished: 0, trip_question: NO_QUESTION });
+  assertEquals(report, { claimed: 1, outcomes: { sent: 1, denied: 0, not_delivered: 0, failed: 0 }, invalid: 0, unfinished: 0, trip_question: NO_QUESTION, campaigns: NO_CAMPAIGNS });
 });
 
 Deno.test('BR-COMUNICACAO-019 3.m (#1047): title and body reach /send exactly as the database wrote them', async () => {
@@ -250,7 +278,7 @@ Deno.test('BR-COMUNICACAO-019 3.m (#1205): three pages (50, 50, 7) are all sent 
   assertEquals(claims(trail).length, 3, 'the short page ends the run, no fourth claim');
   assertEquals(trail.sends.length, 107);
   assertEquals(finishes(trail).length, 107);
-  assertEquals(report, { claimed: 107, outcomes: { sent: 107, denied: 0, not_delivered: 0, failed: 0 }, invalid: 0, unfinished: 0, trip_question: NO_QUESTION });
+  assertEquals(report, { claimed: 107, outcomes: { sent: 107, denied: 0, not_delivered: 0, failed: 0 }, invalid: 0, unfinished: 0, trip_question: NO_QUESTION, campaigns: NO_CAMPAIGNS });
 });
 
 Deno.test('#1205: invalid rows, outcomes and unfinished rows of every page add up', async () => {
@@ -263,7 +291,7 @@ Deno.test('#1205: invalid rows, outcomes and unfinished rows of every page add u
     (args) => (args.p_send_id === 2001 ? { data: false, error: null } : { data: true, error: null }),
   );
   const report = await runWeeklyLocalPush(deps);
-  assertEquals(report, { claimed: 52, outcomes: { sent: 0, denied: 51, not_delivered: 0, failed: 1 }, invalid: 1, unfinished: 1, trip_question: NO_QUESTION });
+  assertEquals(report, { claimed: 52, outcomes: { sent: 0, denied: 51, not_delivered: 0, failed: 1 }, invalid: 1, unfinished: 1, trip_question: NO_QUESTION, campaigns: NO_CAMPAIGNS });
 });
 
 Deno.test('#1205: a page shorter than the page size stops the run, an empty one too', async () => {
@@ -317,7 +345,7 @@ Deno.test('#1205: a failed second claim returns what already left, and logs the 
   );
   const report = await runWeeklyLocalPush(deps);
   assertEquals(claims(trail).length, 2);
-  assertEquals(report, { claimed: 50, outcomes: { sent: 50, denied: 0, not_delivered: 0, failed: 0 }, invalid: 0, unfinished: 0, trip_question: NO_QUESTION });
+  assertEquals(report, { claimed: 50, outcomes: { sent: 50, denied: 0, not_delivered: 0, failed: 0 }, invalid: 0, unfinished: 0, trip_question: NO_QUESTION, campaigns: NO_CAMPAIGNS });
   assert(trail.logs.some((l) => l.includes('claim page 2') && l.includes('57014')), 'the failed page was not logged');
 });
 
@@ -351,10 +379,9 @@ Deno.test('#1205: a now that is not an ISO 8601 date-time, or a body that is not
   for (const text of bad) assertEquals([text, parseRunBody(text)], [text, { error: 'invalid_now' }]);
 });
 
-Deno.test('BR-COMUNICACAO-019 3.m and 3.u.3 (#1047, #1276): the weekly kinds are unrequested, do not need "using the app" and keep a cap', () => {
-  for (const kind of WEEKLY_PUSH_KINDS) {
-    const { requested, requiresActive, outsideCaps, vacancyPriority } = PUSH_KINDS[kind];
-    assertEquals([kind, requested, requiresActive, outsideCaps, vacancyPriority], [kind, false, false, false, PUSH_KINDS.weekly_saturday_local.vacancyPriority]);
+Deno.test('BR-COMUNICACAO-019 3.m and 3.u.3 (#1047, #1276, #1316): the weekly kinds are unrequested, inside the quiet hours, with no cap', () => {
+  for (const kind of [...WEEKLY_PUSH_KINDS, 'cms_campaign' as const]) {
+    assertEquals([kind, PUSH_KINDS[kind]], [kind, { requested: false }]);
   }
   assertEquals([...WEEKLY_PUSH_KINDS], ['weekly_thursday_local', 'weekly_saturday_local', 'weekly_first_sunday_local']);
 });
@@ -383,13 +410,14 @@ Deno.test('#1047: without the machine key nothing is claimed and nothing is sent
 Deno.test('#1047: the cron call with the machine key claims and answers the tally', async () => {
   const res = await call('Bearer test-service-role-key');
   assertEquals(res.status, 200);
-  assertEquals(scenario.calls, ['rpc:claim_weekly_push']);
+  assertEquals(scenario.calls, ['rpc:claim_weekly_push', 'rpc:claim_campaign_push']);
   assertEquals(await res.json(), {
     claimed: 0,
     outcomes: { sent: 0, denied: 0, not_delivered: 0, failed: 0 },
     invalid: 0,
     unfinished: 0,
     trip_question: NO_QUESTION,
+    campaigns: NO_CAMPAIGNS,
   });
 });
 
@@ -431,10 +459,11 @@ Deno.test('BR-COMUNICACAO-019 3.m (#1046): 120 claimed people all leave, through
   const queue = [...rows];
   scenario.rpcs = {
     claim_weekly_push: (args) => ({ data: queue.splice(0, Number(args?.p_limit)), error: null }),
-    unrequested_push_policy: { data: null, error: null },
     push_allowed: { data: true, error: null },
-    record_push_sent: { data: null, error: null },
+    record_campaign_send: { data: null, error: null },
     finish_weekly_push: { data: true, error: null },
+    push_campaign_bundle: (args) => bundleAnswer(weeklyBundle(args?.p_push_kind)),
+    claim_campaign_push: { data: [], error: null },
   };
   scenario.tables = {
     fcm_tokens: people.map((user_id) => ({ user_id, fcm_token: `tok-${user_id}` })),
@@ -456,12 +485,15 @@ Deno.test('BR-COMUNICACAO-019 3.m (#1046): 120 claimed people all leave, through
   const report = await res.json();
 
   assertEquals(res.status, 200);
-  assertEquals(report, { claimed: 120, outcomes: { sent: 120, denied: 0, not_delivered: 0, failed: 0 }, invalid: 0, unfinished: 0, trip_question: NO_QUESTION });
+  assertEquals(report, { claimed: 120, outcomes: { sent: 120, denied: 0, not_delivered: 0, failed: 0 }, invalid: 0, unfinished: 0, trip_question: NO_QUESTION, campaigns: NO_CAMPAIGNS });
   assertEquals(fetchCalls.filter((u) => u.includes('/functions/v1/')), []);
   assertEquals(fetchCalls.filter((u) => u.startsWith('https://oauth2.googleapis.com/')).length, 1);
   assertEquals(fetchCalls.filter((u) => u.includes('fcm.googleapis.com')).length, 120);
   assertEquals(scenario.calls.filter((c) => c === 'rpc:push_allowed').length, 120);
-  assertEquals(scenario.calls.filter((c) => c === 'rpc:record_push_sent').length, 120);
+  assertEquals(scenario.calls.filter((c) => c === 'rpc:record_push_sent').length, 0);
+  // #1316: one campaign send per person the provider accepted, and the bundle read once per run.
+  assertEquals(scenario.calls.filter((c) => c === 'rpc:record_campaign_send').length, 120);
+  assertEquals(scenario.calls.filter((c) => c === 'rpc:push_campaign_bundle').length, 1);
   const inbox = scenario.writes.filter((w) => w.table === 'user_notifications' && w.op === 'insert');
   assertEquals(inbox.map((w) => (w.values as { user_id: string }).user_id).sort(), [...people].sort());
   assertEquals((inbox[0].values as { type: string }).type, 'weekly_thursday_local');
@@ -536,7 +568,8 @@ Deno.test('BR-COMUNICACAO-019 3.u.3 and 3.u.2 (#1276): the first-Sunday row leav
   assertEquals(trail.sends.length, 1);
   assertEquals(trail.sends[0].body.push_kind, 'weekly_first_sunday_local', 'the question takes its own slot of item 4.1');
   const n = sentNotification(trail);
-  assertEquals([n.title, n.body], [TRIP_PUSH_COPY.next_ask_title.pt, TRIP_PUSH_COPY.next_ask_body.pt]);
+  assertEquals([n.title, n.body], ['Next trip? pt', 'Add the date, we remind you pt']);
+  assertEquals(trail.sends[0].body.campaign, { campaign_id: CAMPAIGN_ID, variant: 'next_ask', language: 'pt' });
   assertEquals(n.data, { type: 'weekly_first_sunday_local', deeplink: 'tuggi://trip?ask=1', variant: 'trip_next_ask', piece: 'trip_next_ask' });
   assertEquals(marks(trail), [{ p_user_id: USER_A, p_channel: 'push' }]);
   const order = trail.rpcs.map((c) => c.fn);
@@ -619,13 +652,13 @@ Deno.test('BR-COMUNICACAO-023 item 5 (#1276): with the reminder or the push chan
   for (const settings of off) {
     const { deps, trail } = fakeRun({ data: [sundayRow()], error: null }, () => gateAnswer('sent'), undefined, questionRpcs({ settings }));
     await runWeeklyLocalPush(deps);
-    assertEquals([JSON.stringify(settings), sentNotification(trail).body], [JSON.stringify(settings), TRIP_PUSH_COPY.next_ask_body_no_reminder.pt]);
+    assertEquals([JSON.stringify(settings), sentNotification(trail).body], [JSON.stringify(settings), 'Add the date pt']);
   }
   // Settings that cannot be read at all: no promise either, and the row still leaves.
   const { deps: failing, trail: failingTrail } = fakeRun({ data: [sundayRow()], error: null }, () => gateAnswer('sent'), undefined, (fn) =>
     fn === 'mark_trip_question_sent' ? { data: true, error: null } : undefined);
   await runWeeklyLocalPush(failing);
-  assertEquals(sentNotification(failingTrail).body, TRIP_PUSH_COPY.next_ask_body_no_reminder.pt);
+  assertEquals(sentNotification(failingTrail).body, 'Add the date pt');
   assertEquals(finishes(failingTrail), [{ p_send_id: 101, p_outcome: 'sent' }]);
   // The switches are read once per run, not once per person.
   const rows = [sundayRow(), sundayRow({ send_id: 102, user_id: USER_B })];
@@ -648,29 +681,27 @@ Deno.test('#1276: a row with no words or no link is refused outside trip_next_as
   const { deps, trail } = fakeRun({ data: bad, error: null }, () => gateAnswer('sent'), undefined, questionRpcs());
   const report = await runWeeklyLocalPush(deps);
   assertEquals(trail.sends.length, 0);
-  assertEquals(finishes(trail), [301, 302, 303, 304, 305, 306, 307].map((id) => ({ p_send_id: id, p_outcome: 'failed' })));
+  // Rows of one page run side by side, so they close in any order.
+  const closed = finishes(trail).sort((a, b) => Number(a?.p_send_id) - Number(b?.p_send_id));
+  assertEquals(closed, [301, 302, 303, 304, 305, 306, 307].map((id) => ({ p_send_id: id, p_outcome: 'failed' })));
   assertEquals([report.invalid, marks(trail).length, report.trip_question.asked], [7, 0, 0]);
   for (const reason of ['copy', 'deeplink', 'variant']) assert(trail.logs.some((l) => l.includes(`invalid ${reason}`)), reason);
 });
 
-Deno.test('BR-COMUNICACAO-019 3.u.5 and 11 (#1276): the question in six languages, within 40 and 110, names no destination and no hours', () => {
-  for (const lang of ['pt', 'en', 'es', 'fr', 'it', 'de'] as const) {
-    for (const reminder of [true, false]) {
-      const push = tripQuestionPush(lang, reminder);
-      assert(push.title.length <= PUSH_TITLE_MAX, `${lang} title ${push.title.length}: ${push.title}`);
-      assert(push.body.length <= PUSH_BODY_MAX, `${lang} body ${push.body.length}: ${push.body}`);
-      assert(!/\{\{|\d/.test(push.title + push.body), `${lang}: a placeholder or a number`);
-      assert(!/\b(horas?|hours?|heures?|ore|Stunden?)\b/iu.test(push.title + push.body), `${lang}: speaks of hours`);
-    }
-  }
-  // French puts a no-break space before the question mark.
-  assertEquals(tripQuestionPush('fr', true).title, 'Un prochain voyage en vue\u00a0?');
-  assertEquals(tripQuestionPush('de-DE', true).body, TRIP_PUSH_COPY.next_ask_body.de);
-  assertEquals(tripQuestionPush('xx', true).title, TRIP_PUSH_COPY.next_ask_title.en);
+Deno.test('BR-COMUNICACAO-019 3.u.5 and 11 (#1276, #1316): the question comes from the campaign, by language, then English, then Portuguese', () => {
+  const bundle = parsePushCampaignBundle('weekly_first_sunday_local', weeklyBundle('weekly_first_sunday_local'))!;
+  const reminder = tripQuestionPush('de-DE', true, bundle);
+  assertEquals(reminder.ok && [reminder.copy.body, reminder.copy.campaign.variant], ['Add the date, we remind you de', 'next_ask']);
+  const none = tripQuestionPush('xx', false, bundle);
+  assertEquals(none.ok && [none.copy.title, none.copy.campaign.variant, none.copy.campaign.language], ['Next trip? en', 'next_ask_no_reminder', 'en']);
+  const ptOnly = parsePushCampaignBundle('weekly_first_sunday_local', bundleOf('weekly_first_sunday_local', { next_ask: { pt: forms('Próxima?', 'Marque') } }))!;
+  const fallback = tripQuestionPush('fr', true, ptOnly);
+  assertEquals(fallback.ok && fallback.copy.campaign.language, 'pt');
+  assertEquals(tripQuestionPush('fr', false, ptOnly), { ok: false, reason: 'no_text' });
 });
 
 Deno.test('BR-COMUNICACAO-019 3.u.5 and 11 (#1276): each claim language reaches the push, and words the claim might carry are never sent', async () => {
-  const langs = ['pt', 'en', 'es', 'fr', 'it', 'de'] as const;
+  const langs = SIX;
   const rows = langs.map((language, i) =>
     sundayRow({ send_id: 401 + i, user_id: `${'0'.repeat(7)}${i + 1}-0000-4000-8000-000000000000`, language, title: 'Volte a Búzios', body: 'Búzios espera', deeplink: 'tuggi://route?id=66666666-6666-4666-8666-666666666666' }));
   const { deps, trail } = fakeRun({ data: rows, error: null }, () => gateAnswer('sent'), undefined, questionRpcs());
@@ -679,7 +710,7 @@ Deno.test('BR-COMUNICACAO-019 3.u.5 and 11 (#1276): each claim language reaches 
   const byId = new Map(trail.sends.map((s) => [(s.body.userIds as string[])[0], s.body.notification as { title: string; body: string; data: Record<string, unknown> }]));
   langs.forEach((lang, i) => {
     const n = byId.get(`${'0'.repeat(7)}${i + 1}-0000-4000-8000-000000000000`)!;
-    assertEquals([lang, n.title, n.body, n.data.deeplink], [lang, TRIP_PUSH_COPY.next_ask_title[lang], TRIP_PUSH_COPY.next_ask_body[lang], 'tuggi://trip?ask=1']);
+    assertEquals([lang, n.title, n.body, n.data.deeplink], [lang, `Next trip? ${lang}`, `Add the date, we remind you ${lang}`, 'tuggi://trip?ask=1']);
   });
   const sent = JSON.stringify(trail.sends.map((s) => s.body));
   assert(!sent.includes('Búzios') && !sent.includes('66666666'), 'a destination or an item reached the push');
@@ -692,3 +723,102 @@ Deno.test('BR-COMUNICACAO-023 item 5 (#1276): a reminder reaches the person only
   assertEquals(reminderReachable({ switches: [{ key: 'trip_reminder.enabled', is_on: 'true' }, { key: 'channel.push', is_on: true }] }, 'push'), false);
   for (const bad of [null, undefined, {}, { switches: 'on' }, []]) assertEquals(reminderReachable(bad, 'push'), false);
 });
+
+// ---- #1316, epic #1312: the campaign of each kind, and the fixed-text campaigns of the CMS ----
+
+Deno.test('#1316: a weekly row names its campaign, read once per kind and run, and the language the text left in', async () => {
+  const rows = [claimRow(), claimRow({ send_id: 102, user_id: USER_B, language: 'en', variant: 'reminder_city' })];
+  const { deps, trail } = fakeRun({ data: rows, error: null }, () => gateAnswer('sent'));
+  await runWeeklyLocalPush(deps);
+  assertEquals(called(trail, 'push_campaign_bundle'), 1);
+  const byUser = new Map(trail.sends.map((x) => [(x.body.userIds as string[])[0], x.body.campaign]));
+  assertEquals(byUser.get(USER_A), { campaign_id: CAMPAIGN_ID, variant: 'event', language: 'pt' });
+  // The claim's language is the language of the text it returned (§12): the record says that one.
+  assertEquals(byUser.get(USER_B), { campaign_id: CAMPAIGN_ID, variant: 'reminder_city', language: 'en' });
+});
+
+Deno.test('#1316: a weekly campaign switched off or unreadable sends nothing and closes the row failed', async () => {
+  const cases: Array<[RpcAnswer, string]> = [
+    [bundleAnswer(weeklyBundle('weekly_thursday_local', { is_active: false })), 'campaign_off'],
+    [{ data: null, error: { code: 'PGRST202' } }, 'bundle_unreadable'],
+    [bundleAnswer(null), 'unknown_kind'],
+  ];
+  for (const [bundle, reason] of cases) {
+    const { deps, trail } = fakeRun({ data: [claimRow()], error: null }, () => gateAnswer('sent'), undefined, (fn) =>
+      fn === 'push_campaign_bundle' ? bundle : undefined);
+    const report = await runWeeklyLocalPush(deps);
+    assertEquals([reason, trail.sends.length, finishes(trail)], [reason, 0, [{ p_send_id: 101, p_outcome: 'failed' }]]);
+    assertEquals([reason, report.invalid], [reason, 1]);
+    assert(trail.logs.some((l) => l.includes(`invalid ${reason}`)), reason);
+  }
+});
+
+function campaignRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    send_id: 901,
+    campaign_id: CAMPAIGN_ID,
+    user_id: USER_A,
+    language: 'pt-BR',
+    variant: 'default',
+    title: 'Feriado em Búzios',
+    body: 'Veja o que abre hoje.',
+    deeplink: 'tuggi://map',
+    ...overrides,
+  };
+}
+
+Deno.test('#1316: a CMS campaign row leaves as cms_campaign with data.campaign_id, names its campaign and closes by finish_campaign_push', async () => {
+  const { deps, trail } = fakeRun({ data: [], error: null }, () => gateAnswer('sent'), undefined, (fn) => {
+    if (fn === 'claim_campaign_push') return { data: [campaignRow()], error: null };
+    if (fn === 'finish_campaign_push') return { data: null, error: null };
+    return undefined;
+  });
+  const report = await runWeeklyLocalPush(deps);
+  assertEquals(trail.sends.length, 1);
+  const body = trail.sends[0].body;
+  assertEquals([body.push_kind, body.userIds, body.campaign], ['cms_campaign', [USER_A], { campaign_id: CAMPAIGN_ID, variant: 'default', language: 'pt' }]);
+  assertEquals(body.notification, {
+    title: 'Feriado em Búzios',
+    body: 'Veja o que abre hoje.',
+    data: { type: 'cms_campaign', campaign_id: CAMPAIGN_ID, variant: 'default', deeplink: 'tuggi://map' },
+  });
+  assertEquals(trail.rpcs.filter((c) => c.fn === 'finish_campaign_push').map((c) => c.args), [{ p_send_id: 901, p_outcome: 'sent' }]);
+  assertEquals(report.campaigns, { claimed: 1, outcomes: { sent: 1, denied: 0, not_delivered: 0, failed: 0 }, invalid: 0, unfinished: 0, claim_error: null });
+  // The weekly claim runs first, and the campaign claim takes the same instant and page size.
+  const order = trail.rpcs.map((c) => c.fn);
+  assert(order.indexOf('claim_weekly_push') < order.indexOf('claim_campaign_push'));
+  assertEquals(trail.rpcs.find((c) => c.fn === 'claim_campaign_push')?.args, { p_limit: CLAIM_PAGE_SIZE });
+});
+
+Deno.test('#1316: claim_campaign_push is paged like the weekly claim, until a short page', async () => {
+  const pages: unknown[][] = [
+    Array.from({ length: CLAIM_PAGE_SIZE }, (_, i) => campaignRow({ send_id: 1000 + i })),
+    Array.from({ length: 3 }, (_, i) => campaignRow({ send_id: 2000 + i })),
+  ];
+  let calls = 0;
+  const { deps, trail } = fakeRun({ data: [], error: null }, () => gateAnswer('sent'), undefined, (fn) => {
+    if (fn === 'claim_campaign_push') return { data: pages[calls++] ?? [], error: null };
+    if (fn === 'finish_campaign_push') return { data: null, error: null };
+    return undefined;
+  });
+  const report = await runWeeklyLocalPush(deps);
+  assertEquals([calls, report.campaigns.claimed, report.campaigns.outcomes.sent, trail.sends.length], [2, CLAIM_PAGE_SIZE + 3, CLAIM_PAGE_SIZE + 3, CLAIM_PAGE_SIZE + 3]);
+});
+
+Deno.test('#1316: a campaign claim that fails keeps the weekly rows sent and reports the code; a bad row closes failed', async () => {
+  const failing = fakeRun({ data: [claimRow()], error: null }, () => gateAnswer('sent'), undefined, (fn) =>
+    fn === 'claim_campaign_push' ? { data: null, error: { code: 'PGRST202' } } : undefined);
+  const report = await runWeeklyLocalPush(failing.deps);
+  assertEquals([report.outcomes.sent, report.campaigns.claim_error], [1, 'PGRST202']);
+
+  const bad = [campaignRow({ send_id: 1, campaign_id: 'x' }), campaignRow({ send_id: 2, title: ' ' }), campaignRow({ send_id: 3, deeplink: 'https://x' }), campaignRow({ send_id: 4, variant: 'A B' })];
+  const { deps, trail } = fakeRun({ data: [], error: null }, () => gateAnswer('sent'), undefined, (fn) => {
+    if (fn === 'claim_campaign_push') return { data: bad, error: null };
+    if (fn === 'finish_campaign_push') return { data: null, error: null };
+    return undefined;
+  });
+  const out = await runWeeklyLocalPush(deps);
+  assertEquals([trail.sends.length, out.campaigns.invalid], [0, 4]);
+  assertEquals(trail.rpcs.filter((c) => c.fn === 'finish_campaign_push').map((c) => c.args), [1, 2, 3, 4].map((id) => ({ p_send_id: id, p_outcome: 'failed' })));
+});
+

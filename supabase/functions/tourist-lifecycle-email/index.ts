@@ -34,8 +34,9 @@
 
 import { requireAdmin } from '../_shared/auth-middleware.ts';
 import { getSecretKey } from '../_shared/secret-key.ts';
-import { hoursExpiringSendBody } from '../_shared/hours-expiring-push.ts';
-import { singleGateOutcome } from '../_shared/push-gate.ts';
+import { HOURS_EXPIRING_TYPE, hoursExpiringSendBody } from '../_shared/hours-expiring-push.ts';
+import { readActiveCampaign } from '../_shared/push-campaign.ts';
+import { type DriveRpc, singleGateOutcome } from '../_shared/push-gate.ts';
 import {
   claimTouristLifecycleEmails,
   countByType,
@@ -135,7 +136,19 @@ async function runEve(ctx: Ctx, rows: LifecycleCandidateRow[], dryRun: boolean, 
     });
   }
 
-  const report = await runEveNotices(plan, {
+  // Epic #1312: the push text and its switch are the campaign's, read once. Switched off or
+  // unreadable, no push is claimed or sent; the e-mail goes as before.
+  const drive: DriveRpc = {
+    rpc: (fn, args) =>
+      rpc<unknown>(ctx, fn, args ?? {}, 'drive').then(
+        (data) => ({ data, error: null }),
+        (error: Error) => ({ data: null, error: { code: String(error?.message ?? '').split(':').pop() || 'unknown' } })
+      ),
+  };
+  const campaign = await readActiveCampaign(drive, HOURS_EXPIRING_TYPE, (line) => console.log(`[${requestId}] ${line}`));
+  const sendable = campaign.ok ? plan : { ...plan, notices: plan.notices.map((n) => ({ ...n, push: false })) };
+
+  const report = await runEveNotices(sendable, {
     claimEmail: async (n: EveNotice) =>
       verdict(
         await rpc<unknown>(ctx, CLAIM_RPC, {
@@ -163,19 +176,22 @@ async function runEve(ctx: Ctx, rows: LifecycleCandidateRow[], dryRun: boolean, 
       return res.ok;
     },
     sendPush: async (n: EveNotice): Promise<EvePushOutcome> => {
-      const body = hoursExpiringSendBody(n.user_id, n.language, n.minutes);
-      if (!body) return 'failed';
+      if (!campaign.ok) return 'failed';
+      const built = hoursExpiringSendBody(n.user_id, n.language, n.minutes, campaign.bundle);
+      if ('skip' in built) {
+        console.log(`[${requestId}] [push-campaign] ${HOURS_EXPIRING_TYPE} not sent: ${built.skip}`);
+        return 'failed';
+      }
       const res = await fetch(`${ctx.url}/functions/v1/firebase-push-notification/send`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${ctx.key}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify(built.body),
       });
       if (!res.ok) return 'failed';
       switch (singleGateOutcome(await res.json().catch(() => null))) {
         case 'sent':
           return 'sent';
         case 'denied':
-        case 'inactive':
           return 'denied';
         case 'not_delivered':
           return 'not_delivered';

@@ -4,15 +4,15 @@
  * `docs/design/copy/push-2026-11.md`, B.2; contract `docs/contracts/notificacoes.md` §14.
  *
  * The module gets a fake `drive` client and a fake `send`. The handler tests prove the machine key
- * in front and, with the real sender of `_shared/push-send.ts`, that the push asks consent only,
- * takes no cap slot, writes its inbox row, and that the mark comes before every send: at most once.
+ * in front and, with the real sender of `_shared/push-send.ts`, that the push asks the gate, records
+ * the campaign send, writes its inbox row, and that the mark comes before every send: at most once.
+ * The text is the campaign's (epic #1312, #1316): `drive.push_campaign_bundle('first_story')`.
  */
 import { assert, assertEquals } from './assert.ts';
 import { fetchCalls, loadHandler, network, scenario } from './harness.ts';
 import { type DriveRpc, PUSH_KINDS } from '../_shared/push-gate.ts';
+import { bundleAnswer, bundleOf, CAMPAIGN_ID, forms } from './fakes/campaign-bundle.ts';
 import {
-  FIRST_STORY_COPY,
-  firstStoryCopy,
   type FirstStoryDeps,
   firstStoryRunFailed,
   runFirstStoryPush,
@@ -33,10 +33,19 @@ interface Trail {
 
 type Answer = { data: unknown; error: { code?: string } | null };
 
+const TEXTS = {
+  pt: forms('Título pt', 'Corpo pt'),
+  en: forms('Title en', 'Body en'),
+  de: forms('Titel de', 'Text de'),
+  es: forms('Título es', 'Cuerpo es'),
+};
+const BUNDLE = bundleOf('first_story', { default: TEXTS });
+
 function fakeRun(
   candidates: Answer,
   reply: (body: Record<string, unknown>) => Response | Promise<Response>,
   markAnswer: (attempt: number) => Answer = () => ({ data: 1, error: null }),
+  bundle: Answer = bundleAnswer(BUNDLE),
 ): { deps: FirstStoryDeps; trail: Trail } {
   const trail: Trail = { rpcs: [], sends: [], logs: [], order: [] };
   let markAttempts = 0;
@@ -46,6 +55,7 @@ function fakeRun(
       trail.order.push(`rpc:${fn}`);
       if (fn === 'get_first_story_push_candidates') return Promise.resolve(candidates);
       if (fn === 'mark_first_story_push_sent') return Promise.resolve(markAnswer(++markAttempts));
+      if (fn === 'push_campaign_bundle') return Promise.resolve(bundle);
       return Promise.resolve({ data: null, error: { code: 'unexpected' } });
     },
   };
@@ -75,38 +85,54 @@ function marks(trail: Trail) {
   return trail.rpcs.filter((c) => c.fn === 'mark_first_story_push_sent').map((c) => c.args);
 }
 
-// ---- the copy: B.2 ----
+// ---- the campaign (epic #1312, #1316) ----
 
-Deno.test('BR-COMUNICACAO-019 3.n.5, B.2.1: title up to 40 and body up to 110 in six languages, no variable, ? ! or emoji', () => {
-  assertEquals(Object.keys(FIRST_STORY_COPY).sort(), ['de', 'en', 'es', 'fr', 'it', 'pt']);
-  for (const [lang, copy] of Object.entries(FIRST_STORY_COPY)) {
-    assert(copy.title.length <= 40, `${lang} title ${copy.title.length}`);
-    assert(copy.body.length <= 110, `${lang} body ${copy.body.length}`);
-    for (const s of [copy.title, copy.body]) {
-      assert(!/\{\{|[?!]|\p{Extended_Pictographic}/u.test(s), `${lang}: ${s}`);
-    }
+Deno.test('BR-COMUNICACAO-019 3.n (#1316): the text comes from the campaign bundle, and the send names the campaign', async () => {
+  const { deps, trail } = fakeRun({ data: [row(USER_A, 'de')], error: null }, () => gateAnswer('sent'));
+  await runFirstStoryPush(deps);
+  assertEquals(trail.rpcs.filter((c) => c.fn === 'push_campaign_bundle'), [{ fn: 'push_campaign_bundle', args: { p_push_kind: 'first_story' } }]);
+  const n = trail.sends[0].notification as { title: string; body: string };
+  assertEquals([n.title, n.body], ['Titel de', 'Text de']);
+  assertEquals(trail.sends[0].campaign, { campaign_id: CAMPAIGN_ID, variant: 'default', language: 'de' });
+});
+
+Deno.test('#1316: a campaign switched off marks nobody and sends nothing; the run says why', async () => {
+  for (const [bundle, reason] of [
+    [bundleAnswer(bundleOf('first_story', { default: TEXTS }, { is_active: false })), 'campaign_off'],
+    [bundleAnswer(null), 'unknown_kind'],
+    [{ data: null, error: { code: 'PGRST202' } }, 'bundle_unreadable'],
+  ] as const) {
+    const { deps, trail } = fakeRun({ data: [row(USER_A), row(USER_B)], error: null }, () => gateAnswer('sent'), undefined, bundle);
+    const report = await runFirstStoryPush(deps);
+    assertEquals([reason, trail.sends.length, marks(trail).length, report.campaign], [reason, 0, 0, reason]);
+    assert(trail.logs.some((l) => l.includes(`first_story not sent: ${reason}`)), reason);
   }
 });
 
-Deno.test('BR-COMUNICACAO-008 items 1 and 3, B.2.2: no order to turn the guide on, no hours', () => {
-  const activation = /ligar|ativar|activate|turn on|encender|activar|attivare|accendere|activer|allumer|einschalten|aktivieren|anschalten/i;
-  const hours = /hora|hour|\bora\b|\bore\b|heure|Stunde/i;
-  for (const [lang, copy] of Object.entries(FIRST_STORY_COPY)) {
-    for (const s of [copy.title, copy.body]) {
-      assert(!activation.test(s), `${lang} activation: ${s}`);
-      assert(!hours.test(s), `${lang} hours: ${s}`);
-    }
-  }
-});
+Deno.test('BR-IDIOMA-001 item 3 (#1316): the person language, else English, else Portuguese; with none, not marked', async () => {
+  const onlyPt = bundleAnswer(bundleOf('first_story', { default: { pt: forms('Só pt', 'Corpo pt') } }));
+  const third = '55555555-5555-4555-8555-555555555555';
+  const { deps, trail } = fakeRun({ data: [row(USER_A, 'fr'), row(USER_B, 'de'), row(third, null)], error: null }, () => gateAnswer('sent'));
+  await runFirstStoryPush(deps);
+  const byUser = new Map(trail.sends.map((b) => [(b.userIds as string[])[0], b]));
+  assertEquals((byUser.get(USER_A)!.notification as { title: string }).title, 'Title en');
+  assertEquals((byUser.get(USER_B)!.notification as { title: string }).title, 'Titel de');
+  assertEquals((byUser.get(third)!.campaign as { language: string }).language, 'en');
 
-Deno.test('BR-COMUNICACAO-019 item 11, B.2.3: `de` and its regional tags read German; outside the six reads English', () => {
-  for (const raw of ['de', 'de-AT', 'de_CH']) assertEquals(firstStoryCopy(raw), FIRST_STORY_COPY.de);
-  for (const raw of ['zh', 'ko', '', null, undefined, 42]) assertEquals(firstStoryCopy(raw), FIRST_STORY_COPY.en);
-  assertEquals(firstStoryCopy('pt-BR'), FIRST_STORY_COPY.pt);
-});
+  const pt = fakeRun({ data: [row(USER_A, 'it')], error: null }, () => gateAnswer('sent'), undefined, onlyPt);
+  await runFirstStoryPush(pt.deps);
+  assertEquals((pt.trail.sends[0].notification as { title: string }).title, 'Só pt');
 
-Deno.test('BR-COMUNICACAO-019 3.n.6: first_story is outside every cap, unrequested, for anyone with push on', () => {
-  assertEquals(PUSH_KINDS.first_story, { requested: false, requiresActive: false, vacancyPriority: 4, outsideCaps: true });
+  const none = fakeRun({ data: [row(USER_A, 'it')], error: null }, () => gateAnswer('sent'), undefined,
+    bundleAnswer(bundleOf('first_story', { default: { it: forms('Solo it', 'Corpo it') } })));
+  const r = await runFirstStoryPush(none.deps);
+  // `it` exists, so it leaves in Italian; a language the person does not read is never tried before en and pt.
+  assertEquals((none.trail.sends[0].notification as { title: string }).title, 'Solo it');
+  const empty = fakeRun({ data: [row(USER_A, 'fr')], error: null }, () => gateAnswer('sent'), undefined,
+    bundleAnswer(bundleOf('first_story', { default: { it: forms('Solo it', 'Corpo it') } })));
+  const emptyReport = await runFirstStoryPush(empty.deps);
+  assertEquals([empty.trail.sends.length, marks(empty.trail).length, emptyReport.no_copy, r.no_copy], [0, 0, 1, 0]);
+  assert(empty.trail.logs.some((l) => l.includes('first_story not sent: no_text')));
 });
 
 // ---- the run ----
@@ -122,15 +148,15 @@ Deno.test('BR-COMUNICACAO-019 3.n.3 (#1072): one mark with every candidate, then
   assertEquals(a.type, 'user');
   assertEquals(a.push_kind, 'first_story');
   const notification = a.notification as { title: string; body: string; data: Record<string, unknown> };
-  assertEquals([notification.title, notification.body], [FIRST_STORY_COPY.de.title, FIRST_STORY_COPY.de.body]);
+  assertEquals([notification.title, notification.body], ['Titel de', 'Text de']);
   assertEquals(notification.data, { type: 'first_story', deeplink: 'tuggi://map' });
-  assertEquals((byUser.get(USER_B)!.notification as { title: string }).title, FIRST_STORY_COPY.es.title);
+  assertEquals((byUser.get(USER_B)!.notification as { title: string }).title, 'Título es');
   const marked = marks(trail);
   assertEquals(marked.length, 1);
   assertEquals((marked[0]!.p_user_ids as string[]).sort(), [USER_A, USER_B]);
   // At most once: the mark is written before the first send.
-  assertEquals(trail.order, ['rpc:get_first_story_push_candidates', 'rpc:mark_first_story_push_sent', 'send', 'send']);
-  assertEquals(report, { candidates: 2, outcomes: { sent: 2, denied: 0, not_delivered: 0, failed: 0 }, invalid: 0, marked: 2, unmarked: 0 });
+  assertEquals(trail.order, ['rpc:get_first_story_push_candidates', 'rpc:push_campaign_bundle', 'rpc:mark_first_story_push_sent', 'send', 'send']);
+  assertEquals(report, { candidates: 2, outcomes: { sent: 2, denied: 0, not_delivered: 0, failed: 0 }, invalid: 0, campaign: 'ok', no_copy: 0, marked: 2, unmarked: 0 });
 });
 
 Deno.test('BR-COMUNICACAO-019 3.n.3 (#1072): every valid candidate is marked before the sends, whatever the provider answers', async () => {
@@ -162,6 +188,7 @@ Deno.test('BR-COMUNICACAO-019 3.n.3 (#1072): a person whose send failed does not
         ids.forEach((id) => recorded.add(id));
         return Promise.resolve({ data: ids.length, error: null });
       }
+      if (fn === 'push_campaign_bundle') return Promise.resolve(bundleAnswer(BUNDLE));
       return Promise.resolve({ data: null, error: { code: 'unexpected' } });
     },
   };
@@ -213,7 +240,7 @@ Deno.test('BR-COMUNICACAO-019 3.n.3 (#1072): a mark that fails twice sends to no
   const { deps, trail } = fakeRun({ data: [row(USER_A), row(USER_B)], error: null }, () => gateAnswer('sent'), () => ({ data: null, error: { code: '42501' } }));
   const report = await runFirstStoryPush(deps);
   assertEquals([marks(trail).length, trail.sends.length], [2, 0]);
-  assertEquals(report, { candidates: 2, outcomes: { sent: 0, denied: 0, not_delivered: 0, failed: 0 }, invalid: 0, marked: 0, unmarked: 2 });
+  assertEquals(report, { candidates: 2, outcomes: { sent: 0, denied: 0, not_delivered: 0, failed: 0 }, invalid: 0, campaign: 'ok', no_copy: 0, marked: 0, unmarked: 2 });
   assertEquals(firstStoryRunFailed(report), true);
   assert(trail.logs.some((l) => l.includes('mark attempt 2 failed: 42501')));
 });
@@ -235,7 +262,7 @@ Deno.test('BR-USUARIO-043 (#1072): the logs carry no user id and no text of the 
   await runFirstStoryPush(deps);
   const logs = trail.logs.join('\n');
   assert(logs.includes('send failed'));
-  for (const secret of [USER_A, USER_B, FIRST_STORY_COPY.pt.title, 'Parabéns']) assert(!logs.includes(secret), secret);
+  for (const secret of [USER_A, USER_B, 'Título pt', 'Corpo pt']) assert(!logs.includes(secret), secret);
 });
 
 Deno.test('#1072: sends go out in batches of the sender width', async () => {
@@ -276,7 +303,7 @@ Deno.test('#1072: without the machine key nothing is read and nothing is sent, a
   assertEquals((await call('Bearer test-service-role-key', 'GET')).status, 405);
 });
 
-Deno.test('BR-COMUNICACAO-019 3.n.6 (#1072): with the real sender, consent is asked, no cap slot is taken, the inbox says first_story', async () => {
+Deno.test('BR-COMUNICACAO-019 3.n.6 (#1072, #1316): with the real sender, the gate is asked, the campaign send is recorded after sent, the inbox says first_story', async () => {
   const keyPair = await crypto.subtle.generateKey(
     { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
     true,
@@ -290,8 +317,9 @@ Deno.test('BR-COMUNICACAO-019 3.n.6 (#1072): with the real sender, consent is as
   scenario.rpcs = {
     get_first_story_push_candidates: { data: [row(USER_A, 'de'), row(USER_B, 'pt')], error: null },
     push_allowed: { data: true, error: null },
-    record_push_sent: { data: null, error: null },
+    record_campaign_send: { data: null, error: null },
     mark_first_story_push_sent: { data: 2, error: null },
+    push_campaign_bundle: bundleAnswer(BUNDLE),
   };
   scenario.tables = {
     fcm_tokens: [USER_A, USER_B].map((user_id) => ({ user_id, fcm_token: `tok-${user_id}` })),
@@ -313,29 +341,33 @@ Deno.test('BR-COMUNICACAO-019 3.n.6 (#1072): with the real sender, consent is as
   const report = await res.json();
 
   assertEquals(res.status, 200);
-  assertEquals(report, { candidates: 2, outcomes: { sent: 2, denied: 0, not_delivered: 0, failed: 0 }, invalid: 0, marked: 2, unmarked: 0 });
+  assertEquals(report, { candidates: 2, outcomes: { sent: 2, denied: 0, not_delivered: 0, failed: 0 }, invalid: 0, campaign: 'ok', no_copy: 0, marked: 2, unmarked: 0 });
   assertEquals(fetchCalls.filter((u) => u.includes('/functions/v1/')), []);
   assertEquals(fetchCalls.filter((u) => u.includes('fcm.googleapis.com')).length, 2);
   assertEquals(scenario.calls.filter((c) => c === 'rpc:push_allowed').length, 2);
   assertEquals(scenario.calls.filter((c) => c === 'rpc:record_push_sent').length, 0);
+  // One campaign send per person the provider accepted, each after its own gate yes.
+  assertEquals(scenario.calls.filter((c) => c === 'rpc:record_campaign_send').length, 2);
+  assert(scenario.calls.indexOf('rpc:push_allowed') < scenario.calls.indexOf('rpc:record_campaign_send'));
   const markAt = scenario.calls.indexOf('rpc:mark_first_story_push_sent');
   assert(markAt >= 0 && markAt < scenario.calls.indexOf('rpc:push_allowed'), 'the mark precedes the first send');
   const inbox = scenario.writes.filter((w) => w.table === 'user_notifications' && w.op === 'insert');
   assertEquals(inbox.map((w) => (w.values as { type: string }).type), ['first_story', 'first_story']);
   const de = inbox.find((w) => (w.values as { user_id: string }).user_id === USER_A)!.values as Record<string, unknown>;
-  assertEquals([de.title, de.deeplink], [FIRST_STORY_COPY.de.title, 'tuggi://map']);
+  assertEquals([de.title, de.deeplink], ['Titel de', 'tuggi://map']);
 });
 
 Deno.test('BR-COMUNICACAO-019 3.n.3 (#1072): the handler answers 500 with the report when the mark fails twice, and FCM is never called', async () => {
   scenario.rpcs = {
     get_first_story_push_candidates: { data: [row(USER_A, 'de')], error: null },
     mark_first_story_push_sent: { data: null, error: { code: '57014' } },
+    push_campaign_bundle: bundleAnswer(BUNDLE),
   };
   scenario.tableErrors = {};
   scenario.writes.length = 0;
   const res = await call('Bearer test-service-role-key');
   assertEquals(res.status, 500);
-  assertEquals(await res.json(), { candidates: 1, outcomes: { sent: 0, denied: 0, not_delivered: 0, failed: 0 }, invalid: 0, marked: 0, unmarked: 1 });
+  assertEquals(await res.json(), { candidates: 1, outcomes: { sent: 0, denied: 0, not_delivered: 0, failed: 0 }, invalid: 0, campaign: 'ok', no_copy: 0, marked: 0, unmarked: 1 });
   assertEquals(fetchCalls.filter((u) => u.includes('fcm.googleapis.com')), []);
   assertEquals(scenario.calls.filter((c) => c === 'rpc:mark_first_story_push_sent').length, 2);
   assertEquals(scenario.calls.filter((c) => c === 'rpc:push_allowed').length, 0);

@@ -7,7 +7,9 @@
  *   e-mail per date, the quiet hours of the push.
  * - The run (`runEveNotices`): claim before send, nothing given back, the per-run ceiling.
  * - `tourist-lifecycle-email/index.ts`, `/eve`, whole, under Node, with `fetch` stubbed.
- * - The copy of the push (`_shared/hours-expiring-push.ts`) and of the e-mail (`tourist-email.ts`).
+ * - The push from the campaign `hours_expiring` (`_shared/hours-expiring-push.ts`, epic #1312,
+ *   #1316): the variant drawn by the id, `{{duration}}`, the campaign switched off. The texts are
+ *   fixtures. And the copy of the e-mail (`tourist-email.ts`).
  */
 
 import { test, before, beforeEach } from 'node:test'
@@ -33,6 +35,7 @@ const USER_B = '6f1c2d3e-4b5a-4c6d-8e7f-90a1b2c3d4e5' // last digit odd: variant
 type Handler = (req: Request) => Promise<Response>
 let plan: any
 let push: any
+let campaign: any
 let email: any
 let env: Record<string, string | undefined>
 let handler: Handler
@@ -47,6 +50,7 @@ before(async () => {
   }
   plan = await import(pathToFileURL(resolve(FUNCTIONS, '_shared/tourist-lifecycle-email.ts')).href)
   push = await import(pathToFileURL(resolve(FUNCTIONS, '_shared/hours-expiring-push.ts')).href)
+  campaign = await import(pathToFileURL(resolve(FUNCTIONS, '_shared/push-campaign.ts')).href)
   email = await import(pathToFileURL(resolve(FUNCTIONS, '_shared/tourist-email.ts')).href)
   await import(pathToFileURL(resolve(FUNCTIONS, 'tourist-lifecycle-email/index.ts')).href)
   assert.equal(typeof handler, 'function')
@@ -229,6 +233,28 @@ let calls: { url: string; body: any }[]
 let candidates: unknown[]
 let pushClaim: unknown
 let emailClaim: unknown
+let bundle: unknown
+
+const CAMPAIGN_ID = '00000000-0000-4000-8000-0000000000ff'
+const EVE_TEXTS = {
+  a: {
+    pt: { other: { title: 'Suas horas grátis vencem amanhã', body: 'Você tem {{duration}} de guia grátis.' } },
+    en: { other: { title: 'Your free hours expire tomorrow', body: 'You have {{duration}} of free guide time.' } },
+  },
+  b: {
+    pt: { other: { title: '{{duration}} de guia grátis para ouvir', body: 'Essas horas vencem amanhã.' } },
+    en: { other: { title: '{{duration}} of free guide time to use', body: 'These hours expire tomorrow.' } },
+  },
+}
+const eveBundle = (over: Record<string, unknown> = {}) => ({
+  campaign_id: CAMPAIGN_ID,
+  is_active: true,
+  module: 'hours_expiring',
+  variant_order: ['a', 'b'],
+  audience: {},
+  texts: EVE_TEXTS,
+  ...over,
+})
 
 beforeEach(() => {
   env = {
@@ -239,6 +265,7 @@ beforeEach(() => {
   candidates = [row()]
   pushClaim = true
   emailClaim = true
+  bundle = eveBundle()
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
     const u = String(url)
     const body = init?.body ? JSON.parse(String(init.body)) : null
@@ -246,6 +273,7 @@ beforeEach(() => {
     if (u.endsWith('/rpc/get_tourist_lifecycle_email_candidates')) return new Response(JSON.stringify(candidates))
     if (u.endsWith('/rpc/claim_hours_expiring_push')) return new Response(JSON.stringify(pushClaim))
     if (u.endsWith('/rpc/claim_tourist_lifecycle_email')) return new Response(JSON.stringify(emailClaim))
+    if (u.endsWith('/rpc/push_campaign_bundle')) return new Response(JSON.stringify(bundle))
     if (u.endsWith('/firebase-push-notification/send')) return new Response(JSON.stringify({ gate: { sent: 1 } }))
     return new Response(JSON.stringify({ id: 'resend-1' }), { status: 200 })
   }) as typeof fetch
@@ -273,29 +301,32 @@ test('BR-COMUNICACAO-019 3.h.2 and BR-COMUNICACAO-016: /eve claims both channels
     calls.map((c) => c.url.replace('https://project.supabase.co', '')),
     [
       '/rest/v1/rpc/get_tourist_lifecycle_email_candidates',
+      '/rest/v1/rpc/push_campaign_bundle',
       '/rest/v1/rpc/claim_hours_expiring_push',
       '/rest/v1/rpc/claim_tourist_lifecycle_email',
       '/functions/v1/send-transactional/send',
       '/functions/v1/firebase-push-notification/send',
     ]
   )
-  assert.deepEqual(calls[1].body, { p_user_id: USER_A, p_expires_on: '2026-11-25' })
-  assert.deepEqual(calls[2].body, {
+  assert.deepEqual(calls[1].body, { p_push_kind: 'hours_expiring' })
+  assert.deepEqual(calls[2].body, { p_user_id: USER_A, p_expires_on: '2026-11-25' })
+  assert.deepEqual(calls[3].body, {
     p_user_id: USER_A,
     p_kind: 'tourist_hours_expiring',
     p_dedupe_key: 'hours_expiring:2026-11-25',
   })
-  const mail = calls[3].body
+  const mail = calls[4].body
   assert.deepEqual(
     { type: mail.type, to: mail.to, lang: mail.lang, eve: mail.data.eve, minutes: mail.data.minutes },
     { type: 'tourist_hours_expiring', to: 'ana@example.com', lang: 'pt', eve: true, minutes: 30 }
   )
-  const p = calls[4].body
+  const p = calls[5].body
   assert.equal(p.push_kind, 'hours_expiring')
   assert.deepEqual(p.userIds, [USER_A])
   assert.deepEqual(p.notification.data, { type: 'hours_expiring', deeplink: 'tuggi://map', variant: 'a' })
   assert.equal(p.notification.title, 'Suas horas grátis vencem amanhã')
   assert.match(p.notification.body, /Você tem 30 min de guia grátis\./)
+  assert.deepEqual(p.campaign, { campaign_id: CAMPAIGN_ID, variant: 'a', language: 'pt' })
   assert.equal(out.email.sent, 1)
   assert.equal(out.push.sent, 1)
 })
@@ -332,30 +363,33 @@ test('/eve: the address and the user id stay out of the log line', async () => {
 
 const PUSH_LANGS = ['pt', 'en', 'es', 'fr', 'it', 'de']
 
-test('BR-COMUNICACAO-019 3.h.2.f and item 11: the eve push exists in the six languages, both variants, inside 40 and 110', () => {
-  for (const variant of ['a', 'b']) {
-    for (const lang of PUSH_LANGS) {
-      const out = push.hoursExpiringPush(lang, 90, variant)
-      assert.ok(out, `${variant}/${lang}`)
-      assert.ok(out.title.length <= 40, `${variant}/${lang} title ${out.title.length}`)
-      assert.ok(out.body.length <= 110, `${variant}/${lang} body ${out.body.length}`)
-      assert.match(`${out.title} ${out.body}`, /1 h 30 min/)
-      assert.doesNotMatch(`${out.title} ${out.body}`, /[?!]|\{\{|R\$|€|\$|%|plano|plan\b|teste|trial|última|last chance|compr|buy/iu)
-    }
-  }
-  assert.equal(push.hoursExpiringPush('pt', 0, 'a'), null, 'an hours push without hours')
-  // Outside the six reads English (item 11).
-  assert.equal(push.hoursExpiringPush('ja', 30, 'a').title, 'Your free hours expire tomorrow')
+test('#1316: the campaign switched off claims and sends no push; the e-mail still goes', async () => {
+  bundle = eveBundle({ is_active: false })
+  const out = await (await post('/eve', { dry_run: false })).json()
+  assert.equal(calls.some((c) => c.url.endsWith('/claim_hours_expiring_push')), false)
+  assert.equal(calls.some((c) => c.url.includes('/firebase-push-notification/')), false)
+  assert.equal(out.email.sent, 1)
+  bundle = null
+  await post('/eve', { dry_run: false })
+  assert.equal(calls.some((c) => c.url.endsWith('/claim_hours_expiring_push')), false)
 })
 
-test('the variant is drawn once per person, from the id, and travels in data.variant', () => {
-  assert.equal(push.eveVariant(USER_A), 'a')
-  assert.equal(push.eveVariant(USER_B), 'b')
-  assert.equal(push.eveVariant(USER_B), push.eveVariant(USER_B))
-  const body = push.hoursExpiringSendBody(USER_B, 'en', 45)
-  assert.equal(body.notification.data.variant, 'b')
-  assert.equal(body.notification.title, '45 min of free guide time to use')
-  assert.equal(push.hoursExpiringSendBody(USER_B, 'en', 0), null)
+test('#1316: the variant is drawn once per person, from the id, among the campaign variants, and travels in data.variant', () => {
+  const parsed = campaign.parsePushCampaignBundle('hours_expiring', eveBundle())
+  assert.deepEqual(push.eveVariants(parsed), ['a', 'b'])
+  assert.equal(push.eveVariant(USER_A, ['a', 'b']), 'a')
+  assert.equal(push.eveVariant(USER_B, ['a', 'b']), 'b')
+  assert.equal(push.eveVariant(USER_B, ['a']), 'a', 'one variant reaches everyone')
+  assert.equal(push.eveVariant(USER_B, []), null)
+  const built = push.hoursExpiringSendBody(USER_B, 'en', 45, parsed)
+  assert.equal(built.body.notification.data.variant, 'b')
+  assert.equal(built.body.notification.title, '45 min of free guide time to use')
+  assert.deepEqual(built.body.campaign, { campaign_id: CAMPAIGN_ID, variant: 'b', language: 'en' })
+  assert.deepEqual(push.hoursExpiringSendBody(USER_B, 'en', 0, parsed), { skip: 'no_minutes' })
+  // A language without text reads English, then Portuguese (BR-IDIOMA-001 item 3).
+  assert.equal(push.hoursExpiringSendBody(USER_A, 'ja', 30, parsed).body.notification.title, 'Your free hours expire tomorrow')
+  const onlyB = campaign.parsePushCampaignBundle('hours_expiring', eveBundle({ variant_order: ['b'] }))
+  assert.equal(push.hoursExpiringSendBody(USER_A, 'pt', 30, onlyB).body.notification.data.variant, 'b')
 })
 
 test('BR-COMUNICACAO-019 3.h.2.f: the eve e-mail says how much and that it expires tomorrow, with the local date', () => {

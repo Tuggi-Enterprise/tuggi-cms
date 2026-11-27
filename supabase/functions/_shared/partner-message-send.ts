@@ -190,7 +190,6 @@ export function pushOutcomeCode(status: number, body: unknown): string | null {
     case 'sent':
       return null;
     case 'denied':
-    case 'inactive':
       return 'PUSH_NOT_ALLOWED';
     case 'gate_missing':
     case 'gate_error':

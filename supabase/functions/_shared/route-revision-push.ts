@@ -19,8 +19,14 @@
  * Pure: no remote import and no `Deno` global, so `_tests/route-revision-push.test.ts` drives it.
  * Logs carry outcomes and error codes, never a user id, the route name or the reason.
  */
-import { singleGateOutcome } from './push-gate.ts';
-import { normalizeCopyLang, type RankingCopyLang } from './ranking-comm-i18n.ts';
+import { type DriveRpc, singleGateOutcome } from './push-gate.ts';
+import {
+  campaignSendField,
+  type CampaignSkipReason,
+  type PushCampaignBundle,
+  readActiveCampaign,
+  resolveCampaignCopy,
+} from './push-campaign.ts';
 
 /** `push_kind` of the gate (`PUSH_KINDS.route_revision`). */
 export const ROUTE_REVISION_PUSH_KIND = 'route_revision';
@@ -31,128 +37,11 @@ export const ROUTE_REVISION_TYPE = {
   rejected: 'route_revision_rejected',
 } as const;
 
+/** The four variants of the campaign (`drive.push_campaign_bundle('route_revision')`, epic #1312). */
 export type RouteRevisionPiece = 'approved' | 'approved_edit' | 'rejected' | 'rejected_edit';
 
 /** The route name is cut to this many characters, `…` included, before it enters the body. */
 export const ROUTE_NAME_MAX = 40;
-
-/**
- * The four pieces in the six server languages.
- * Copy: docs/design/copy/diario-estado-erro-e-push-2026-11.md §6
- * In `fr` the space after `«` and before `»` is U+00A0.
- */
-export const ROUTE_REVISION_PUSH_COPY: Readonly<
-  Record<RankingCopyLang, Record<RouteRevisionPiece, { title: string; body: string }>>
-> = {
-  pt: {
-    approved: {
-      title: 'Seu roteiro foi aprovado',
-      body: '“{{name}}” já está no ar, com uma imagem pronta para compartilhar.',
-    },
-    approved_edit: {
-      title: 'Sua edição foi aprovada',
-      body: '“{{name}}” está no ar com o mesmo link e uma imagem pronta para compartilhar.',
-    },
-    rejected: {
-      title: 'Seu roteiro precisa de ajustes',
-      body: 'Abra “{{name}}” para ver o que mudar e enviar de novo.',
-    },
-    rejected_edit: {
-      title: 'Sua edição precisa de ajustes',
-      body: '“{{name}}” continua no ar como estava. Abra para ver o que mudar.',
-    },
-  },
-  en: {
-    approved: {
-      title: 'Your itinerary was approved',
-      body: '“{{name}}” is live, with an image ready to share.',
-    },
-    approved_edit: {
-      title: 'Your edit was approved',
-      body: '“{{name}}” is live with the same link and an image ready to share.',
-    },
-    rejected: {
-      title: 'Your itinerary needs changes',
-      body: 'Open “{{name}}” to see what to change and send it again.',
-    },
-    rejected_edit: {
-      title: 'Your edit needs changes',
-      body: '“{{name}}” stays live as it was. Open it to see what to change.',
-    },
-  },
-  es: {
-    approved: {
-      title: 'Tu itinerario fue aprobado',
-      body: '“{{name}}” ya está publicado, con una imagen lista para compartir.',
-    },
-    approved_edit: {
-      title: 'Tu edición fue aprobada',
-      body: '“{{name}}” ya está publicado con el mismo enlace y una imagen para compartir.',
-    },
-    rejected: {
-      title: 'Tu itinerario necesita cambios',
-      body: 'Abre “{{name}}” para ver qué cambiar y enviarlo de nuevo.',
-    },
-    rejected_edit: {
-      title: 'Tu edición necesita cambios',
-      body: '“{{name}}” sigue publicado como estaba. Ábrelo para ver qué cambiar.',
-    },
-  },
-  fr: {
-    approved: {
-      title: 'Ton itinéraire est validé',
-      body: '«\u00a0{{name}}\u00a0» est en ligne, avec une image prête à partager.',
-    },
-    approved_edit: {
-      title: 'Ta modification est validée',
-      body: '«\u00a0{{name}}\u00a0» est en ligne avec le même lien et une image prête à partager.',
-    },
-    rejected: {
-      title: 'Ton itinéraire doit être modifié',
-      body: 'Ouvre «\u00a0{{name}}\u00a0» pour voir quoi changer et le renvoyer.',
-    },
-    rejected_edit: {
-      title: 'Ta modification doit être revue',
-      body: '«\u00a0{{name}}\u00a0» reste en ligne. Ouvre l\'itinéraire pour voir quoi changer.',
-    },
-  },
-  it: {
-    approved: {
-      title: 'Il tuo itinerario è stato approvato',
-      body: '“{{name}}” è online, con un\'immagine pronta da condividere.',
-    },
-    approved_edit: {
-      title: 'La tua modifica è stata approvata',
-      body: '“{{name}}” è online con lo stesso link e un\'immagine pronta da condividere.',
-    },
-    rejected: {
-      title: 'Il tuo itinerario va modificato',
-      body: 'Apri “{{name}}” per vedere cosa cambiare e inviarlo di nuovo.',
-    },
-    rejected_edit: {
-      title: 'La tua modifica va rivista',
-      body: '“{{name}}” resta online com\'era. Aprilo per vedere cosa cambiare.',
-    },
-  },
-  de: {
-    approved: {
-      title: 'Deine Route ist freigegeben',
-      body: '„{{name}}“ ist jetzt online, mit einem fertigen Bild zum Teilen.',
-    },
-    approved_edit: {
-      title: 'Deine Änderung ist freigegeben',
-      body: '„{{name}}“ ist online, mit demselben Link und einem fertigen Bild zum Teilen.',
-    },
-    rejected: {
-      title: 'Deine Route braucht Änderungen',
-      body: 'Öffne „{{name}}“, um zu sehen, was zu ändern ist, und schick sie erneut.',
-    },
-    rejected_edit: {
-      title: 'Deine Änderung braucht Anpassungen',
-      body: '„{{name}}“ bleibt wie bisher online. Öffne sie, um zu sehen, was fehlt.',
-    },
-  },
-};
 
 /** The name as the body shows it: trimmed, and cut at `ROUTE_NAME_MAX` with `…` when longer. */
 export function routeNameForPush(name: unknown): string {
@@ -188,23 +77,33 @@ export function routeRevisionPiece(facts: Pick<RouteRevisionFacts, 'decision' | 
   return facts.edit ? `${facts.decision}_edit` : facts.decision;
 }
 
-/** The one-person `/send` body, as `firstStorySendBody`. No `localized`: the language is known. */
-export function routeRevisionSendBody(facts: RouteRevisionFacts): Record<string, unknown> {
-  const copy = ROUTE_REVISION_PUSH_COPY[normalizeCopyLang(typeof facts.language === 'string' ? facts.language : null)][
-    routeRevisionPiece(facts)
-  ];
+/**
+ * The one-person `/send` body, as `firstStorySendBody`, with the campaign's text of the piece and
+ * `{{name}}`; or why there is none.
+ */
+export function routeRevisionSendBody(
+  facts: RouteRevisionFacts,
+  bundle: PushCampaignBundle
+): { body: Record<string, unknown> } | { skip: CampaignSkipReason } {
+  const resolved = resolveCampaignCopy(bundle, routeRevisionPiece(facts), facts.language, {
+    name: routeNameForPush(facts.routeName),
+  });
+  if (!resolved.ok) return { skip: resolved.reason };
   return {
-    type: 'user',
-    userIds: [facts.authorId],
-    push_kind: ROUTE_REVISION_PUSH_KIND,
-    notification: {
-      title: copy.title,
-      body: copy.body.replace('{{name}}', routeNameForPush(facts.routeName)),
-      data: { type: ROUTE_REVISION_TYPE[facts.decision], deeplink: routeRevisionDeeplink(facts.decision, facts.routeId) },
+    body: {
+      type: 'user',
+      userIds: [facts.authorId],
+      push_kind: ROUTE_REVISION_PUSH_KIND,
+      campaign: campaignSendField(resolved.copy.campaign),
+      notification: {
+        title: resolved.copy.title,
+        body: resolved.copy.body,
+        data: { type: ROUTE_REVISION_TYPE[facts.decision], deeplink: routeRevisionDeeplink(facts.decision, facts.routeId) },
+      },
+      priority: 'high',
+      // A phone switched off for the night still gets it in the morning.
+      ttl: 86400,
     },
-    priority: 'high',
-    // A phone switched off for the night still gets it in the morning.
-    ttl: 86400,
   };
 }
 
@@ -285,10 +184,13 @@ export type RouteRevisionOutcome =
   | 'not_found'
   | 'not_decided'
   | 'no_author'
-  | 'read_failed';
+  | 'read_failed'
+  | CampaignSkipReason;
 
 export interface RouteRevisionDeps {
   db: RouteRevisionDb;
+  /** A client pinned to the `drive` schema, for `drive.push_campaign_bundle`. */
+  drive: DriveRpc;
   /** `createPushSender(...).send`, or a stand-in in the tests. */
   send: (body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>;
   log: (line: string) => void;
@@ -308,13 +210,22 @@ export async function runRouteRevisionPush(deps: RouteRevisionDeps, revisionId: 
     return read.reason;
   }
 
+  // Epic #1312: switched off, neither the push nor its Correio row is written.
+  const campaign = await readActiveCampaign(deps.drive, ROUTE_REVISION_PUSH_KIND, deps.log);
+  if (!campaign.ok) return campaign.reason;
+  const built = routeRevisionSendBody(read.facts, campaign.bundle);
+  if ('skip' in built) {
+    deps.log(`[push-campaign] ${ROUTE_REVISION_PUSH_KIND} not sent: ${built.skip}`);
+    return built.skip;
+  }
+
   let outcome: RouteRevisionOutcome;
   try {
-    const { status, body } = await deps.send(routeRevisionSendBody(read.facts));
+    const { status, body } = await deps.send(built.body);
     const gate = singleGateOutcome(body);
     if (status < 200 || status >= 300) outcome = 'failed';
     else if (gate === 'sent') outcome = 'sent';
-    else if (gate === 'denied' || gate === 'inactive') outcome = 'denied';
+    else if (gate === 'denied') outcome = 'denied';
     else if (gate === 'not_delivered') outcome = 'not_delivered';
     else outcome = 'failed';
     if (outcome === 'failed') deps.log(`[route-revision-push] send failed: status=${status} gate=${gate ?? 'none'}`);

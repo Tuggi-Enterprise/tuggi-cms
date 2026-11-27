@@ -7,13 +7,12 @@
  * 3.u.2; `drive.claim_weekly_push` for the first Sunday at 19h, 3.u.3) and keeps the month
  * (`drive.mark_trip_question_sent`, called only after the FCM accepted the push or the e-mail left).
  * Contract: `docs/contracts/viagem-marcada-e-lembrete.md`, Parte 4. This file holds what both senders
- * share: the piece name, the link the app opens, the reading of the reminder switches and the push
- * words.
+ * share: the piece name, the link the app opens, the reading of the reminder switches and which
+ * variant of the campaign `weekly_first_sunday_local` the push takes (epic #1312).
  *
  * Pure: no remote import and no `Deno` global.
  */
-import { normalizeCopyLang } from './ranking-comm-i18n.ts';
-import { TRIP_PUSH_COPY } from './trip-message-copy.ts';
+import { type CampaignCopyResult, type PushCampaignBundle, resolveCampaignCopy } from './push-campaign.ts';
 import { TRIP_DEEPLINK } from './trip-reminder.ts';
 
 /** `notification.data.piece` of the push; the app (#1277) reads the same name. */
@@ -52,11 +51,17 @@ export function audienceIds(data: unknown): Set<string> {
   return out;
 }
 
-/** The push of the question, in the person's language (3.u.5: no destination, no hours). */
-export function tripQuestionPush(language: unknown, reminder: boolean): { title: string; body: string } {
-  const lang = normalizeCopyLang(typeof language === 'string' ? language : null);
-  return {
-    title: TRIP_PUSH_COPY.next_ask_title[lang],
-    body: (reminder ? TRIP_PUSH_COPY.next_ask_body : TRIP_PUSH_COPY.next_ask_body_no_reminder)[lang],
-  };
+/**
+ * The two variants of the question: `next_ask` promises the reminder, `next_ask_no_reminder` is for
+ * a reminder that cannot reach the person by push (copy `proxima-viagem-de-novo-1274-2026-11.md` §1).
+ */
+export const TRIP_QUESTION_VARIANTS = { reminder: 'next_ask', noReminder: 'next_ask_no_reminder' } as const;
+
+/** The push of the question, from the campaign, in the person's language (3.u.5: no destination, no hours). */
+export function tripQuestionPush(language: unknown, reminder: boolean, bundle: PushCampaignBundle): CampaignCopyResult {
+  return resolveCampaignCopy(
+    bundle,
+    reminder ? TRIP_QUESTION_VARIANTS.reminder : TRIP_QUESTION_VARIANTS.noReminder,
+    language
+  );
 }

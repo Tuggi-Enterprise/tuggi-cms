@@ -1,5 +1,7 @@
 /**
- * #955: the one gate of every push to a tourist (BR-COMUNICACAO-019 items 2, 4, 5, 7 and 9).
+ * #955: the one gate of every push to a tourist (BR-COMUNICACAO-019 items 5 and 9). Since #1316
+ * (epic #1312, operator 2026-11-27) there is no cap: the gate asks consent and, for a push nobody
+ * asked for, the quiet hours, and records the campaign send after the provider accepted it.
  *
  * Two halves, as everywhere an Edge Function talks to the database:
  *  1. `_shared/push-gate.ts` is pure and is EXECUTED here against a fake `drive` client that
@@ -51,8 +53,10 @@ function fakeDrive(answers: Record<string, RpcAnswer>) {
 const MISSING = { data: null, error: { code: 'PGRST202' } }
 const USER = '00000000-0000-4000-8000-000000000001'
 
-const unrequested = (kind = 'cms_direct') => ({ userId: USER, kind, requested: false, requiresActive: false })
-const requested = () => ({ userId: USER, kind: 'cms_direct', requested: true, requiresActive: false })
+const CAMPAIGN_ID = '00000000-0000-4000-8000-0000000000cc'
+const unrequested = (kind = 'cms_broadcast') => ({ userId: USER, kind, requested: false })
+const requested = () => ({ userId: USER, kind: 'cms_direct', requested: true })
+const CAMPAIGN = { campaignId: CAMPAIGN_ID, variant: 'default', language: 'pt' }
 
 function deliverSpy(accepted = true) {
   const spy = { count: 0, fn: async () => { spy.count += 1; return accepted } }
@@ -63,23 +67,31 @@ function deliverSpy(accepted = true) {
 // The helper: asks, sends on a yes, records after the provider accepted
 // ---------------------------------------------------------------------------------------------
 
-test('BR-COMUNICACAO-019 item 9: allowed: sends once and records after the provider accepted', async () => {
-  const drive = fakeDrive({ push_allowed: { data: true, error: null }, record_push_sent: { data: null, error: null } })
+test('BR-COMUNICACAO-019 item 9 (#1316): allowed: sends once, then records the campaign send with what left', async () => {
+  const drive = fakeDrive({ push_allowed: { data: true, error: null }, record_campaign_send: { data: null, error: null } })
   const deliver = deliverSpy(true)
-  const result = await gate.sendThroughPushGate(drive, unrequested(), null, deliver.fn)
-  assert.deepEqual(result, { outcome: 'sent', recorded: true })
+  const result = await gate.sendThroughPushGate(drive, unrequested(), deliver.fn, CAMPAIGN)
+  assert.deepEqual(result, { outcome: 'sent', campaignRecorded: true })
   assert.equal(deliver.count, 1)
-  assert.deepEqual(drive.calls.map((c) => c.fn), ['push_allowed', 'record_push_sent'])
-  // The same three arguments both times: what was asked is what is counted.
-  assert.deepEqual(drive.calls[0].args, { p_user_id: USER, p_kind: 'cms_direct', p_requested: false })
-  assert.deepEqual(drive.calls[1].args, drive.calls[0].args)
+  assert.deepEqual(drive.calls.map((c) => c.fn), ['push_allowed', 'record_campaign_send'])
+  assert.deepEqual(drive.calls[0].args, { p_user_id: USER, p_kind: 'cms_broadcast', p_requested: false })
+  assert.deepEqual(drive.calls[1].args, { p_campaign_id: CAMPAIGN_ID, p_user_id: USER, p_variant: 'default', p_language: 'pt' })
 })
 
-test('BR-COMUNICACAO-019 items 4 and 5: denied: nothing is sent and nothing is recorded', async () => {
+test('#1316: a push without a campaign records nothing, and no cap is counted anywhere', async () => {
+  const drive = fakeDrive({ push_allowed: { data: true, error: null } })
+  const result = await gate.sendThroughPushGate(drive, unrequested(), deliverSpy(true).fn)
+  assert.deepEqual(result, { outcome: 'sent', campaignRecorded: null })
+  assert.deepEqual(drive.calls.map((c) => c.fn), ['push_allowed'])
+  const source = readFileSync(MODULE_PATH, 'utf8')
+  assert.doesNotMatch(source, /record_push_sent|outsideCaps|vacancyPriority|requiresActive/)
+})
+
+test('BR-COMUNICACAO-019 items 5 and 9: denied: nothing is sent and nothing is recorded', async () => {
   const drive = fakeDrive({ push_allowed: { data: false, error: null } })
   const deliver = deliverSpy()
-  const result = await gate.sendThroughPushGate(drive, unrequested(), null, deliver.fn)
-  assert.deepEqual(result, { outcome: 'denied', recorded: false })
+  const result = await gate.sendThroughPushGate(drive, unrequested(), deliver.fn, CAMPAIGN)
+  assert.deepEqual(result, { outcome: 'denied', campaignRecorded: null })
   assert.equal(deliver.count, 0)
   assert.deepEqual(drive.calls.map((c) => c.fn), ['push_allowed'])
 })
@@ -88,7 +100,7 @@ test('BR-COMUNICACAO-019 item 9: a gate answer that is not exactly true is not a
   for (const data of [null, 'true', 1, {}]) {
     const drive = fakeDrive({ push_allowed: { data, error: null } })
     const deliver = deliverSpy()
-    const result = await gate.sendThroughPushGate(drive, unrequested(), null, deliver.fn)
+    const result = await gate.sendThroughPushGate(drive, unrequested(), deliver.fn)
     assert.equal(result.outcome, 'denied', JSON.stringify(data))
     assert.equal(deliver.count, 0)
   }
@@ -98,103 +110,83 @@ test('#955: gate function missing: the unrequested push is withheld', async () =
   for (const code of ['PGRST202', '42883']) {
     const drive = fakeDrive({ push_allowed: { data: null, error: { code } } })
     const deliver = deliverSpy()
-    const result = await gate.sendThroughPushGate(drive, unrequested(), null, deliver.fn)
-    assert.deepEqual(result, { outcome: 'gate_missing', recorded: false }, code)
+    const result = await gate.sendThroughPushGate(drive, unrequested(), deliver.fn)
+    assert.deepEqual(result, { outcome: 'gate_missing', campaignRecorded: null }, code)
     assert.equal(deliver.count, 0)
   }
 })
 
-test('#955: gate function missing: the requested push still leaves, and is not recorded', async () => {
+test('#955: gate function missing: the requested push still leaves', async () => {
   const drive = fakeDrive({ push_allowed: MISSING })
   const deliver = deliverSpy(true)
-  const result = await gate.sendThroughPushGate(drive, requested(), null, deliver.fn)
-  assert.deepEqual(result, { outcome: 'sent', recorded: false })
+  const result = await gate.sendThroughPushGate(drive, requested(), deliver.fn)
+  assert.deepEqual(result, { outcome: 'sent', campaignRecorded: null })
   assert.equal(deliver.count, 1)
-  // record_push_sent lives in the same migration: there is nothing to call.
   assert.deepEqual(drive.calls.map((c) => c.fn), ['push_allowed'])
 })
 
 test('BR-COMUNICACAO-019 item 3.a: a requested push asks the gate with p_requested = true', async () => {
-  const drive = fakeDrive({ push_allowed: { data: true, error: null }, record_push_sent: { data: null, error: null } })
-  await gate.sendThroughPushGate(drive, requested(), null, deliverSpy().fn)
+  const drive = fakeDrive({ push_allowed: { data: true, error: null } })
+  await gate.sendThroughPushGate(drive, requested(), deliverSpy().fn)
   assert.equal(drive.calls[0].args?.p_requested, true)
-  assert.equal(drive.calls[1].args?.p_requested, true)
 })
 
 test('#955: any other gate error sends nothing, requested or not: unknown is not consent', async () => {
   for (const request of [unrequested(), requested()]) {
     const drive = fakeDrive({ push_allowed: { data: null, error: { code: '57014' } } })
     const deliver = deliverSpy()
-    const result = await gate.sendThroughPushGate(drive, request, null, deliver.fn)
+    const result = await gate.sendThroughPushGate(drive, request, deliver.fn)
     assert.equal(result.outcome, 'gate_error')
     assert.equal(deliver.count, 0)
   }
 })
 
-test('#955: the provider took nothing: not recorded, so the cap does not count a push nobody got', async () => {
+test('#955, #1316: the provider took nothing: no campaign send is recorded for a push nobody got', async () => {
   const drive = fakeDrive({ push_allowed: { data: true, error: null } })
-  const result = await gate.sendThroughPushGate(drive, unrequested(), null, deliverSpy(false).fn)
-  assert.deepEqual(result, { outcome: 'not_delivered', recorded: false })
+  const result = await gate.sendThroughPushGate(drive, unrequested(), deliverSpy(false).fn, CAMPAIGN)
+  assert.deepEqual(result, { outcome: 'not_delivered', campaignRecorded: null })
   assert.deepEqual(drive.calls.map((c) => c.fn), ['push_allowed'])
 })
 
 test('#955: a delivery that throws is a failure, not a send', async () => {
   const drive = fakeDrive({ push_allowed: { data: true, error: null } })
-  const result = await gate.sendThroughPushGate(drive, unrequested(), null, async () => {
+  const result = await gate.sendThroughPushGate(drive, unrequested(), async () => {
     throw new Error('network')
-  })
-  assert.deepEqual(result, { outcome: 'failed', recorded: false })
+  }, CAMPAIGN)
+  assert.deepEqual(result, { outcome: 'failed', campaignRecorded: null })
+  assert.deepEqual(drive.calls.map((c) => c.fn), ['push_allowed'])
 })
 
-test('#955: a failed record is reported, and the push already left', async () => {
-  const drive = fakeDrive({ push_allowed: { data: true, error: null }, record_push_sent: { data: null, error: { code: '23503' } } })
-  const result = await gate.sendThroughPushGate(drive, unrequested(), null, deliverSpy().fn)
-  assert.deepEqual(result, { outcome: 'sent', recorded: false })
+test('#1316: a failed campaign record is reported, and the push already left', async () => {
+  for (const error of [{ code: '23503' }, { code: 'PGRST202' }]) {
+    const drive = fakeDrive({ push_allowed: { data: true, error: null }, record_campaign_send: { data: null, error } })
+    const result = await gate.sendThroughPushGate(drive, unrequested(), deliverSpy().fn, CAMPAIGN)
+    assert.deepEqual(result, { outcome: 'sent', campaignRecorded: false }, error.code)
+  }
+})
+
+test('#1316: the campaign of a /send is exactly { campaign_id, variant, language }, or it is refused', () => {
+  assert.deepEqual(gate.parsePushCampaign({ campaign_id: CAMPAIGN_ID, variant: 'heard_and_missed', language: 'de' }), {
+    campaignId: CAMPAIGN_ID,
+    variant: 'heard_and_missed',
+    language: 'de',
+  })
+  for (const bad of [
+    null,
+    'x',
+    [],
+    { campaign_id: 'x', variant: 'default', language: 'pt' },
+    { campaign_id: CAMPAIGN_ID, variant: 'Default', language: 'pt' },
+    { campaign_id: CAMPAIGN_ID, variant: 'default', language: 'pt-BR' },
+    { campaign_id: CAMPAIGN_ID, variant: 'default' },
+  ]) {
+    assert.equal(gate.parsePushCampaign(bad), null, JSON.stringify(bad))
+  }
 })
 
 // ---------------------------------------------------------------------------------------------
-// "Using the app": BR-COMUNICACAO-019 item 2
+// "Using the app": BR-COMUNICACAO-019 item 2, now read only by the ranking channel
 // ---------------------------------------------------------------------------------------------
-
-test('BR-COMUNICACAO-019 item 2: a kind that needs "using the app" asks with the policy window, before the cap', async () => {
-  const drive = fakeDrive({
-    user_active_within_days: { data: true, error: null },
-    push_allowed: { data: true, error: null },
-    record_push_sent: { data: null, error: null },
-  })
-  const request = gate.pushGateRequest(USER, 'referral_hours_credited')
-  const result = await gate.sendThroughPushGate(drive, request, 7, deliverSpy().fn)
-  assert.equal(result.outcome, 'sent')
-  assert.deepEqual(drive.calls[0], { fn: 'user_active_within_days', args: { p_user_id: USER, p_days: 7 } })
-  assert.equal(drive.calls[1].fn, 'push_allowed')
-})
-
-test('BR-COMUNICACAO-019 item 3.e: not using the app: no push, and the cap is not even asked', async () => {
-  const drive = fakeDrive({ user_active_within_days: { data: false, error: null } })
-  const deliver = deliverSpy()
-  const request = gate.pushGateRequest(USER, 'referral_hours_credited')
-  const result = await gate.sendThroughPushGate(drive, request, 7, deliver.fn)
-  assert.deepEqual(result, { outcome: 'inactive', recorded: false })
-  assert.equal(deliver.count, 0)
-  assert.deepEqual(drive.calls.map((c) => c.fn), ['user_active_within_days'])
-})
-
-test('BR-COMUNICACAO-019 item 2: the window could not be read, so nobody counts as using the app', async () => {
-  const drive = fakeDrive({})
-  const deliver = deliverSpy()
-  const request = gate.pushGateRequest(USER, 'weekly_podium')
-  const result = await gate.sendThroughPushGate(drive, request, null, deliver.fn)
-  assert.equal(result.outcome, 'gate_error')
-  assert.equal(deliver.count, 0)
-  assert.equal(drive.calls.length, 0)
-})
-
-test('#955: the activity function missing withholds the push like the gate missing does', async () => {
-  const drive = fakeDrive({ user_active_within_days: MISSING })
-  const request = gate.pushGateRequest(USER, 'ranking_rank_drop')
-  const result = await gate.sendThroughPushGate(drive, request, 7, deliverSpy().fn)
-  assert.equal(result.outcome, 'gate_missing')
-})
 
 test('BR-COMUNICACAO-019 item 2: the window is the number of drive.unrequested_push_policy(), never one of ours', async () => {
   const drive = fakeDrive({ unrequested_push_policy: { data: [{ active_window_days: 7 }], error: null } })
@@ -209,40 +201,8 @@ test('BR-COMUNICACAO-019 item 2: the window is the number of drive.unrequested_p
 })
 
 // ---------------------------------------------------------------------------------------------
-// The kinds and the vacancy order: BR-COMUNICACAO-019 items 3 and 7
+// The kinds: BR-COMUNICACAO-019 item 3
 // ---------------------------------------------------------------------------------------------
-
-test('BR-COMUNICACAO-019 item 7: streak first, then referral hours, then the other ranking pieces, the CMS last', () => {
-  const p = (kind: string) => gate.PUSH_KINDS[kind].vacancyPriority
-  assert.ok(p('ranking_streak_at_risk') < p('referral_hours_credited'))
-  for (const kind of ['ranking_rank_at_risk', 'ranking_rank_drop', 'weekly_podium']) {
-    assert.ok(p('referral_hours_credited') < p(kind), kind)
-    assert.ok(p(kind) < p('cms_broadcast'), kind)
-  }
-  assert.equal(p('cms_broadcast'), Math.max(...Object.values(gate.PUSH_KINDS).map((k: any) => k.vacancyPriority)))
-})
-
-test('BR-COMUNICACAO-019 items 3.p, 3.q and 7 (#1136): the gift sits with the referral hours, the link after the ranking and before the CMS', () => {
-  const p = (kind: string) => gate.PUSH_KINDS[kind].vacancyPriority
-  assert.equal(p('hours_gifted'), p('referral_hours_credited'))
-  for (const kind of ['ranking_rank_at_risk', 'ranking_rank_drop', 'weekly_podium']) {
-    assert.ok(p(kind) < p('caravan_joined'), kind)
-  }
-  assert.ok(p('caravan_joined') < p('cms_broadcast'))
-  for (const kind of ['caravan_joined', 'hours_gifted']) {
-    assert.equal(gate.parsePushKind(kind), kind)
-    assert.equal(gate.PUSH_KINDS[kind].outsideCaps, false, kind)
-  }
-})
-
-test('BR-COMUNICACAO-019 item 7: the daily window order agrees with the vacancy order', () => {
-  // `RANKING_PIECES_BY_PERISHABILITY` is the ranking slice of item 7 inside one evaluation; the
-  // two orders may never disagree.
-  const priorities = ranking.RANKING_PIECES_BY_PERISHABILITY.map(
-    (piece: string) => gate.PUSH_KINDS[ranking.RANKING_PUSH_TYPE[piece]].vacancyPriority
-  )
-  assert.deepEqual([...priorities].sort((a: number, b: number) => a - b), priorities)
-})
 
 test('#955: every ranking piece pushes under a kind the gate knows, and p_kind is valid SQL-side', () => {
   for (const type of Object.values(ranking.RANKING_PUSH_TYPE)) {
@@ -251,52 +211,25 @@ test('#955: every ranking piece pushes under a kind the gate knows, and p_kind i
   for (const kind of Object.keys(gate.PUSH_KINDS)) {
     assert.match(kind, /^[a-z0-9_]{1,64}$/, kind)
   }
+  assert.equal(gate.parsePushKind('cms_campaign'), 'cms_campaign')
 })
 
-test('BR-COMUNICACAO-019 items 3.e, 3.j, 3.l, 3.m.1: who is unrequested and who needs "using the app"', () => {
-  // 3.m.1: the weekly pieces reach whoever has push on, using the app or not.
-  const reachesEveryone = (kind: string) =>
-    kind.startsWith('cms_') || kind.endsWith('_local') || kind === 'daily_summary' || kind === 'first_story' ||
-    kind === 'route_revision' || kind === 'account_welcome' || kind === 'hours_expiring' ||
-    kind === 'trip_reminder' || kind === 'partner_message'
-  for (const [kind, policy] of Object.entries(gate.PUSH_KINDS) as Array<[string, any]>) {
-    // 3.s (#1231): the trip reminder is the push the person asked for; the push typed in the CMS
-    // for named people is sent by hand and counts as asked for (operator, 2026-11-24).
-    assert.equal(policy.requested, kind === 'trip_reminder' || kind === 'cms_direct', `${kind}: requested`)
-    assert.equal(policy.requiresActive, !reachesEveryone(kind), kind)
-  }
-})
-
-test('BR-COMUNICACAO-019 items 3.h.2.e, 3.i, 3.n, 3.r, 3.s, 4, 4.1 and 7, BR-ROTA-006 item 3, BR-COMUNICACAO-026 item 4.d: only the eve of a short concession, the summary, the first story, the version answer, the welcome, the trip reminder and the partner message are outside every cap', () => {
-  const outside = Object.entries(gate.PUSH_KINDS as Record<string, { outsideCaps: boolean }>)
-    .filter(([, policy]) => policy.outsideCaps)
+test('BR-COMUNICACAO-019 items 3.a, 3.o, 3.r, 3.s, 3.t and 5 (#1316): only what the person asked for leaves the quiet hours', () => {
+  const asked = Object.entries(gate.PUSH_KINDS as Record<string, { requested: boolean }>)
+    .filter(([, policy]) => policy.requested)
     .map(([kind]) => kind)
     .sort()
-  // BR-COMUNICACAO-026 item 4.d (#1264): the partner message has its own cap, outside the ones of 019.
-  assert.deepEqual(outside, ['account_welcome', 'daily_summary', 'first_story', 'hours_expiring', 'partner_message', 'route_revision', 'trip_reminder'])
+  assert.deepEqual(asked, ['account_welcome', 'cms_direct', 'route_revision', 'trip_reminder'])
   for (const [kind, policy] of Object.entries(gate.PUSH_KINDS) as Array<[string, any]>) {
-    assert.equal(typeof policy.outsideCaps, 'boolean', kind)
+    assert.deepEqual(Object.keys(policy).filter((k) => k !== 'requested' && k !== 'inboxAlways'), [], kind)
   }
 })
 
-test('BR-COMUNICACAO-019 3.i: a kind outside every cap asks consent only, is not recorded, and reads recorded', async () => {
-  const drive = fakeDrive({ push_allowed: { data: true, error: null }, record_push_sent: { data: null, error: null } })
-  const deliver = deliverSpy(true)
-  const result = await gate.sendThroughPushGate(drive, gate.pushGateRequest(USER, 'daily_summary'), null, deliver.fn)
-  assert.deepEqual(result, { outcome: 'sent', recorded: true })
-  assert.equal(deliver.count, 1)
-  assert.deepEqual(drive.calls.map((c) => c.fn), ['push_allowed'])
-  assert.deepEqual(drive.calls[0].args, { p_user_id: USER, p_kind: 'daily_summary', p_requested: true })
-})
-
-test('BR-COMUNICACAO-019 item 9: outside the caps is never outside consent', async () => {
+test('BR-COMUNICACAO-019 item 9: outside the quiet hours is never outside consent', async () => {
   const denied = fakeDrive({ push_allowed: { data: false, error: null } })
   const deliver = deliverSpy(true)
-  const result = await gate.sendThroughPushGate(denied, gate.pushGateRequest(USER, 'daily_summary'), null, deliver.fn)
-  assert.deepEqual(result, { outcome: 'denied', recorded: false })
-  const missing = fakeDrive({})
-  const withheld = await gate.sendThroughPushGate(missing, gate.pushGateRequest(USER, 'daily_summary'), null, deliver.fn)
-  assert.deepEqual(withheld, { outcome: 'gate_missing', recorded: false })
+  const result = await gate.sendThroughPushGate(denied, gate.pushGateRequest(USER, 'trip_reminder'), deliver.fn)
+  assert.deepEqual(result, { outcome: 'denied', campaignRecorded: null })
   assert.equal(deliver.count, 0)
 })
 

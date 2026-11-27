@@ -17,6 +17,7 @@
 import { channelOrder, isPhoneChannel, sendByLadder, type TemplatePiece } from './message-channels.ts';
 import { ladderDeps, type MessageDeps } from './phone-confirmation.ts';
 import { singleGateOutcome } from './push-gate.ts';
+import { readActiveCampaign } from './push-campaign.ts';
 import { copyPieceOf, phoneVars, type TripFacts } from './trip-message-copy.ts';
 import { renderTripReminderEmail, tripReminderSendBody, type DueReminder, type EmailConfig } from './trip-reminder.ts';
 
@@ -121,10 +122,13 @@ export async function sendTestMessage(deps: TestDeps, admin: TestAdmin, req: Tes
     // The confirmation exists only on the phone: it is what discovers the channel (§9).
     if (req.piece === 'phone_confirmation') return { ok: false, channel: req.channel, error_code: 'piece_not_on_channel' };
     if (req.channel === 'push') {
-      const body = tripReminderSendBody(reminder, facts);
-      if (!body) return fail('missing_fact');
+      // The test sends the campaign's real text, and is never counted as a send of the campaign.
+      const campaign = await readActiveCampaign(deps.drive, 'trip_reminder', deps.log);
+      if (!campaign.ok) return fail(campaign.reason);
+      const built = tripReminderSendBody(reminder, facts, campaign.bundle, { record: false });
+      if ('skip' in built) return fail(built.skip);
       try {
-        const answer = await deps.sendPush(body);
+        const answer = await deps.sendPush(built.body);
         const outcome = answer.status >= 200 && answer.status < 300 ? singleGateOutcome(answer.body) ?? 'failed' : `http_${answer.status}`;
         if (outcome !== 'sent') return fail(outcome);
       } catch {

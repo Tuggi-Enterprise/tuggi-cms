@@ -17,6 +17,12 @@
  * Pure: no remote import and no `Deno` global.
  */
 import { normalizeCopyLang, type RankingCopyLang } from './ranking-comm-i18n.ts';
+import {
+  type CampaignCopyResult,
+  pickCampaignLanguage,
+  type PushCampaignBundle,
+  resolveCampaignCopy,
+} from './push-campaign.ts';
 import { DEFAULT_TIME_ZONE, formatDuration, normalizeTouristLang, type TouristEmailLang } from './tourist-email.ts';
 
 /** `drive.claim_due_trip_reminders.piece`; `trip_month_ask` is the day ask of 023 item 2.1 (#1244). */
@@ -159,172 +165,52 @@ function grantedHours(facts: TripFacts, lang: RankingCopyLang): { trip_hours: st
 
 // ------------------------------------------------------------------------------------------ push
 
-type Six = Record<RankingCopyLang, string>;
-
-/** Push copy, §2. Title up to 40, body up to 110. */
-export const TRIP_PUSH_COPY = {
-  m2_title_destination: {
-    pt: '{{destination}} te espera',
-    en: '{{destination}} awaits',
-    es: '{{destination}} te espera',
-    fr: "{{destination}} t'attend",
-    it: '{{destination}} ti aspetta',
-    de: '{{destination}} wartet auf dich',
-  },
-  m2_title: {
-    pt: 'Falta pouco para a sua viagem',
-    en: 'Your trip is almost here',
-    es: 'Ya falta poco para tu viaje',
-    fr: "C'est bientôt le départ",
-    it: 'Manca poco alla partenza',
-    de: 'Bald geht die Reise los',
-  },
-  m2_body: {
-    pt: 'Você ganhou {{trip_hours}} de guia para usar até {{date}}. Com ele ligado, nenhuma história passa batido.',
-    en: 'You got {{trip_hours}} of guide time, valid until {{date}}. Turn it on along the way and no story slips by.',
-    es: 'Ganaste {{trip_hours}} de guía para usar hasta el {{date}}. Actívala y no se te escapa ninguna historia.',
-    fr: "Tu as gagné {{trip_hours}} de guide à utiliser jusqu'au {{date}}. Active-le et aucune histoire ne t'échappe.",
-    it: 'Hai ricevuto {{trip_hours}} di guida, da usare entro il {{date}}. Attivala e nessuna storia ti sfugge.',
-    de: 'Du hast {{trip_hours}} Guide bekommen, gültig bis zum {{date}}. So entgeht dir unterwegs keine Geschichte.',
-  },
-  m3_body: {
-    pt: 'Leve o Tuggi e nenhum lugar com história passa batido: ele vai contando enquanto você dirige ou caminha.',
-    en: 'Take Tuggi along and no place with a story slips by. It tells you the story as you drive or walk past.',
-    es: 'Lleva Tuggi y ningún lugar con historia se te escapa: te la va contando mientras conduces o caminas.',
-    fr: "Emporte Tuggi et aucun lieu qui a une histoire ne t'échappe. Il te la raconte en route, à pied ou en voiture.",
-    it: 'Porta Tuggi e nessun luogo con una storia ti sfugge: te la racconta mentre guidi o cammini.',
-    de: 'Nimm Tuggi mit, dann entgeht dir kein Ort mit Geschichte. Tuggi erzählt sie dir beim Fahren oder Gehen.',
-  },
-  m4_title: {
-    pt: 'Boa viagem, o Tuggi vai junto',
-    en: "Have a great trip, Tuggi's coming too",
-    es: 'Buen viaje, Tuggi te acompaña',
-    fr: "Bon voyage, Tuggi t'accompagne",
-    it: 'Buon viaggio, Tuggi viene con te',
-    de: 'Gute Reise, Tuggi kommt mit',
-  },
-  m4_body: {
-    pt: 'Você tem {{balance}} de guia. Ligue o guia e ouça a história dos lugares por onde passar, até dirigindo.',
-    en: 'You have {{balance}} of guide time. Turn it on and hear the stories along the way, even while driving.',
-    es: 'Tienes {{balance}} de guía. Actívala y escucha la historia de los lugares por donde pases, incluso al volante.',
-    fr: "Tu as {{balance}} de guide. Active-le et écoute l'histoire des lieux où tu passes, même au volant.",
-    it: 'Hai {{balance}} di guida. Attivala e ascolta la storia dei luoghi dove passi, anche mentre guidi.',
-    de: 'Du hast {{balance}} Guide. Schalt ihn ein und hör die Geschichten der Orte unterwegs, auch beim Fahren.',
-  },
-  m5_body: {
-    pt: 'Hoje, não deixe a história do caminho passar batido. O Tuggi te conta enquanto você segue, de carro ou a pé.',
-    en: "Don't let the stories along the way slip by today. Tuggi tells them as you go, by car or on foot.",
-    es: 'Que hoy no se te escape la historia del camino. Tuggi te la cuenta mientras avanzas, a pie o al volante.',
-    fr: 'Ne laisse pas filer les histoires de la route. Tuggi te les raconte en chemin, en voiture ou à pied.',
-    it: 'Oggi non perderti le storie lungo la strada. Tuggi te le racconta mentre vai, in auto o a piedi.',
-    de: 'Lass dir heute die Geschichten am Weg nicht entgehen. Tuggi erzählt sie dir, im Auto oder zu Fuß.',
-  },
-  month_ask_title_destination: {
-    pt: 'Chegou {{month}}, e {{destination}} te espera',
-    en: "It's {{month}}, and {{destination}} awaits",
-    es: 'Llegó {{month}}, {{destination}} te espera',
-    fr: "Voilà {{month}}, et {{destination}} t'attend",
-    it: 'Ecco {{month}}, e {{destination}} ti aspetta',
-    de: '{{month}} ist da, {{destination}} wartet',
-  },
-  month_ask_title: {
-    pt: 'Chegou {{month}}, o mês da sua viagem',
-    en: "It's {{month}}, the month of your trip",
-    es: 'Llegó {{month}}, el mes de tu viaje',
-    fr: 'Voilà {{month}}, le mois de ton voyage',
-    it: 'Ecco {{month}}, il mese del tuo viaggio',
-    de: '{{month}} ist da, dein Reisemonat',
-  },
-  month_ask_body: {
-    pt: 'Já sabe o dia? Marque no Tuggi, e a gente te lembra na hora certa de ouvir as histórias do caminho.',
-    en: "Know the day yet? Add it in Tuggi and we'll remind you right on time to hear the stories on the way.",
-    es: '¿Ya sabes el día? Márcalo en Tuggi y te avisamos a tiempo para escuchar las historias del camino.',
-    fr: 'Tu connais le jour ? Note-le dans Tuggi et on te prévient à temps pour écouter les histoires de la route.',
-    it: 'Sai già il giorno? Segnalo su Tuggi e ti avvisiamo al momento giusto per ascoltare le storie del viaggio.',
-    de: 'Weißt du schon den Tag? Trag ihn in Tuggi ein, dann erinnern wir dich rechtzeitig an die Geschichten am Weg.',
-  },
-  /**
-   * The day ask that is also the first send of the trip (023 2.1.f): the hours it got and until
-   * when, then the ask. Copy §2; `{{date}}` is the validity, as in `m2_body`.
-   */
-  month_ask_hours_body: {
-    pt: 'Você ganhou {{trip_hours}} para ouvir a história do caminho até {{date}}. Já sabe o dia? Marque no Tuggi.',
-    en: 'You got {{trip_hours}} to hear the stories on the way, until {{date}}. Know the day yet? Add it in Tuggi.',
-    es: 'Ganaste {{trip_hours}} para oír las historias del camino hasta el {{date}}. ¿Ya sabes el día? Márcalo.',
-    fr: "Tu as gagné {{trip_hours}} pour écouter l'histoire du chemin jusqu'au {{date}}. Tu connais le jour\u00a0? Note-le.",
-    it: 'Hai ricevuto {{trip_hours}} per ascoltare le storie del viaggio fino al {{date}}. Sai già il giorno? Segnalo.',
-    de: 'Du hast {{trip_hours}} für die Geschichten am Weg, gültig bis zum {{date}}. Weißt du den Tag? Trag ihn ein.',
-  },
-  /**
-   * The trip question of the first Sunday (BR-COMUNICACAO-019 3.u.3, #1276), to whoever has no
-   * active trip: no destination, no hours (3.u.5). Copy `proxima-viagem-de-novo-1274-2026-11.md` §1.
-   * `next_ask_body` promises the reminder; `_no_reminder` is for a reminder that cannot leave.
-   */
-  next_ask_title: {
-    pt: 'Já tem a próxima viagem em vista?',
-    en: 'Got your next trip in mind?',
-    es: '¿Ya tienes tu próximo viaje en mente?',
-    fr: 'Un prochain voyage en vue ?',
-    it: 'Hai già in vista il prossimo viaggio?',
-    de: 'Schon die nächste Reise in Sicht?',
-  },
-  next_ask_body: {
-    pt: 'Marque a data e a gente te lembra de levar o Tuggi. Assim, nenhuma história do caminho passa batido.',
-    en: "Add the date and we'll remind you to take Tuggi along, so no story along the way slips by.",
-    es: 'Añade la fecha y te recordaremos llevar Tuggi, para que ninguna historia del camino se te escape.',
-    fr: "Note la date et on te rappellera d'emporter Tuggi. Aucune histoire de la route ne t'échappera.",
-    it: 'Segna la data e ti ricorderemo di portare Tuggi con te: nessuna storia lungo la strada ti sfuggirà.',
-    de: 'Trag das Datum ein, dann erinnern wir dich daran, Tuggi mitzunehmen. So entgeht dir keine Geschichte am Weg.',
-  },
-  next_ask_body_no_reminder: {
-    pt: 'Marque a data no Tuggi. No caminho, ele te conta a história dos lugares por onde você passa.',
-    en: 'Add the date in Tuggi. Along the way, it tells you the story of the places you pass.',
-    es: 'Añade la fecha en Tuggi. En la ruta, te cuenta la historia de los lugares por donde pasas.',
-    fr: "Note la date dans Tuggi. En route, il te raconte l'histoire des lieux où tu passes.",
-    it: 'Segna la data su Tuggi. In viaggio, ti racconta la storia dei luoghi dove passi.',
-    de: 'Trag das Datum in Tuggi ein. Unterwegs erzählt dir Tuggi die Geschichte der Orte am Weg.',
-  },
-} satisfies Record<string, Six>;
-
 export const PUSH_TITLE_MAX = 40;
 export const PUSH_BODY_MAX = 110;
 
-/** The push of one reminder, or `null` when a fact it needs is missing. */
-export function tripReminderPush(facts: TripFacts, language: unknown): { title: string; body: string } | null {
-  const lang = normalizeCopyLang(typeof language === 'string' ? language : null);
-  const c = TRIP_PUSH_COPY;
-  const vars: Record<string, string> = {};
-  const city = safeCity(facts.destination?.city);
-  if (city) vars.destination = city;
-  const month = tripMonth(facts.trip_date, lang);
-  if (month) vars.month = month;
-  const titleWith = (withDestination: string, without: string): string | null => {
-    const t = city ? fill(withDestination, vars) : null;
-    return t && t.length <= PUSH_TITLE_MAX ? t : fill(without, vars);
-  };
-  const hours = grantedHours(facts, lang);
-  const hoursVars = hours ? { trip_hours: hours.trip_hours, date: hours.valid_until } : null;
+/**
+ * The push of one reminder, from the campaign `trip_reminder` (epic #1312), or why there is none
+ * (a fact the text needs is missing, or the campaign has no text for it).
+ *
+ * Variants: `m2` (hours released: `{{trip_hours}}`, `{{date}}`), `m3` (upcoming), `m4` (the day,
+ * with `{{balance}}`), `m5` (the day), `month_ask` (`{{month}}`) and `month_ask_hours` (the day ask
+ * that is also the first send, 023 2.1.f: `{{month}}`, `{{trip_hours}}`, `{{date}}`). The title of
+ * `m2`, `m3`, `month_ask` and `month_ask_hours` may name `{{destination}}`; each has a
+ * `<variant>_no_destination` used when there is no city or the title with it passes
+ * `PUSH_TITLE_MAX`. Month and dates are written in the language the text leaves in.
+ */
+export function tripReminderPush(facts: TripFacts, language: unknown, bundle: PushCampaignBundle): CampaignCopyResult {
   const piece = copyPieceOf(facts);
-  let title: string | null;
-  let body: string | null;
-  if (piece === 'month_ask') {
-    // 023 2.1.f: being the first send of the trip, it also says the hours it got.
-    if (hasTripHours(facts) && !hoursVars) return null;
-    title = titleWith(c.month_ask_title_destination[lang], c.month_ask_title[lang]);
-    body = hoursVars ? fill(c.month_ask_hours_body[lang], hoursVars) : c.month_ask_body[lang];
-  } else if (piece === 'M2' || piece === 'M3') {
-    // One title for both, with no count: a month-only trip is not "in 3 days" (023 item 6).
-    title = titleWith(c.m2_title_destination[lang], c.m2_title[lang]);
-    if (piece === 'M3') body = c.m3_body[lang];
-    else if (!hoursVars) return null;
-    else body = fill(c.m2_body[lang], hoursVars);
-  } else {
-    title = c.m4_title[lang];
-    const balance = formatDuration(facts.balance_minutes);
-    if (piece === 'M4' && !balance) return null;
-    body = piece === 'M4' && balance ? fill(c.m4_body[lang], { balance }) : c.m5_body[lang];
+  const base =
+    piece === 'month_ask' ? (hasTripHours(facts) ? 'month_ask_hours' : 'month_ask') : piece.toLowerCase();
+  const noDestination = `${base}_no_destination`;
+  const city = safeCity(facts.destination?.city);
+
+  /** One variant, with month and dates written in the language that variant leaves in. */
+  const attempt = (variant: string): CampaignCopyResult => {
+    const lang = pickCampaignLanguage(bundle, variant, language);
+    if (!lang) return { ok: false, reason: 'no_text' };
+    const vars: Record<string, string> = {};
+    if (city) vars.destination = city;
+    const month = tripMonth(facts.trip_date, lang);
+    if (month) vars.month = month;
+    const hours = grantedHours(facts, lang);
+    if (hours) Object.assign(vars, { trip_hours: hours.trip_hours, date: hours.valid_until });
+    // 023 item 6: the first send names the hours it got; without them written out, nothing leaves.
+    if ((piece === 'M2' || base === 'month_ask_hours') && !hours) return { ok: false, reason: 'missing_variable' };
+    if (piece === 'M4') {
+      const balance = formatDuration(facts.balance_minutes);
+      if (!balance) return { ok: false, reason: 'missing_variable' };
+      vars.balance = balance;
+    }
+    return resolveCampaignCopy(bundle, variant, lang, vars);
+  };
+
+  if (city) {
+    const withCity = attempt(base);
+    if (withCity.ok && withCity.copy.title.length <= PUSH_TITLE_MAX) return withCity;
   }
-  return title && body ? { title, body } : null;
+  return attempt(bundle.texts[noDestination] ? noDestination : base);
 }
 
 // ---------------------------------------------------------------------------------------- e-mail
@@ -417,6 +303,21 @@ export const TRIP_EMAIL_COPY = {
     fr: 'Ouvrir Tuggi',
     it: 'Apri Tuggi',
   },
+  /** The subject of the day ask, the push title of copy §2 (`lembrete-concierge-1244-2026-11.md`). */
+  month_ask_subject_destination: {
+    pt: 'Chegou {{month}}, e {{destination}} te espera',
+    en: "It's {{month}}, and {{destination}} awaits",
+    es: 'Llegó {{month}}, {{destination}} te espera',
+    fr: "Voilà {{month}}, et {{destination}} t'attend",
+    it: 'Ecco {{month}}, e {{destination}} ti aspetta',
+  },
+  month_ask_subject: {
+    pt: 'Chegou {{month}}, o mês da sua viagem',
+    en: "It's {{month}}, the month of your trip",
+    es: 'Llegó {{month}}, el mes de tu viaje',
+    fr: 'Voilà {{month}}, le mois de ton voyage',
+    it: 'Ecco {{month}}, il mese del tuo viaggio',
+  },
   month_ask_button: {
     pt: 'Marcar o dia',
     en: 'Add the day',
@@ -485,9 +386,8 @@ export function tripReminderEmail(facts: TripFacts, language: unknown): TripEmai
   if (piece === 'month_ask') {
     const month = tripMonth(facts.trip_date, lang);
     if (!month || (hasTripHours(facts) && !hoursParagraphs)) return null;
-    const p = TRIP_PUSH_COPY;
-    const withCity = city ? fill(p.month_ask_title_destination[lang], { month, destination: city }) : null;
-    subject = withCity && withCity.length <= EMAIL_SUBJECT_MAX ? withCity : fill(p.month_ask_title[lang], { month });
+    const withCity = city ? fill(c.month_ask_subject_destination[lang], { month, destination: city }) : null;
+    subject = withCity && withCity.length <= EMAIL_SUBJECT_MAX ? withCity : fill(c.month_ask_subject[lang], { month });
     body = [fill(c.month_ask_body[lang], { month }), ...(hoursParagraphs ?? [c.month_ask_call[lang]])];
     button = c.month_ask_button[lang];
   } else if (piece === 'M2') {
@@ -516,6 +416,8 @@ export function tripReminderEmail(facts: TripFacts, language: unknown): TripEmai
 }
 
 // ------------------------------------------------------------------------------------------- SMS
+
+type Six = Record<RankingCopyLang, string>;
 
 /** §9.d and §4.2. GSM-7, straight quotes, no U+00A0 in fr. Every message opens with "Tuggi:" and ends with the way out. */
 export const TRIP_SMS_COPY = {

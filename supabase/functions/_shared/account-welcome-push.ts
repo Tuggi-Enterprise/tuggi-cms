@@ -11,7 +11,7 @@
  *    guard (3.r.2), and PostgREST cannot name a partial index in `on conflict`, so `23505` reads
  *    "already welcomed" and nothing is pushed;
  * 2. pushes through the one sender (`send`, item 9) with the id of that row, so push and row stay
- *    one message: consent only, outside every cap and the quiet hours (3.r.5).
+ *    one message: consent only, outside the quiet hours (3.r.5). The two texts are the campaign's.
  *
  * The push carries no `data.deeplink`: the app opens the Correio, where the letter is. The row
  * carries `tuggi://map`, which the reading screen shows as its button (3.r.7).
@@ -22,9 +22,14 @@
  *
  * Pure: no remote import and no `Deno` global, so `_tests/account-welcome-push.test.ts` drives it.
  */
-import { singleGateOutcome } from './push-gate.ts';
-import { normalizeCopyLang } from './ranking-comm-i18n.ts';
-import { ACCOUNT_WELCOME_COPY } from './account-welcome-i18n.ts';
+import { type DriveRpc, singleGateOutcome } from './push-gate.ts';
+import {
+  type CampaignCopy,
+  campaignSendField,
+  type CampaignSkipReason,
+  readActiveCampaign,
+  resolveCampaignCopy,
+} from './push-campaign.ts';
 
 /** `push_kind` of the gate and `type` of the row and of `data.type` (BR-COMUNICACAO-016). */
 export const ACCOUNT_WELCOME_KIND = 'account_welcome';
@@ -56,6 +61,8 @@ export interface AccountWelcomeDb {
 
 export interface AccountWelcomeDeps {
   db: AccountWelcomeDb;
+  /** A client pinned to the `drive` schema, for `drive.push_campaign_bundle`. */
+  drive: DriveRpc;
   /** `createPushSender(...).send` with the row handed over, or a stand-in in the tests. */
   send: (body: Record<string, unknown>, internal: { inboxRowId: string }) => Promise<{ status: number; body: unknown }>;
   log: (line: string) => void;
@@ -74,26 +81,34 @@ export type AccountWelcomeOutcome =
   | 'failed'
   | 'already_welcomed'
   | 'no_user'
-  | 'inbox_failed';
+  | 'inbox_failed'
+  | CampaignSkipReason;
 
-/** The two texts in the person's language (item 11). A failed read is English, never a lost row. */
-export async function readWelcomeLanguage(db: AccountWelcomeDb, userId: string): Promise<keyof typeof ACCOUNT_WELCOME_COPY> {
+/**
+ * The two variants of the campaign (`drive.push_campaign_bundle('account_welcome')`, epic #1312,
+ * item 3.r.7): `push` says a message is waiting, `inbox` is the letter of the Correio row, with
+ * paragraphs (`\n`, blank line `\n\n`). One message, two texts.
+ */
+export const ACCOUNT_WELCOME_VARIANTS = { push: 'push', inbox: 'inbox' } as const;
+
+/** `drive.profiles.language` as stored, or `null` when it cannot be read: the fallback then decides. */
+export async function readWelcomeLanguage(db: AccountWelcomeDb, userId: string): Promise<string | null> {
   try {
     const { data, error } = await db.schema('drive').from('profiles').select('language').eq('id', userId).maybeSingle();
     const language = error ? null : (data as { language?: unknown } | null)?.language;
-    return normalizeCopyLang(typeof language === 'string' ? language : null);
+    return typeof language === 'string' ? language : null;
   } catch {
-    return 'en';
+    return null;
   }
 }
 
 /** The one-person `/send` body. No `deeplink` in `data`: the tap opens the Correio. */
-export function accountWelcomeSendBody(userId: string, lang: keyof typeof ACCOUNT_WELCOME_COPY): Record<string, unknown> {
-  const { push } = ACCOUNT_WELCOME_COPY[lang];
+export function accountWelcomeSendBody(userId: string, push: CampaignCopy): Record<string, unknown> {
   return {
     type: 'user',
     userIds: [userId],
     push_kind: ACCOUNT_WELCOME_KIND,
+    campaign: campaignSendField(push.campaign),
     notification: { title: push.title, body: push.body, data: { type: ACCOUNT_WELCOME_KIND } },
     priority: 'high',
     // A phone switched off for the night still gets it in the morning.
@@ -103,8 +118,20 @@ export function accountWelcomeSendBody(userId: string, lang: keyof typeof ACCOUN
 
 /** Writes the row once in a life and pushes the welcome. Never throws. */
 export async function runAccountWelcomePush(deps: AccountWelcomeDeps, userId: string): Promise<AccountWelcomeOutcome> {
-  const lang = await readWelcomeLanguage(deps.db, userId);
-  const { inbox } = ACCOUNT_WELCOME_COPY[lang];
+  // Epic #1312: switched off, or without both texts, neither the row nor the push is written, so a
+  // later welcome is not refused by a row that carried nothing.
+  const campaign = await readActiveCampaign(deps.drive, ACCOUNT_WELCOME_KIND, deps.log);
+  if (!campaign.ok) return campaign.reason;
+  const language = await readWelcomeLanguage(deps.db, userId);
+  const push = resolveCampaignCopy(campaign.bundle, ACCOUNT_WELCOME_VARIANTS.push, language);
+  const inboxCopy = resolveCampaignCopy(campaign.bundle, ACCOUNT_WELCOME_VARIANTS.inbox, language);
+  if (!push.ok || !inboxCopy.ok) {
+    const reason = !push.ok ? push.reason : (inboxCopy as { reason: CampaignSkipReason }).reason;
+    deps.log(`[push-campaign] ${ACCOUNT_WELCOME_KIND} not sent: ${reason}`);
+    return reason;
+  }
+  const inbox = inboxCopy.copy;
+  const lang = push.copy.campaign.language;
 
   let rowId: string;
   try {
@@ -146,11 +173,11 @@ export async function runAccountWelcomePush(deps: AccountWelcomeDeps, userId: st
 
   let outcome: AccountWelcomeOutcome;
   try {
-    const { status, body } = await deps.send(accountWelcomeSendBody(userId, lang), { inboxRowId: rowId });
+    const { status, body } = await deps.send(accountWelcomeSendBody(userId, push.copy), { inboxRowId: rowId });
     const gate = singleGateOutcome(body);
     if (status < 200 || status >= 300) outcome = 'failed';
     else if (gate === 'sent') outcome = 'sent';
-    else if (gate === 'denied' || gate === 'inactive') outcome = 'denied';
+    else if (gate === 'denied') outcome = 'denied';
     else if (gate === 'not_delivered') outcome = 'not_delivered';
     else outcome = 'failed';
     if (outcome === 'failed') deps.log(`[account-welcome] push failed: status=${status} gate=${gate ?? 'none'}`);

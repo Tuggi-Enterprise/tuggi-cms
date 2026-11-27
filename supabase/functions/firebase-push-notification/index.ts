@@ -7,6 +7,7 @@ import { resolveDeeplink } from '../_shared/notification-deeplink.ts';
 import { createPushSender } from '../_shared/push-send.ts';
 import { isRevisionId, runRouteRevisionPush, type RouteRevisionDb } from '../_shared/route-revision-push.ts';
 import { type AccountWelcomeDb, isUuid, runAccountWelcomePush } from '../_shared/account-welcome-push.ts';
+import type { DriveRpc } from '../_shared/push-gate.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -67,6 +68,7 @@ Deno.serve(async (req) => {
     // The modules name only the slice of the client they call; supabase-js's builders return
     // narrower builders per step, which no structural slice matches, so the client is cast once here.
     const sliceDb = supabase as unknown as RouteRevisionDb & AccountWelcomeDb;
+    const drive = supabase.schema('drive') as unknown as DriveRpc;
 
     // -------- ROUTES --------
     if (path === '/send') {
@@ -88,7 +90,7 @@ Deno.serve(async (req) => {
         });
       }
       const outcome = await runRouteRevisionPush(
-        { db: sliceDb, send, log: (line) => console.log(`[${requestId}] ${line}`) },
+        { db: sliceDb, drive, send, log: (line) => console.log(`[${requestId}] ${line}`) },
         revisionId,
       );
       const status = outcome === 'not_found' ? 404 : outcome === 'not_decided' ? 409 : 200;
@@ -109,7 +111,7 @@ Deno.serve(async (req) => {
         });
       }
       const outcome = await runAccountWelcomePush(
-        { db: sliceDb, send, log: (line) => console.log(`[${requestId}] ${line}`) },
+        { db: sliceDb, drive, send, log: (line) => console.log(`[${requestId}] ${line}`) },
         userId,
       );
       const status = outcome === 'no_user' ? 404 : outcome === 'inbox_failed' ? 500 : 200;

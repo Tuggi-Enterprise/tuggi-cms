@@ -25,11 +25,10 @@
  *     2. When the three pieces compete for the same slot the order is **perishability, not
  *        strength**: streak at risk → balance running out with the position in dispute →
  *        rank drop. That order is `RANKING_PIECES_BY_PERISHABILITY` and nothing else.
- * - **BR-COMUNICACAO-014 item 2.2 / item 4** — a ranking piece is a SERVICE push. It counts
- *   against the per-recipient cap and it BEATS `daily_fomo`, which always yields. The cap itself
- *   is not implemented here on purpose: item 7 of that rule says there is ONE gate, in the SQL
- *   audience resolvers, and it belongs to `data`. A second gate in TypeScript is the defect that
- *   item exists to prevent.
+ * - **BR-COMUNICACAO-014 item 2.2 / item 4** — a ranking piece is a SERVICE push. There is no cap
+ *   since epic #1312 (operator, 2026-11-27); consent and the quiet hours are the one gate,
+ *   `drive.push_allowed`, behind `_shared/push-send.ts`. A second gate in TypeScript is the defect
+ *   that item exists to prevent.
  * - **BR-COMUNICACAO-017 items 2 and 3** — e-mail is the channel of whoever push does NOT reach,
  *   never a second copy; and it needs a THIRD, independent consent (BR-RANKING-007 item 4).
  * - **BR-MONETIZACAO-081 item 6.2** — "position in dispute" has ONE owner, and `isPositionInDispute`
@@ -43,6 +42,14 @@
  * - **BR-RANKING-008** — the streak is a run of calendar days in UTC with at least one story
  *   delivered, and the ×1.5 belongs to the cycle week.
  */
+
+import {
+  type CampaignCopyResult,
+  pickCampaignLanguage,
+  type PushCampaignBundle,
+  resolveCampaignCopy,
+} from './push-campaign.ts';
+import { normalizeCopyLang, rankingCopyVars, type RankingCopyFacts } from './ranking-comm-i18n.ts';
 
 /** The three pieces, as identifiers. The user-facing sentences are elsewhere and are not ours. */
 export type RankingPiece = 'streak_at_risk' | 'rank_at_risk' | 'rank_drop';
@@ -409,3 +416,26 @@ export function buildRankingDispatch(input: RankingDispatchInput): RankingDispat
 
   return { decisions, skipped };
 }
+
+/**
+ * One ranking push from its campaign (epic #1312): variant `default`, the variables of
+ * `rankingCopyVars` formatted in the language the text leaves in, and for the streak the plural
+ * of the title by `{{count}}`. A piece without its variable (a streak not measured) does not leave.
+ */
+export function rankingPushCopy(
+  piece: RankingPiece,
+  bundle: PushCampaignBundle,
+  language: unknown,
+  facts: Readonly<RankingCopyFacts>
+): CampaignCopyResult {
+  const lang =
+    pickCampaignLanguage(bundle, RANKING_PUSH_VARIANT, language) ??
+    normalizeCopyLang(typeof language === 'string' ? language : null);
+  const vars = rankingCopyVars(piece, lang, facts);
+  const count = typeof vars.count === 'number' ? vars.count : undefined;
+  return resolveCampaignCopy(bundle, RANKING_PUSH_VARIANT, lang, vars, { title: count, body: count });
+}
+
+/** The one variant of each ranking campaign. */
+export const RANKING_PUSH_VARIANT = 'default';
+

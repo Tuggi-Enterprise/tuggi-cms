@@ -150,8 +150,8 @@ Deno.test('BR-COMUNICACAO-026 item 3.b: the FCM message of a silent push has no 
   assertEquals('interruption-level' in loud.apns.payload.aps, false);
 });
 
-Deno.test('BR-COMUNICACAO-026 item 4.d: the push kind is outside every cap of 019 and asks consent only', () => {
-  assertEquals(PUSH_KINDS.partner_message, { requested: false, requiresActive: false, vacancyPriority: 4, outsideCaps: true });
+Deno.test('BR-COMUNICACAO-026 item 4.d (#1316): no cap in the gate, and inside the quiet hours of 019 item 5', () => {
+  assertEquals(PUSH_KINDS.partner_message, { requested: false });
 });
 
 Deno.test('BR-COMUNICACAO-026 item 3.b: a push the gate refuses is recorded with its code, and the e-mail still leaves', async () => {
