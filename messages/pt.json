@@ -77,7 +77,7 @@
     "logout": "Sair",
     "toggle_theme": "Alternar tema",
     "notifications": "Push Notifications",
-    "weekly_push": "Régua de push",
+    "push_campaigns": "Réguas de push",
     "trip_reminder": "Lembrete de viagem",
     "social": "Redes sociais",
     "marketing": "Marketing",
@@ -2308,124 +2308,6 @@
         }
       }
     },
-    "WeeklyPush": {
-      "title": "Régua de push",
-      "subtitle": "Duas peças por semana, na hora local de cada pessoa. Ligue, desligue, edite o texto e veja o que saiu.",
-      "audience": "Vai a quem tem push ligado, inclusive quem não abre o app há tempo e o convidado. Quem aceitou a permissão antes da tela que promete lugares perto recebe só evento e rota.",
-      "limits": "Teto da régua: {cap} por pessoa por semana. Silêncio: das {from}h às {until}h no fuso da pessoa. Os dois vêm da regra e não mudam aqui.",
-      "last_changed": "Última alteração: {date}",
-      "loading": "Carregando…",
-      "pieces": {
-        "title": "Peças",
-        "thursday_local": {
-          "label": "Quinta",
-          "order": "Evento perto que acontece nos próximos dias; senão, o lembrete para conhecer a cidade."
-        },
-        "saturday_local": {
-          "label": "Sábado",
-          "order": "Rota perto com histórias; senão, o lembrete para sair hoje."
-        },
-        "row_title": "{day}, {hour}h local",
-        "never_repeats": "Nunca repete o mesmo evento ou a mesma rota para a mesma pessoa.",
-        "enabled": "Ligada",
-        "disabled": "Desligada",
-        "disabled_hint": "Ninguém recebe esta peça até você ligar de novo. O que já saiu fica no resultado.",
-        "hour_label": "Hora local",
-        "hour_option": "{hour}h",
-        "hour_hint": "Vale no fuso de cada pessoa; sem fuso na conta, vale o de São Paulo. O envio percorre os fusos ao longo do dia.",
-        "hour_in_quiet": "Essa hora cai no silêncio ({from}h às {until}h) e a peça não sai. Escolha entre {until}h e {before_from}h.",
-        "last_send": "Último envio: {date}",
-        "no_send_yet": "Ainda não saiu."
-      },
-      "texts": {
-        "title": "Textos",
-        "language_label": "Idioma",
-        "language_hint": "Cada pessoa recebe no idioma do app dela. Idioma sem texto não recebe a peça.",
-        "language_locked": "Salve ou cancele a edição para trocar de idioma.",
-        "piece_label": "Peça",
-        "variant_label": "Variante",
-        "variant": {
-          "event": "Evento perto",
-          "route": "Rota perto",
-          "reminder_city": "Lembrete com cidade",
-          "reminder_no_city": "Lembrete sem cidade"
-        },
-        "variant_hint": "Com cidade quando a última posição da pessoa é recente. Sem cidade quando é velha ou não existe.",
-        "title_label": "Título",
-        "body_label": "Corpo",
-        "counter_hint": "'{name}' e '{city}' não contam.",
-        "placeholders_hint": "'{name}' vira o nome do evento ou da rota. '{city}' vira a cidade do item ou, no lembrete, a cidade da última posição.",
-        "city_form_hint": "A cidade entra sem artigo. Escreva \"'{city}' no fim de semana\", nunca \"em '{city}'\".",
-        "edit": "Editar",
-        "edit_aria": "Editar título e corpo de {day}, {variant}",
-        "save": "Salvar texto",
-        "empty_title": "Sem texto em {language}",
-        "errors": {
-          "title_required": "Escreva o título.",
-          "body_required": "Escreva o corpo.",
-          "title_too_long": "O título passa de {max} caracteres sem contar '{name}' e '{city}'. Encurte.",
-          "body_too_long": "O corpo passa de {max} caracteres sem contar '{name}' e '{city}'. Encurte.",
-          "city_required": "Esta variante precisa de '{city}' no título ou no corpo.",
-          "city_forbidden": "O lembrete sem cidade não pode ter '{city}'.",
-          "name_in_title": "'{name}' vai no corpo, não no título.",
-          "name_required": "Esta variante precisa de '{name}' no corpo.",
-          "unknown_placeholder": "Só '{name}' e '{city}' são preenchidos. Tire {placeholder}."
-        }
-      },
-      "preview": {
-        "title": "Prévia",
-        "sample_event_name": "Festival de Jazz",
-        "sample_route_name": "Caminho dos Faróis",
-        "sample_city": "Búzios",
-        "sample_hint": "Nome e cidade de exemplo. No envio, entram os do banco."
-      },
-      "results": {
-        "title": "Resultado por envio",
-        "subtitle": "Os números fecham quando o último fuso passa da hora da peça.",
-        "caption": "Resultado por envio, últimas {weeks} semanas",
-        "week": "Semana de {from} a {to}",
-        "date": "Data",
-        "piece": "Peça",
-        "picked": "Escolhidos",
-        "picked_hint": "Pessoas escolhidas para a peça no dia. As colunas ao lado somam este número.",
-        "sent": "Enviados",
-        "sent_hint": "O que o FCM aceitou. Não é entregue nem aberto.",
-        "accepted": "Aceito",
-        "accepted_hint": "O Firebase aceitou entregar. Não dá para saber se a pessoa viu.",
-        "opened": "Abertos",
-        "opened_hint": "A pessoa tocou no push, abriu a mensagem no Correio do app ou marcou todas como lidas. Ainda assim, é o número mais confiável do funil.",
-        "in_progress": "Enviando pelos fusos",
-        "in_progress_hint": "Escolhidos que o envio ainda não fechou. Se sobrar depois que o dia passa, o envio não terminou.",
-        "denied": "Barrados pelo portão",
-        "denied_hint": "Teto da semana ou silêncio no fuso da pessoa.",
-        "failed": "Não entregues",
-        "failed_hint": "O FCM recusou o aparelho ou o envio falhou. A pessoa pode receber o mesmo item em outra semana.",
-        "push_off_today": "Com push desligado hoje",
-        "push_off_today_value": "{off} de {people}",
-        "push_off_today_hint": "Das pessoas que receberam alguma peça na semana, quantas estão com o push desligado agora. O banco não guarda quando desligaram.",
-        "summary": {
-          "title": "Últimas {weeks} semanas",
-          "hint": "As duas peças somadas.",
-          "open_rate": "Taxa de abertura",
-          "open_rate_hint": "Abertos sobre enviados."
-        },
-        "empty_title": "Nenhum envio ainda",
-        "empty_body": "A primeira linha aparece depois do primeiro envio com a peça ligada.",
-        "load_failed": "Não foi possível carregar os envios. Tente de novo.",
-        "retry": "Tentar de novo"
-      },
-      "messages": {
-        "text_saved": "Texto salvo. Vale a partir do próximo envio.",
-        "text_save_failed": "Não foi possível salvar o texto. Tente de novo.",
-        "piece_on": "Peça de {day} ligada. Vale a partir do próximo envio.",
-        "piece_off": "Peça de {day} desligada. Ninguém recebe até ligar de novo.",
-        "hour_saved": "Hora salva: {hour}h no fuso de cada pessoa. Vale a partir do próximo envio.",
-        "piece_save_failed": "Não foi possível salvar a peça. Tente de novo.",
-        "refused": "O banco não aceita esta peça, variante ou idioma. Recarregue a página.",
-        "network": "Não deu para falar com o servidor. Confira a conexão e tente de novo.",
-        "load_failed": "Não foi possível carregar a régua. Recarregue a página."
-      }
-    },
     "Social": {
       "title": "Redes sociais",
       "subtitle": "O que nossos posts rendem, o que os concorrentes fazem e quem veio do Instagram até instalar o app. Os números chegam uma vez por dia, de manhã.",
@@ -3238,6 +3120,472 @@
           "not_found": "Já tinha saído da lista.",
           "failed": "Não deu para salvar agora. Tente de novo."
         }
+      }
+    },
+    "PushCampaigns": {
+      "list": {
+        "title": "Réguas de push",
+        "subtitle": "Todo push que o app manda sozinho. Abra uma régua para mudar quando ela sai, para quem e com que texto.",
+        "volume_note": "Não há teto de volume: quantos push cada pessoa recebe é decisão sua. Vale sempre a permissão de push da pessoa e, no push que ela não pediu, o silêncio das {from}h às {until}h no fuso dela.",
+        "new": "Nova régua",
+        "col_name": "Régua",
+        "col_status": "Situação",
+        "col_trigger": "Quando sai",
+        "col_sent": "Enviados em 7 dias",
+        "col_opened": "Abertos em 7 dias",
+        "empty": "Nenhuma régua encontrada. Recarregue a página.",
+        "load_failed": "Não foi possível carregar as réguas. Recarregue a página.",
+        "forbidden": "Só administrador da plataforma vê e edita as réguas.",
+        "base_count": "{count, plural, one {Com push ligado agora: # pessoa} other {Com push ligado agora: # pessoas}}",
+        "base_count_unknown": "Com push ligado agora: sem dado",
+        "group_schedule": "Dia e hora marcados",
+        "group_event": "Quando a pessoa faz algo",
+        "caption": "Réguas de push, com enviados e abertos dos últimos 7 dias",
+        "report_link": "Ver todos os envios no relatório de push",
+        "no_data": "sem dado",
+        "rate_base": "{opened} abertos de {sent} enviados"
+      },
+      "status": {
+        "on": "Ligada",
+        "off": "Desligada",
+        "starts_on": "Começa em {date}",
+        "ended_on": "Terminou em {date}",
+        "requested": "Pedida pela pessoa",
+        "requested_hint": "A pessoa pediu este push no app. Desligar tira dela o que ela pediu."
+      },
+      "trigger": {
+        "schedule": "{days} às {hours}",
+        "every_day": "Todo dia às {hours}",
+        "first_sunday": "1º domingo do mês às {hours}",
+        "hour": "{hour}h",
+        "not_set": "Sem dia ou horário",
+        "title": "Disparo",
+        "days_label": "Dias da semana",
+        "hours_label": "Horários",
+        "hours_hint": "Na hora local de cada pessoa, das {first}h às {last}h. O envio percorre os fusos ao longo do dia.",
+        "no_timezone_hint": "Sem fuso na conta, vale o de São Paulo.",
+        "first_sunday_hint": "Sai só no primeiro domingo de cada mês. Escolha o horário; o dia é do módulo.",
+        "event_label": "Sai quando",
+        "event_locked": "O ato que dispara vem do app e não muda aqui.",
+        "event_quiet_hint": "Se o ato cai no silêncio, o push sai às {until}h no fuso da pessoa.",
+        "weekly_sends": "{count, plural, one {Cada pessoa recebe até # por semana.} other {Cada pessoa recebe até # por semana.}}",
+        "errors": {
+          "days_required": "Escolha pelo menos um dia.",
+          "hours_required": "Escolha pelo menos um horário."
+        },
+        "requested_now": "Sai na hora, mesmo à noite: a pessoa pediu."
+      },
+      "days": {
+        "long": {
+          "0": "Domingo",
+          "1": "Segunda",
+          "2": "Terça",
+          "3": "Quarta",
+          "4": "Quinta",
+          "5": "Sexta",
+          "6": "Sábado"
+        },
+        "short": {
+          "0": "Dom",
+          "1": "Seg",
+          "2": "Ter",
+          "3": "Qua",
+          "4": "Qui",
+          "5": "Sex",
+          "6": "Sáb"
+        }
+      },
+      "campaigns": {
+        "weekly_thursday_local": "Quinta: evento perto",
+        "weekly_saturday_local": "Sábado: rota perto",
+        "weekly_first_sunday_local": "1º domingo: pergunta da viagem",
+        "daily_summary": "Resumo de ontem",
+        "account_welcome": "Boas-vindas do fundador",
+        "first_story": "Primeira história",
+        "ranking_streak_at_risk": "Sequência em risco",
+        "ranking_rank_at_risk": "Posição em risco",
+        "ranking_rank_drop": "Caiu no placar",
+        "weekly_podium": "Pódio da semana",
+        "caravan_joined": "Amigo entrou na caravana",
+        "referral_hours_credited": "Novo carimbo de indicação",
+        "hours_gifted": "Horas recebidas de presente",
+        "hours_expiring": "Horas de boas-vindas vencem amanhã",
+        "trip_reminder": "Lembrete da viagem",
+        "route_revision": "Resposta do roteiro"
+      },
+      "event": {
+        "account_welcome": "A pessoa cria a conta",
+        "first_story": "A pessoa ouve a primeira história",
+        "ranking_streak_at_risk": "A sequência pode quebrar hoje",
+        "ranking_rank_at_risk": "A posição no placar está em disputa",
+        "ranking_rank_drop": "A pessoa cai no placar",
+        "weekly_podium": "A semana fecha com a pessoa no pódio",
+        "caravan_joined": "Um amigo entra na caravana",
+        "referral_hours_credited": "O amigo indicado começa a explorar",
+        "hours_gifted": "Quem indicou divide horas com a pessoa",
+        "hours_expiring": "As horas de boas-vindas vencem amanhã",
+        "trip_reminder": "A viagem marcada se aproxima",
+        "route_revision": "A curadoria aprova ou recusa um roteiro"
+      },
+      "audience": {
+        "title": "Público",
+        "combine_hint": "Quem recebe passa em todos os filtros marcados.",
+        "never_guide": "Nunca ligou o guia",
+        "never_guide_hint": "Sem nenhuma sessão de guia, nenhum minuto gasto e nenhuma história ouvida.",
+        "opened_within": "Abriu o app nos últimos {days} dias",
+        "inactive_for": "Não abre o app há {days} dias ou mais",
+        "days_input": "Dias",
+        "opens_hint": "Conta a abertura do app; sem esse registro, vale a última entrada na conta. Quem não tem nenhum dos dois conta como sumido.",
+        "region": "Região",
+        "region_br": "Brasil",
+        "region_eu": "Europa",
+        "region_other": "Outros",
+        "region_hint": "Pelo fuso da pessoa. Sem fuso na conta, conta como Brasil.",
+        "used": "Já usou",
+        "not_used": "Nunca usou",
+        "features": {
+          "story": "Ouvir uma história",
+          "custom_route": "Fazer uma rota personalizada",
+          "passport": "Abrir o Passaporte",
+          "missions": "Completar uma missão",
+          "referral": "Indicar um amigo",
+          "trip_planned": "Marcar uma viagem",
+          "travel_diary": "Criar um diário de viagem",
+          "saved_place": "Salvar um lugar"
+        },
+        "count": "{count, plural, =0 {Ninguém entra neste público agora} one {# pessoa entra neste público agora} other {# pessoas entram neste público agora}}",
+        "count_hint": "Conta quem tem push ligado e aparelho ativo agora. O envio pode ser menor por causa do silêncio, do limite por pessoa e da escolha do módulo.",
+        "count_zero_hint": "Afrouxe ou tire um filtro.",
+        "counting": "Contando…",
+        "count_failed": "Não deu para contar agora. Os filtros continuam valendo.",
+        "errors": {
+          "days_invalid": "Use um número inteiro de dias, de 1 para cima.",
+          "region_required": "Marque ao menos uma região."
+        },
+        "of_base": "de {base} com push ligado",
+        "guide_label": "Guia",
+        "opens_label": "Abertura do app",
+        "opens_any": "Qualquer",
+        "features_label": "Uso de recursos",
+        "feature_col": "Recurso",
+        "any": "Qualquer"
+      },
+      "module": {
+        "title": "Módulo",
+        "new_hint": "Régua nova usa texto fixo: o mesmo texto para todo o público, no dia e na hora marcados.",
+        "line": "Módulo: {module}",
+        "fixed_text": {
+          "label": "Texto fixo",
+          "hint": "O mesmo texto para todo o público."
+        },
+        "nearby_event_or_place": {
+          "label": "Evento perto",
+          "hint": "Procura um evento perto da última posição da pessoa, nos próximos dias. Sem evento, manda o lembrete, com cidade ou sem. Nunca repete o mesmo evento para a mesma pessoa."
+        },
+        "nearby_route": {
+          "label": "Rota perto",
+          "hint": "Procura uma rota pública perto da pessoa que ela ainda não fez. Sem rota, manda o lembrete, com cidade ou sem. Nunca repete a mesma rota para a mesma pessoa."
+        },
+        "trip_question": {
+          "label": "Pergunta da viagem",
+          "hint": "Pergunta se a pessoa tem viagem em vista. Vai a quem não tem viagem marcada, no máximo uma vez por mês somando push e e-mail."
+        },
+        "yesterday_summary": {
+          "label": "Resumo de ontem",
+          "hint": "Conta quantas histórias a pessoa ouviu ontem e por quantos lugares passou perto. Vai só a quem usou o app no dia anterior; com as duas contagens em zero, não sai."
+        },
+        "account_welcome": {
+          "hint": "Sai uma vez na vida, quando a conta nasce ou o convidado vira conta. O toque abre a carta do fundador no Correio."
+        },
+        "first_story": {
+          "hint": "Sai uma vez na vida, depois da primeira história, quando a pessoa já saiu do app ou desligou o guia."
+        },
+        "ranking_streak_at_risk": {
+          "hint": "Para quem está no placar e ainda não ouviu história hoje. Sai no máximo um push de placar por pessoa por dia."
+        },
+        "ranking_rank_at_risk": {
+          "hint": "Para quem está sem saldo e tem um vizinho próximo no placar. O toque abre a compra de horas."
+        },
+        "ranking_rank_drop": {
+          "hint": "Para quem perdeu posição desde o último push de placar."
+        },
+        "weekly_podium": {
+          "hint": "Para quem terminou a semana no pódio, com as horas creditadas. Nesse dia, vai no lugar do resumo de ontem."
+        },
+        "caravan_joined": {
+          "hint": "Avisa quem indicou que o amigo entrou na caravana. Sem apelido do amigo, não sai."
+        },
+        "referral_hours_credited": {
+          "hint": "Avisa quem indicou que ganhou um carimbo e, quando há, as horas para dividir com o amigo."
+        },
+        "hours_gifted": {
+          "hint": "Avisa o amigo que recebeu horas de quem o indicou."
+        },
+        "hours_expiring": {
+          "hint": "Para quem tem horas de boas-vindas de validade curta que vencem amanhã, a partir das 12h da véspera."
+        },
+        "trip_reminder": {
+          "hint": "A pessoa pediu ao marcar a viagem. Sai antes da viagem e no dia; para viagem marcada só com o mês, sai no dia 1."
+        },
+        "route_revision": {
+          "hint": "Avisa o autor quando a curadoria decide a versão do roteiro. A recusa nunca leva o motivo escrito pelo curador."
+        }
+      },
+      "variants": {
+        "title": "Variantes",
+        "order_hint": "O módulo tenta a primeira variante da lista; se ela não serve para a pessoa, passa para a seguinte.",
+        "by_fact_hint": "Aqui a variante sai do que aconteceu com a pessoa, então a ordem não muda o envio.",
+        "split_hint": "Cada pessoa fica sempre na mesma variante, pelo final do id da conta. A ordem não muda o envio.",
+        "move_up": "Subir {variant}",
+        "move_down": "Descer {variant}",
+        "col_position": "#",
+        "col_variant": "Variante",
+        "col_languages": "Idiomas",
+        "col_order": "Ordem",
+        "languages_full": "{count} de {total}",
+        "languages_missing": "{count} de {total}, sem {missing}",
+        "default": "Texto único",
+        "event": "Evento perto",
+        "route": "Rota perto",
+        "reminder_city": "Lembrete com cidade",
+        "reminder_no_city": "Lembrete sem cidade",
+        "next_ask": "Com lembrete por push",
+        "next_ask_no_reminder": "Sem lembrete por push",
+        "heard_and_missed": "Ouviu e passou perto",
+        "heard": "Só ouviu",
+        "missed": "Só passou perto",
+        "stamp": "Carimbo com horas",
+        "stamp_unlimited": "Carimbo sem horas",
+        "split": "Horas para dividir",
+        "a": "Variante A",
+        "b": "Variante B",
+        "m2": "Antes, com horas da viagem",
+        "m3": "Antes, sem horas da viagem",
+        "m4": "No dia, com saldo",
+        "m5": "No dia, sem saldo",
+        "month_ask": "Dia 1 do mês, sem horas",
+        "month_ask_hours": "Dia 1 do mês, com horas",
+        "approved": "Aprovado",
+        "approved_edit": "Edição aprovada",
+        "rejected": "Recusado",
+        "rejected_edit": "Edição recusada"
+      },
+      "texts": {
+        "title": "Textos",
+        "title_label": "Título",
+        "body_label": "Corpo",
+        "counter_hint": "Variáveis não entram na conta.",
+        "form_one": "Quando {variable} é 1",
+        "form_other": "Para os outros números",
+        "fallback_hint": "Sem texto num idioma, a pessoa recebe em inglês; sem inglês, em português. Sem os dois, o push não sai e o erro fica registrado.",
+        "translate": "Traduzir do português",
+        "translate_hint": "Preenche en, es, fr, it e de a partir do português. A tradução é feita por IA e fica editável.",
+        "translating": "Traduzindo…",
+        "translated": "{count, plural, one {Tradução pronta em # idioma. Leia antes de salvar.} other {Tradução pronta em # idiomas. Leia antes de salvar.}}",
+        "translate_needs_pt": "Escreva o texto em português primeiro.",
+        "translate_failed": "A tradução não veio. Tente de novo ou escreva à mão.",
+        "errors": {
+          "title_required": "Escreva o título.",
+          "body_required": "Escreva o corpo.",
+          "title_too_long": "O título passa de {max} caracteres, sem contar as variáveis. Encurte.",
+          "body_too_long": "O corpo passa de {max} caracteres, sem contar as variáveis. Encurte.",
+          "unknown_variable": "{variable} não existe nesta variante. Use uma das variáveis da lista.",
+          "single_braces": "Variável vai com duas chaves. Escreva {fixed}."
+        },
+        "base": "base",
+        "machine": "tradução automática",
+        "undo_translation": "Desfazer tradução",
+        "retry": "Tentar de novo",
+        "warnings": {
+          "variable_missing": "O português usa {variable}; este texto não."
+        }
+      },
+      "variables": {
+        "title": "Variáveis",
+        "hint": "Toque numa variável para inserir onde está o cursor. Escreva sempre com duas chaves.",
+        "none": "Esta variante não tem variável: o texto sai igual para todos.",
+        "name": {
+          "label": "Nome",
+          "example": "Festival de Jazz"
+        },
+        "city": {
+          "label": "Cidade do evento ou da rota; no lembrete, a da última posição. Entra sem artigo.",
+          "example": "Búzios"
+        },
+        "count": {
+          "label": "Número",
+          "example": "5"
+        },
+        "max": {
+          "label": "Total de carimbos possíveis",
+          "example": "10"
+        },
+        "rank": {
+          "label": "Posição no placar, já como ordinal",
+          "example": "3º"
+        },
+        "ordinal": {
+          "label": "Posição no pódio, já como ordinal",
+          "example": "3º"
+        },
+        "week": {
+          "label": "Número da semana no ano",
+          "example": "48"
+        },
+        "duration": {
+          "label": "Horas, já formatadas",
+          "example": "2 horas"
+        },
+        "half": {
+          "label": "Metade das horas, para dividir",
+          "example": "1 hora"
+        },
+        "nickname": {
+          "label": "Apelido do amigo, sem o @. Escreva @'{{nickname}}'.",
+          "example": "ana.viaja"
+        },
+        "heard": {
+          "label": "Histórias ouvidas ontem",
+          "example": "4"
+        },
+        "missed": {
+          "label": "Lugares por onde passou perto ontem",
+          "example": "12"
+        },
+        "destination": {
+          "label": "Cidade da viagem",
+          "example": "Búzios"
+        },
+        "month": {
+          "label": "Mês da viagem, por extenso",
+          "example": "março"
+        },
+        "trip_hours": {
+          "label": "Horas ganhas para a viagem",
+          "example": "2 horas"
+        },
+        "date": {
+          "label": "Data até quando as horas valem",
+          "example": "12 de março"
+        },
+        "balance": {
+          "label": "Saldo de horas no dia",
+          "example": "90 minutos"
+        },
+        "by_module": {
+          "nearby_event_or_place": {
+            "name": {
+              "label": "Nome do evento"
+            }
+          },
+          "nearby_route": {
+            "name": {
+              "label": "Nome da rota",
+              "example": "Caminho dos Faróis"
+            }
+          },
+          "route_revision": {
+            "name": {
+              "label": "Nome do roteiro, cortado em 40 caracteres",
+              "example": "Fim de semana em Búzios"
+            }
+          },
+          "ranking_streak_at_risk": {
+            "count": {
+              "label": "Dias seguidos com história"
+            }
+          },
+          "referral_hours_credited": {
+            "count": {
+              "label": "Número do carimbo"
+            }
+          }
+        }
+      },
+      "preview": {
+        "title": "Prévia",
+        "sample_hint": "Variáveis com valor de exemplo. No envio, entram as da pessoa."
+      },
+      "limits": {
+        "title": "Limite e período",
+        "max_sends": "Máximo de envios por pessoa",
+        "max_sends_hint": "Em branco, sem limite. Conta todos os envios desta régua para a pessoa, e quem chega ao número sai dela.",
+        "starts_on": "Primeiro dia",
+        "starts_on_hint": "Em branco, começa quando você ligar.",
+        "ends_on": "Último dia",
+        "ends_on_hint": "Em branco, não termina.",
+        "errors": {
+          "ends_before_start": "O último dia vem antes do primeiro. Troque uma das datas.",
+          "max_invalid": "Use um número inteiro, de 1 para cima, ou deixe em branco."
+        },
+        "ended_in_past": "Com o último dia no passado, a régua não envia."
+      },
+      "test": {
+        "button": "Enviar teste para mim",
+        "hint": "Manda ao seu aparelho o que está na prévia, salvo ou não, com variáveis de exemplo. Não conta no resultado nem no limite.",
+        "sending": "Enviando teste…",
+        "sent": "Teste enviado. Deve chegar em alguns segundos.",
+        "no_device": "Sua conta não tem aparelho com push ligado. Entre no app com a mesma conta do CMS e ligue as notificações.",
+        "failed": "O teste não saiu. Tente de novo."
+      },
+      "active": {
+        "toggle_aria": "Ligar ou desligar {name}",
+        "turned_on": "Régua ligada. Vale a partir do próximo envio.",
+        "turned_off": "Régua desligada. Ninguém recebe até você ligar de novo.",
+        "failed": "Não deu para mudar a régua. Tente de novo.",
+        "label": "Ligada",
+        "pending_hint": "Liga com o que está salvo; as alterações entram ao salvar.",
+        "save_first": "Salve a régua para poder ligar."
+      },
+      "off_requested": {
+        "title": "Desligar um push que a pessoa pediu?",
+        "body": "Quem recebe este push pediu por ele no app. Desligada, a régua para de mandar para todos, inclusive para quem pediu.",
+        "body_trip_reminder": "Quem marcou uma viagem pediu este lembrete no app. Desligada, ninguém recebe o push do lembrete, nem quem pediu. O e-mail e a mensagem no celular continuam.",
+        "body_route_revision": "Quem manda um roteiro para a curadoria espera a resposta. Desligada, o autor não recebe push quando o roteiro é aprovado ou recusado. A mensagem no Correio continua.",
+        "confirm": "Desligar mesmo assim",
+        "cancel": "Manter ligada"
+      },
+      "page": {
+        "back": "Todas as réguas",
+        "name_label": "Nome",
+        "name_hint": "Só a equipe vê. Diga para quem é e o que a régua oferece.",
+        "name_required": "Dê um nome à régua.",
+        "save": "Salvar régua",
+        "saved": "Régua salva. Vale a partir do próximo envio.",
+        "save_failed": "Não deu para salvar. O que você escreveu continua na tela; tente de novo.",
+        "unsaved": "Alterações não salvas",
+        "leave_title": "Sair sem salvar?",
+        "leave_body": "O que você mudou nesta régua se perde.",
+        "leave_confirm": "Sair sem salvar",
+        "leave_cancel": "Continuar editando",
+        "not_found": "Esta régua não existe mais. Volte para a lista.",
+        "load_failed": "Não foi possível carregar a régua. Recarregue a página.",
+        "network": "Não deu para falar com o servidor. Confira a conexão e tente de novo.",
+        "updated_at": "Última alteração: {date}",
+        "no_changes": "Sem alterações",
+        "saving": "Salvando…",
+        "discard": "Descartar alterações",
+        "fix_count": "{count, plural, one {Corrija # campo para salvar} other {Corrija # campos para salvar}}",
+        "go_first": "Ir para o primeiro",
+        "texts_failed": "Disparo e público salvos; os textos não. Tente de novo.",
+        "retry": "Tentar de novo",
+        "unavailable": "As réguas ainda não estão no banco. Volte depois que a atualização do banco for aplicada.",
+        "loading": "Carregando…"
+      },
+      "new": {
+        "title": "Nova régua",
+        "born_off": "A régua nasce desligada. Ligue quando o público e os textos estiverem prontos.",
+        "create": "Criar régua"
+      },
+      "report": {
+        "period_7": "Últimos 7 dias",
+        "sent": "Enviados",
+        "sent_hint": "Push que o portão deixou sair. Não quer dizer recebido nem aberto.",
+        "opened": "Abertos",
+        "opened_hint": "Tocou no push, abriu a mensagem no Correio do app ou marcou todas como lidas. É o número mais confiável daqui.",
+        "empty_title": "Nenhum envio no período",
+        "retry": "Tentar de novo",
+        "link": "Ver no relatório de push"
       }
     }
   },

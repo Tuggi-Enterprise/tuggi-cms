@@ -1,9 +1,7 @@
 /**
- * The CMS push report (BR-COMUNICACAO-019 3.m.9, #1051): `/dashboard/reports/push` and the received
- * and opened numbers of `/admin/weekly-push`. Read only through `drive.cms_get_push_report`,
- * `drive.cms_get_push_send_people` and `drive.cms_get_weekly_push_engagement`
- * (db-tuggiApp 20261028160000, docs/contracts/notificacoes.md §13), all service_role behind
- * `withAuth({ roles: ['admin'] })`.
+ * The CMS push report (BR-COMUNICACAO-019 3.m.9, #1051): `/dashboard/reports/push`. Read only through
+ * `drive.cms_get_push_report` and `drive.cms_get_push_send_people` (db-tuggiApp 20261028160000,
+ * docs/contracts/notificacoes.md §13), both service_role behind `withAuth({ roles: ['admin'] })`.
  *
  * NULL means "no source" and prints as "sem dado", never as 0 (DS-COMPONENTE-084). The database
  * decides which numbers are NULL; this module only keeps them NULL through the sums.
@@ -122,26 +120,10 @@ export interface PushPeoplePage {
   total: number
 }
 
-export interface WeeklyPushEngagementSend {
-  piece: string
-  local_date: string
-  sent: number
-  delivered: number | null
-  opened: number
-  not_delivered: number | null
-  open_rate: number | null
-}
-
-export interface WeeklyPushEngagement {
-  summary: {
-    weeks: number
-    from_local_date: string
-    sent: number
-    delivered: number | null
-    opened: number
-    open_rate: number | null
-  }
-  sends: WeeklyPushEngagementSend[]
+/** `YYYY-MM-DD` as a calendar date at local noon, so no time zone moves the day. */
+export function calendarDate(isoDate: string): Date {
+  const [y, m, d] = isoDate.split('-').map(Number)
+  return new Date(y, m - 1, d, 12)
 }
 
 // ── Arguments the routes accept ──────────────────────────────────────────────────────────

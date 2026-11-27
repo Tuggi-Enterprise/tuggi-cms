@@ -77,7 +77,7 @@
     "logout": "Logout",
     "toggle_theme": "Toggle theme",
     "notifications": "Push Notifications",
-    "weekly_push": "Weekly push",
+    "push_campaigns": "Automated push",
     "trip_reminder": "Lembrete de viagem",
     "social": "Social media",
     "marketing": "Marketing",
@@ -2311,124 +2311,6 @@
         }
       }
     },
-    "WeeklyPush": {
-      "title": "Weekly push",
-      "subtitle": "Two pieces a week, at each person's local hour. Turn them on or off, edit the text and see what went out.",
-      "audience": "Goes to everyone with push on, including people who have not opened the app in a while and guests. Whoever accepted the permission before the screen that promises nearby places gets only the event and the route.",
-      "limits": "Cap: {cap} per person per week. Quiet hours: {from}:00 to {until}:00 in the person's time zone. Both come from the rule and are not changed here.",
-      "last_changed": "Last change: {date}",
-      "loading": "Loading…",
-      "pieces": {
-        "title": "Pieces",
-        "thursday_local": {
-          "label": "Thursday",
-          "order": "A nearby event happening in the next few days; otherwise, the reminder to get to know the city."
-        },
-        "saturday_local": {
-          "label": "Saturday",
-          "order": "A nearby route with stories; otherwise, the reminder to go out today."
-        },
-        "row_title": "{day}, {hour}:00 local time",
-        "never_repeats": "Never repeats the same event or the same route for the same person.",
-        "enabled": "On",
-        "disabled": "Off",
-        "disabled_hint": "Nobody gets this piece until you turn it back on. What already went out stays in the results.",
-        "hour_label": "Local hour",
-        "hour_option": "{hour}:00",
-        "hour_hint": "In each person's time zone; with no time zone on the account, São Paulo applies. The send walks through the time zones over the day.",
-        "hour_in_quiet": "That hour falls in quiet hours ({from}:00 to {until}:00) and the piece does not go out. Pick between {until}:00 and {before_from}:00.",
-        "last_send": "Last send: {date}",
-        "no_send_yet": "Nothing sent yet."
-      },
-      "texts": {
-        "title": "Texts",
-        "language_label": "Language",
-        "language_hint": "Each person gets it in the language of their app. A language with no text gets no piece.",
-        "language_locked": "Save or cancel the edit to switch language.",
-        "piece_label": "Piece",
-        "variant_label": "Variant",
-        "variant": {
-          "event": "Nearby event",
-          "route": "Nearby route",
-          "reminder_city": "Reminder with city",
-          "reminder_no_city": "Reminder without city"
-        },
-        "variant_hint": "With city when the person's last position is recent. Without city when it is old or missing.",
-        "title_label": "Title",
-        "body_label": "Body",
-        "counter_hint": "'{name}' and '{city}' do not count.",
-        "placeholders_hint": "'{name}' becomes the name of the event or route. '{city}' becomes the city of the item or, in the reminder, the city of the last position.",
-        "city_form_hint": "The city comes in with no article. Write \"'{city}' this weekend\", never \"in '{city}'\".",
-        "edit": "Edit",
-        "edit_aria": "Edit title and body of {day}, {variant}",
-        "save": "Save text",
-        "empty_title": "No text in {language}",
-        "errors": {
-          "title_required": "Write the title.",
-          "body_required": "Write the body.",
-          "title_too_long": "The title is over {max} characters, not counting '{name}' and '{city}'. Shorten it.",
-          "body_too_long": "The body is over {max} characters, not counting '{name}' and '{city}'. Shorten it.",
-          "city_required": "This variant needs '{city}' in the title or the body.",
-          "city_forbidden": "The reminder without city cannot have '{city}'.",
-          "name_in_title": "'{name}' goes in the body, not the title.",
-          "name_required": "This variant needs '{name}' in the body.",
-          "unknown_placeholder": "Only '{name}' and '{city}' get filled in. Remove {placeholder}."
-        }
-      },
-      "preview": {
-        "title": "Preview",
-        "sample_event_name": "Jazz Festival",
-        "sample_route_name": "Lighthouse Path",
-        "sample_city": "Búzios",
-        "sample_hint": "Sample name and city. On send, the ones from the database go in."
-      },
-      "results": {
-        "title": "Results per send",
-        "subtitle": "The numbers close when the last time zone passes the piece's hour.",
-        "caption": "Results per send, last {weeks} weeks",
-        "week": "Week of {from} to {to}",
-        "date": "Date",
-        "piece": "Piece",
-        "picked": "Picked",
-        "picked_hint": "People picked for the piece on the day. The columns beside add up to this number.",
-        "sent": "Sent",
-        "sent_hint": "What FCM accepted. Not delivered, not opened.",
-        "accepted": "Accepted",
-        "accepted_hint": "Firebase accepted it for delivery. There is no way to know if the person saw it.",
-        "opened": "Opened",
-        "opened_hint": "The person tapped the push, opened the message in the app inbox or marked all as read. Even so, it is the most reliable number in the funnel.",
-        "in_progress": "Sending across time zones",
-        "in_progress_hint": "Picked people the send has not closed yet. If some remain after the day is over, the send did not finish.",
-        "denied": "Blocked at the gate",
-        "denied_hint": "Week cap or quiet hours in the person's time zone.",
-        "failed": "Not delivered",
-        "failed_hint": "FCM refused the device or the send failed. The person may get the same item another week.",
-        "push_off_today": "Push off today",
-        "push_off_today_value": "{off} of {people}",
-        "push_off_today_hint": "Of the people who got a piece this week, how many have push off right now. The database does not keep when they turned it off.",
-        "summary": {
-          "title": "Last {weeks} weeks",
-          "hint": "Both pieces added up.",
-          "open_rate": "Open rate",
-          "open_rate_hint": "Opened over sent."
-        },
-        "empty_title": "No sends yet",
-        "empty_body": "The first row shows up after the first send with the piece on.",
-        "load_failed": "Could not load the sends. Try again.",
-        "retry": "Try again"
-      },
-      "messages": {
-        "text_saved": "Text saved. Applies from the next send.",
-        "text_save_failed": "Could not save the text. Try again.",
-        "piece_on": "The {day} piece is on. Applies from the next send.",
-        "piece_off": "The {day} piece is off. Nobody gets it until it is turned back on.",
-        "hour_saved": "Hour saved: {hour}:00 in each person's time zone. Applies from the next send.",
-        "piece_save_failed": "Could not save the piece. Try again.",
-        "refused": "The database does not accept this piece, variant or language. Reload the page.",
-        "network": "Could not reach the server. Check the connection and try again.",
-        "load_failed": "Could not load the weekly push. Reload the page."
-      }
-    },
     "Marketing": {
       "title": "Marketing",
       "subtitle": "Newsletters and push notifications",
@@ -2890,6 +2772,472 @@
           "not_found": "It had already left the list.",
           "failed": "Could not save now. Try again."
         }
+      }
+    },
+    "PushCampaigns": {
+      "list": {
+        "title": "Automated push",
+        "subtitle": "Every push the app sends on its own. Open an automation to change when it goes out, to whom and with what text.",
+        "volume_note": "There is no volume cap: how many pushes each person gets is your call. The person's push permission always applies, and pushes they didn't ask for respect quiet hours from {from}:00 to {until}:00 in their time zone.",
+        "new": "New automation",
+        "col_name": "Automation",
+        "col_status": "Status",
+        "col_trigger": "When it goes out",
+        "col_sent": "Sent in 7 days",
+        "col_opened": "Opened in 7 days",
+        "empty": "No automations found. Reload the page.",
+        "load_failed": "Couldn't load the automations. Reload the page.",
+        "forbidden": "Only platform admins can see and edit automations.",
+        "base_count": "{count, plural, one {With push on right now: # person} other {With push on right now: # people}}",
+        "base_count_unknown": "With push on right now: no data",
+        "group_schedule": "Set day and time",
+        "group_event": "When the person does something",
+        "caption": "Automated push, with sends and opens of the last 7 days",
+        "report_link": "See every send in the push report",
+        "no_data": "no data",
+        "rate_base": "{opened} opened of {sent} sent"
+      },
+      "status": {
+        "on": "On",
+        "off": "Off",
+        "starts_on": "Starts {date}",
+        "ended_on": "Ended {date}",
+        "requested": "Requested by the user",
+        "requested_hint": "The user asked for this push in the app. Turning it off takes away something they asked for."
+      },
+      "trigger": {
+        "schedule": "{days} at {hours}",
+        "every_day": "Every day at {hours}",
+        "first_sunday": "First Sunday of the month at {hours}",
+        "hour": "{hour}:00",
+        "not_set": "No day or time set",
+        "title": "Trigger",
+        "days_label": "Days of the week",
+        "hours_label": "Times",
+        "hours_hint": "In each person's local time, from {first}:00 to {last}:00. Sending moves across time zones through the day.",
+        "no_timezone_hint": "Without a time zone on the account, São Paulo time applies.",
+        "first_sunday_hint": "Goes out only on the first Sunday of each month. Pick the time; the day belongs to the module.",
+        "event_label": "Goes out when",
+        "event_locked": "The action that triggers it comes from the app and can't be changed here.",
+        "event_quiet_hint": "If the action happens during quiet hours, the push goes out at {until}:00 in the person's time zone.",
+        "weekly_sends": "{count, plural, one {Each person gets up to # a week.} other {Each person gets up to # a week.}}",
+        "errors": {
+          "days_required": "Pick at least one day.",
+          "hours_required": "Pick at least one time."
+        },
+        "requested_now": "Goes out right away, even at night: the user asked for it."
+      },
+      "days": {
+        "long": {
+          "0": "Sunday",
+          "1": "Monday",
+          "2": "Tuesday",
+          "3": "Wednesday",
+          "4": "Thursday",
+          "5": "Friday",
+          "6": "Saturday"
+        },
+        "short": {
+          "0": "Sun",
+          "1": "Mon",
+          "2": "Tue",
+          "3": "Wed",
+          "4": "Thu",
+          "5": "Fri",
+          "6": "Sat"
+        }
+      },
+      "campaigns": {
+        "weekly_thursday_local": "Thursday: nearby event",
+        "weekly_saturday_local": "Saturday: nearby route",
+        "weekly_first_sunday_local": "First Sunday: trip question",
+        "daily_summary": "Yesterday's summary",
+        "account_welcome": "Founder's welcome",
+        "first_story": "First story",
+        "ranking_streak_at_risk": "Streak at risk",
+        "ranking_rank_at_risk": "Rank at risk",
+        "ranking_rank_drop": "Dropped in the scoreboard",
+        "weekly_podium": "Weekly podium",
+        "caravan_joined": "Friend joined the caravan",
+        "referral_hours_credited": "New referral stamp",
+        "hours_gifted": "Hours received as a gift",
+        "hours_expiring": "Welcome hours expire tomorrow",
+        "trip_reminder": "Trip reminder",
+        "route_revision": "Itinerary review answer"
+      },
+      "event": {
+        "account_welcome": "Someone creates an account",
+        "first_story": "Someone hears their first story",
+        "ranking_streak_at_risk": "The streak may break today",
+        "ranking_rank_at_risk": "The scoreboard position is contested",
+        "ranking_rank_drop": "Someone drops in the scoreboard",
+        "weekly_podium": "The week closes with them on the podium",
+        "caravan_joined": "A friend joins the caravan",
+        "referral_hours_credited": "The invited friend starts exploring",
+        "hours_gifted": "The referrer shares hours with them",
+        "hours_expiring": "Welcome hours expire tomorrow",
+        "trip_reminder": "A planned trip is coming up",
+        "route_revision": "Curation approves or rejects an itinerary"
+      },
+      "audience": {
+        "title": "Audience",
+        "combine_hint": "Recipients must match every filter you turn on.",
+        "never_guide": "Never turned on the guide",
+        "never_guide_hint": "No guide session, no minutes used and no story heard.",
+        "opened_within": "Opened the app in the last {days} days",
+        "inactive_for": "Hasn't opened the app in {days} days or more",
+        "days_input": "Days",
+        "opens_hint": "Counts app opens; without that record, the last sign-in applies. People with neither count as gone.",
+        "region": "Region",
+        "region_br": "Brazil",
+        "region_eu": "Europe",
+        "region_other": "Other",
+        "region_hint": "By the person's time zone. Without one on the account, it counts as Brazil.",
+        "used": "Has used",
+        "not_used": "Never used",
+        "features": {
+          "story": "Hear a story",
+          "custom_route": "Take a custom route",
+          "passport": "Open the Passport",
+          "missions": "Complete a mission",
+          "referral": "Invite a friend",
+          "trip_planned": "Plan a trip",
+          "travel_diary": "Start a travel diary",
+          "saved_place": "Save a place"
+        },
+        "count": "{count, plural, =0 {Nobody matches this audience right now} one {# person matches this audience right now} other {# people match this audience right now}}",
+        "count_hint": "Counts people with push on and an active device right now. Sends can be fewer because of quiet hours, the per-person limit and the module's choice.",
+        "count_zero_hint": "Loosen or remove a filter.",
+        "counting": "Counting…",
+        "count_failed": "Couldn't count right now. The filters still apply.",
+        "errors": {
+          "days_invalid": "Use a whole number of days, 1 or more.",
+          "region_required": "Pick at least one region."
+        },
+        "of_base": "of {base} with push on",
+        "guide_label": "Guide",
+        "opens_label": "App opens",
+        "opens_any": "Any",
+        "features_label": "Feature use",
+        "feature_col": "Feature",
+        "any": "Any"
+      },
+      "module": {
+        "title": "Module",
+        "new_hint": "New automations use fixed text: the same text for the whole audience, on the chosen days and times.",
+        "line": "Module: {module}",
+        "fixed_text": {
+          "label": "Fixed text",
+          "hint": "The same text for the whole audience."
+        },
+        "nearby_event_or_place": {
+          "label": "Nearby event",
+          "hint": "Looks for an event near the person's last position in the coming days. With no event, it sends the reminder, with or without the city. Never repeats an event for the same person."
+        },
+        "nearby_route": {
+          "label": "Nearby route",
+          "hint": "Looks for a public route near the person that they haven't taken yet. With no route, it sends the reminder, with or without the city. Never repeats a route for the same person."
+        },
+        "trip_question": {
+          "label": "Trip question",
+          "hint": "Asks whether the person has a trip in mind. Goes to people with no trip planned, at most once a month across push and email."
+        },
+        "yesterday_summary": {
+          "label": "Yesterday's summary",
+          "hint": "Counts how many stories the person heard yesterday and how many places they passed. Goes only to people who used the app the day before; with both counts at zero, nothing goes out."
+        },
+        "account_welcome": {
+          "hint": "Goes out once per person, when an account is created or a guest converts. Tapping opens the founder's letter in the app inbox."
+        },
+        "first_story": {
+          "hint": "Goes out once per person, after their first story, once they've left the app or turned off the guide."
+        },
+        "ranking_streak_at_risk": {
+          "hint": "For people on the scoreboard who haven't heard a story today. At most one scoreboard push per person per day."
+        },
+        "ranking_rank_at_risk": {
+          "hint": "For people with no balance and a close neighbor on the scoreboard. Tapping opens the hours purchase."
+        },
+        "ranking_rank_drop": {
+          "hint": "For people who lost a position since the last scoreboard push."
+        },
+        "weekly_podium": {
+          "hint": "For people who finished the week on the podium, with the hours credited. That day, it replaces yesterday's summary."
+        },
+        "caravan_joined": {
+          "hint": "Tells the referrer their friend joined the caravan. Without the friend's nickname, it doesn't go out."
+        },
+        "referral_hours_credited": {
+          "hint": "Tells the referrer they earned a stamp and, when there are any, hours to share with the friend."
+        },
+        "hours_gifted": {
+          "hint": "Tells the friend they got hours from the person who invited them."
+        },
+        "hours_expiring": {
+          "hint": "For people whose short-term welcome hours expire tomorrow, from 12:00 the day before."
+        },
+        "trip_reminder": {
+          "hint": "The user asked for it when planning the trip. Goes out before the trip and on the day; for trips planned by month only, on the 1st."
+        },
+        "route_revision": {
+          "hint": "Tells the author when curation decides on their itinerary version. A rejection never includes the curator's note."
+        }
+      },
+      "variants": {
+        "title": "Variants",
+        "order_hint": "The module tries the first variant on the list; if it doesn't fit the person, it moves to the next.",
+        "by_fact_hint": "Here the variant follows what happened to the person, so the order doesn't change what's sent.",
+        "split_hint": "Each person always gets the same variant, based on the end of their account id. The order doesn't change what's sent.",
+        "move_up": "Move {variant} up",
+        "move_down": "Move {variant} down",
+        "col_position": "#",
+        "col_variant": "Variant",
+        "col_languages": "Languages",
+        "col_order": "Order",
+        "languages_full": "{count} of {total}",
+        "languages_missing": "{count} of {total}, no {missing}",
+        "default": "Single text",
+        "event": "Nearby event",
+        "route": "Nearby route",
+        "reminder_city": "Reminder with city",
+        "reminder_no_city": "Reminder without city",
+        "next_ask": "With push reminder",
+        "next_ask_no_reminder": "Without push reminder",
+        "heard_and_missed": "Heard and passed by",
+        "heard": "Only heard",
+        "missed": "Only passed by",
+        "stamp": "Stamp with hours",
+        "stamp_unlimited": "Stamp without hours",
+        "split": "Hours to share",
+        "a": "Variant A",
+        "b": "Variant B",
+        "m2": "Before, with trip hours",
+        "m3": "Before, without trip hours",
+        "m4": "On the day, with balance",
+        "m5": "On the day, without balance",
+        "month_ask": "Month's 1st, without hours",
+        "month_ask_hours": "Month's 1st, with hours",
+        "approved": "Approved",
+        "approved_edit": "Edit approved",
+        "rejected": "Rejected",
+        "rejected_edit": "Edit rejected"
+      },
+      "texts": {
+        "title": "Texts",
+        "title_label": "Title",
+        "body_label": "Body",
+        "counter_hint": "Variables don't count.",
+        "form_one": "When {variable} is 1",
+        "form_other": "For any other number",
+        "fallback_hint": "With no text in a language, the person gets English; with no English, Portuguese. With neither, the push doesn't go out and the error is logged.",
+        "translate": "Translate from Portuguese",
+        "translate_hint": "Fills in en, es, fr, it and de from the Portuguese. It's translated by AI and stays editable.",
+        "translating": "Translating…",
+        "translated": "{count, plural, one {Translation ready in # language. Read it before saving.} other {Translation ready in # languages. Read it before saving.}}",
+        "translate_needs_pt": "Write the Portuguese text first.",
+        "translate_failed": "The translation didn't come through. Try again or write it by hand.",
+        "errors": {
+          "title_required": "Write the title.",
+          "body_required": "Write the body.",
+          "title_too_long": "The title is over {max} characters, not counting variables. Shorten it.",
+          "body_too_long": "The body is over {max} characters, not counting variables. Shorten it.",
+          "unknown_variable": "{variable} doesn't exist in this variant. Use one from the list.",
+          "single_braces": "Variables take double braces. Write {fixed}."
+        },
+        "base": "base",
+        "machine": "machine translation",
+        "undo_translation": "Undo translation",
+        "retry": "Try again",
+        "warnings": {
+          "variable_missing": "The Portuguese uses {variable}; this text does not."
+        }
+      },
+      "variables": {
+        "title": "Variables",
+        "hint": "Tap a variable to insert it at the cursor. Always use double braces.",
+        "none": "This variant has no variables: everyone gets the same text.",
+        "name": {
+          "label": "Name",
+          "example": "Jazz Festival"
+        },
+        "city": {
+          "label": "City of the event or route; in the reminder, the city of the last position. Goes in without an article.",
+          "example": "Búzios"
+        },
+        "count": {
+          "label": "Number",
+          "example": "5"
+        },
+        "max": {
+          "label": "Total possible stamps",
+          "example": "10"
+        },
+        "rank": {
+          "label": "Scoreboard position, already as an ordinal",
+          "example": "3rd"
+        },
+        "ordinal": {
+          "label": "Podium position, already as an ordinal",
+          "example": "3rd"
+        },
+        "week": {
+          "label": "Week number of the year",
+          "example": "48"
+        },
+        "duration": {
+          "label": "Hours, already formatted",
+          "example": "2 hours"
+        },
+        "half": {
+          "label": "Half of the hours, to share",
+          "example": "1 hour"
+        },
+        "nickname": {
+          "label": "Friend's nickname, without the @. Write @'{{nickname}}'.",
+          "example": "ana.viaja"
+        },
+        "heard": {
+          "label": "Stories heard yesterday",
+          "example": "4"
+        },
+        "missed": {
+          "label": "Places passed by yesterday",
+          "example": "12"
+        },
+        "destination": {
+          "label": "Trip city",
+          "example": "Búzios"
+        },
+        "month": {
+          "label": "Trip month, spelled out",
+          "example": "March"
+        },
+        "trip_hours": {
+          "label": "Hours earned for the trip",
+          "example": "2 hours"
+        },
+        "date": {
+          "label": "Date the hours are valid until",
+          "example": "March 12"
+        },
+        "balance": {
+          "label": "Hours balance on the day",
+          "example": "90 minutes"
+        },
+        "by_module": {
+          "nearby_event_or_place": {
+            "name": {
+              "label": "Event name"
+            }
+          },
+          "nearby_route": {
+            "name": {
+              "label": "Route name",
+              "example": "Lighthouse Trail"
+            }
+          },
+          "route_revision": {
+            "name": {
+              "label": "Itinerary name, cut at 40 characters",
+              "example": "Weekend in Búzios"
+            }
+          },
+          "ranking_streak_at_risk": {
+            "count": {
+              "label": "Days in a row with a story"
+            }
+          },
+          "referral_hours_credited": {
+            "count": {
+              "label": "Stamp number"
+            }
+          }
+        }
+      },
+      "preview": {
+        "title": "Preview",
+        "sample_hint": "Variables filled with sample values. When sent, the person's own values go in."
+      },
+      "limits": {
+        "title": "Limit and dates",
+        "max_sends": "Max sends per person",
+        "max_sends_hint": "Leave blank for no limit. Counts every send of this automation to the person, and whoever reaches the number leaves it.",
+        "starts_on": "First day",
+        "starts_on_hint": "Leave blank to start when you turn it on.",
+        "ends_on": "Last day",
+        "ends_on_hint": "Leave blank to keep it running.",
+        "errors": {
+          "ends_before_start": "The last day is before the first. Change one of the dates.",
+          "max_invalid": "Use a whole number, 1 or more, or leave it blank."
+        },
+        "ended_in_past": "With the last day in the past, the automation sends nothing."
+      },
+      "test": {
+        "button": "Send me a test",
+        "hint": "Sends what's in the preview to your device, saved or not, with sample variables. It doesn't count in the results or the limit.",
+        "sending": "Sending test…",
+        "sent": "Test sent. It should arrive in a few seconds.",
+        "no_device": "Your account has no device with push on. Sign in to the app with your CMS account and turn on notifications.",
+        "failed": "The test didn't go out. Try again."
+      },
+      "active": {
+        "toggle_aria": "Turn {name} on or off",
+        "turned_on": "Automation on. Applies from the next send.",
+        "turned_off": "Automation off. Nobody gets it until you turn it back on.",
+        "failed": "Couldn't change the automation. Try again.",
+        "label": "On",
+        "pending_hint": "Turns on with what is saved; your changes apply when you save.",
+        "save_first": "Save the automation to turn it on."
+      },
+      "off_requested": {
+        "title": "Turn off a push the user asked for?",
+        "body": "People who get this push asked for it in the app. Once it's off, it stops for everyone, including those who asked.",
+        "body_trip_reminder": "People who planned a trip asked for this reminder in the app. Once it's off, nobody gets the reminder push, not even those who asked. Email and phone messages keep going.",
+        "body_route_revision": "Authors who send an itinerary to curation wait for the answer. Once it's off, they get no push when it's approved or rejected. The message in the app inbox stays.",
+        "confirm": "Turn off anyway",
+        "cancel": "Keep it on"
+      },
+      "page": {
+        "back": "All automations",
+        "name_label": "Name",
+        "name_hint": "Only the team sees it. Say who it's for and what it offers.",
+        "name_required": "Give the automation a name.",
+        "save": "Save automation",
+        "saved": "Automation saved. Applies from the next send.",
+        "save_failed": "Couldn't save. What you wrote is still on screen; try again.",
+        "unsaved": "Unsaved changes",
+        "leave_title": "Leave without saving?",
+        "leave_body": "Your changes to this automation will be lost.",
+        "leave_confirm": "Leave without saving",
+        "leave_cancel": "Keep editing",
+        "not_found": "This automation no longer exists. Go back to the list.",
+        "load_failed": "Couldn't load the automation. Reload the page.",
+        "network": "Couldn't reach the server. Check your connection and try again.",
+        "updated_at": "Last change: {date}",
+        "no_changes": "No changes",
+        "saving": "Saving…",
+        "discard": "Discard changes",
+        "fix_count": "{count, plural, one {Fix # field to save} other {Fix # fields to save}}",
+        "go_first": "Go to the first",
+        "texts_failed": "Trigger and audience saved; the texts weren't. Try again.",
+        "retry": "Try again",
+        "unavailable": "Automations aren't in the database yet. Come back once the database update is applied.",
+        "loading": "Loading…"
+      },
+      "new": {
+        "title": "New automation",
+        "born_off": "The automation starts off. Turn it on when the audience and texts are ready.",
+        "create": "Create automation"
+      },
+      "report": {
+        "period_7": "Last 7 days",
+        "sent": "Sent",
+        "sent_hint": "Pushes the gate let through. Doesn't mean received or opened.",
+        "opened": "Opened",
+        "opened_hint": "Tapped the push, opened the message in the app inbox, or marked all as read. The most reliable number here.",
+        "empty_title": "No sends in this period",
+        "retry": "Try again",
+        "link": "See in the push report"
       }
     }
   },

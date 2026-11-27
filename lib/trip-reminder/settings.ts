@@ -13,7 +13,7 @@
 
 import type { RewardSetting, RewardUnit } from '@/lib/rewards/settings'
 import { compareRewardKeys, isRewardUnit } from '@/lib/rewards/settings'
-import { WEEKLY_PUSH_LANGUAGES } from '@/lib/notifications/weekly-push'
+import { PUSH_CAMPAIGN_LANGUAGES } from '@/lib/notifications/push-campaigns'
 import { optionalMinutes } from '@/lib/format/duration'
 
 // ── Lists ───────────────────────────────────────────────────────────────────────────────
@@ -39,10 +39,10 @@ export const TEMPLATE_CHANNELS = ['whatsapp'] as const
 
 /**
  * Template languages: the base of the profile language, in the server message languages of
- * BR-IDIOMA-001 item 3. The list has one owner (`WEEKLY_PUSH_LANGUAGES`); the database only checks
+ * BR-IDIOMA-001 item 3. The list has one owner (`PUSH_CAMPAIGN_LANGUAGES`); the database only checks
  * the shape (`message_templates_language_ck`).
  */
-export const TEMPLATE_LANGUAGES = WEEKLY_PUSH_LANGUAGES
+export const TEMPLATE_LANGUAGES = PUSH_CAMPAIGN_LANGUAGES
 export type TemplateLanguage = (typeof TEMPLATE_LANGUAGES)[number]
 
 /** What the form suggests as the Meta language code. The operator may type another one. */

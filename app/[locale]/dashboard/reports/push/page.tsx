@@ -42,11 +42,11 @@ import {
 import { fetchDashboardRoute, type RpcError } from '@/lib/api/dashboard-fetch'
 import { CHART_COLORS } from '@/lib/constants/chart-colors'
 import { UNKNOWN_VALUE } from '@/lib/format/unknown'
-import { calendarDate } from '@/lib/notifications/weekly-push'
 import {
   PUSH_PEOPLE_PAGE_SIZE,
   PUSH_REPORT_DEFAULT_PERIOD,
   PUSH_REPORT_PERIODS,
+  calendarDate,
   formatMinutesToOpen,
   hasPersonMeasure,
   presetRange,
@@ -131,7 +131,8 @@ function TypeLabel({ type, t }: { type: string; t: Translate }) {
 
 function PushReportPage() {
   const t = useTranslations('Pages.Dashboard.push')
-  const tWeekly = useTranslations('Pages.WeeklyPush')
+  // Variant names have one owner, the campaign page (#1318).
+  const tCampaigns = useTranslations('Pages.PushCampaigns')
   const tHistory = useTranslations('Pages.Notifications.history')
   const locale = useLocale()
   const router = useRouter()
@@ -147,7 +148,8 @@ function PushReportPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const [range, setRange] = useState(initial)
-  const [type, setType] = useState<string | null>(null)
+  // `?type=` pre-selects a chip: the campaign page links here with its `data.type` (#1318).
+  const [type, setType] = useState<string | null>(() => params.get('type'))
   const [sort, setSort] = useState<SortState<SortKey> | null>(null)
 
   const [report, setReport] = useState<PushReport | null>(null)
@@ -278,7 +280,7 @@ function PushReportPage() {
     (send.variants ?? [])
       .map((v) => v.variant)
       .filter((v): v is string => !!v)
-      .map((v) => (tWeekly.has(`texts.variant.${v}`) ? tWeekly(`texts.variant.${v}`) : v))
+      .map((v) => (tCampaigns.has(`variants.${v}`) ? tCampaigns(`variants.${v}`) : v))
       .join(', ')
 
   const pick = (send: PushReportSend) => {

@@ -10,6 +10,9 @@ import { cn } from '@/lib/utils'
  * leave the operator wondering why the key stopped responding. Amber says "over"; the person
  * writing decides.
  *
+ * The resting tint is `text-gray-500` (4.83:1 on white); `text-gray-400` failed axe colour-contrast on the
+ * push campaign page (#1318).
+ *
  * It is a component because it was written twice as loose JSX inside `NewsletterManager`
  * (subject and preheader) and the push composer repeats the same pair — three copies of one
  * colour-and-threshold decision is the defect CLAUDE.md §6 (DRY) names.
@@ -25,7 +28,7 @@ export function CharCount({ value, max, className }: CharCountProps) {
   const over = length > max
   return (
     <span
-      className={cn('text-xs tabular-nums', over ? 'text-amber-600' : 'text-gray-400', className)}
+      className={cn('text-xs tabular-nums', over ? 'text-amber-600' : 'text-gray-500 dark:text-gray-400', className)}
       /*
        * `polite`, not `assertive`: the number changes on every keystroke, and a screen reader
        * interrupting the typing to say "38/50" would make the field unusable. `polite` waits

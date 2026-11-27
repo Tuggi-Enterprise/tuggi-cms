@@ -1,7 +1,7 @@
 /**
  * #1051: the CMS push report (BR-COMUNICACAO-019 3.m.9). Three API doors over the drive functions
  * of db-tuggiApp 20261028160000 (contract notificacoes.md §13): `/api/dashboard/push`,
- * `/api/dashboard/push/people` and `/api/admin/weekly-push/engagement`.
+ * `/api/dashboard/push/people`.
  *
  * Pinned here: admin only and no RPC before the gate; the documented argument names on
  * service_role; a bad argument is 400 before the database and 22023 from it is 400 too; the
@@ -49,8 +49,6 @@ let reportRoute: any
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let peopleRoute: any
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-let engagementRoute: any
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let lib: any
 
 before(async () => {
@@ -64,7 +62,6 @@ before(async () => {
   })
   reportRoute = await import('@/app/api/dashboard/push/route')
   peopleRoute = await import('@/app/api/dashboard/push/people/route')
-  engagementRoute = await import('@/app/api/admin/weekly-push/engagement/route')
   lib = await import('@/lib/notifications/push-report')
 })
 
@@ -93,12 +90,11 @@ const REPORT = {
   sends: [send({})],
 }
 
-test('#1051 BR-COMUNICACAO-019 3.m.9: only an admin reaches the three push report doors, and no RPC runs before the gate', async () => {
+test('#1051 BR-COMUNICACAO-019 3.m.9: only an admin reaches the two push report doors, and no RPC runs before the gate', async () => {
   for (const r of ['editor', 'viewer', 'client']) {
     role = r
     assert.equal((await reportRoute.GET(get('/api/dashboard/push?from=2026-10-01&to=2026-10-28'), ctx)).status, 403, r)
     assert.equal((await peopleRoute.GET(get(`/api/dashboard/push/people?send_key=direct:hours_credited:2026-10-20&opened=true`), ctx)).status, 403, r)
-    assert.equal((await engagementRoute.GET(get('/api/admin/weekly-push/engagement'), ctx)).status, 403, r)
   }
   assert.deepEqual(calls, [])
 })
@@ -167,17 +163,6 @@ test('#1051: the people door refuses broadcast and a malformed key or page befor
 
   answers.cms_get_push_send_people = { error: { code: '22023', message: 'bad' } }
   assert.equal((await peopleRoute.GET(get('/api/dashboard/push/people?send_key=direct:x:2026-10-20&opened=true'), ctx)).status, 400)
-})
-
-test('#1051 BR-COMUNICACAO-019 3.m.9: the weekly engagement asks for the 12 weeks of the results table', async () => {
-  const body = { summary: { weeks: 4, from_local_date: '2026-10-05', sent: 9, delivered: null, opened: 2, open_rate: 0.2222 }, sends: [] }
-  answers.cms_get_weekly_push_engagement = { data: body }
-  const res = await engagementRoute.GET(get('/api/admin/weekly-push/engagement'), ctx)
-  assert.equal(res.status, 200)
-  assert.deepEqual(await res.json(), body)
-  assert.deepEqual(calls, [{ schema: 'drive', fn: 'cms_get_weekly_push_engagement', args: { p_weeks: 12 } }])
-  answers.cms_get_weekly_push_engagement = { error: { code: '22023', message: 'weeks' } }
-  assert.equal((await engagementRoute.GET(get('/api/admin/weekly-push/engagement'), ctx)).status, 400)
 })
 
 test('#1051 DS-COMPONENTE-084: NULL stays "no source" through the sums, and broadcast is out of the open rate', () => {

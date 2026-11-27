@@ -183,7 +183,7 @@ function catalogue(): { basic: NavEntry[]; modules: NavEntry[] } {
               // Quem iniciou, está em andamento e concluiu cada roteiro (#794).
               item('/dashboard/reports/route-progress', 'route_progress', Flag),
               // Who received and who opened each push (#1051). `Bell`, not the `BellRing` of
-              // the weekly push: one configures, the other reads.
+              // the push campaigns: one configures, the other reads.
               item('/dashboard/reports/push', 'push_results', Bell),
             ],
           },
@@ -254,8 +254,8 @@ function catalogue(): { basic: NavEntry[]; modules: NavEntry[] } {
             items: [
               item('/dashboard/marketing/newsletter', 'newsletter', Mail),
               item('/dashboard/marketing/notifications', 'notifications', Bell),
-              // The weekly push (#1047), next to the one-off push, where the operator looks for push.
-              item('/admin/weekly-push', 'weekly_push', BellRing),
+              // Every automatic push is a campaign (#1318, BR-COMUNICACAO-019 item 12), next to the one-off push.
+              item('/admin/push-campaigns', 'push_campaigns', BellRing),
               // The planned trip and its reminder (#1233): panel, switches, numbers, secrets and sends.
               item('/admin/trip-reminder', 'trip_reminder', CalendarClock),
               // The campaigns of the app (#1192): carousel, launch sheet and Explore card, on and off without a release.

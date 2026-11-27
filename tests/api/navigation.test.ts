@@ -204,6 +204,8 @@ test('o catálogo do admin é exatamente este — apagar um destino tem de doer'
     '/admin/poi-trigger-map',
     // The moderation of public names (#1144, BR-USUARIO-051 item 5).
     '/admin/public-names',
+    // The push campaigns (#1318), where the weekly push lived.
+    '/admin/push-campaigns',
     // Os números das horas concedidas (#855).
     '/admin/reward-settings',
     // The approval of user route versions (#1106, BR-ROTA-006 item 3).
@@ -212,11 +214,9 @@ test('o catálogo do admin é exatamente este — apagar um destino tem de doer'
     '/admin/social',
     // Os votos nas histórias (#950).
     '/admin/story-feedback',
-    // The planned trip and its reminder (#1233), next to the weekly push.
+    // The planned trip and its reminder (#1233), next to the push campaigns.
     '/admin/trip-reminder',
     '/admin/users',
-    // The weekly push (#1047).
-    '/admin/weekly-push',
     '/clients/coordinator',
     '/dashboard',
     '/dashboard/marketing/newsletter',
