@@ -16,10 +16,23 @@
  * from that one page's copy of the detail modal. It moved out with the modal.
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { AlertCircle, Building2, Link2, Loader2, QrCode, Search, Trash2, X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { SECONDARY_ACTION, SECTION_CARD, SECTION_TITLE } from '@/components/ui/page-shell'
 import type { UserDetailLinkedClient } from '@/lib/services/dashboard-service'
+
+/**
+ * The route's refusal codes, each with its sentence (#1323). Anything else, including a database
+ * message that used to be printed raw, becomes the generic `link_error`.
+ */
+const LINK_ERRORS: Record<string, string> = {
+  unauthorized: 'link_error_forbidden',
+  forbidden: 'link_error_forbidden',
+  client_not_found: 'link_error_client_not_found',
+  app_user_not_found: 'link_error_user_not_found',
+}
 
 interface ClientOption {
   id: string
@@ -42,6 +55,13 @@ export const LinkedClientSection = ({
   const [isEditing, setIsEditing] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Removing the link takes the partner QR off the tourist's Passaporte: it asks first (#1323).
+  const [confirmingRemove, setConfirmingRemove] = useState(false)
+  const keepRef = useRef<HTMLButtonElement | null>(null)
+
+  useEffect(() => {
+    if (confirmingRemove) keepRef.current?.focus()
+  }, [confirmingRemove])
 
   // Client picker state
   const [query, setQuery] = useState('')
@@ -76,11 +96,13 @@ export const LinkedClientSection = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ client_id: clientId }),
       })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setError(data.error ?? t('link_error'))
+        const code = typeof data?.error === 'string' ? data.error : ''
+        setError(t(LINK_ERRORS[code] ?? 'link_error'))
         return
       }
+      setConfirmingRemove(false)
       setIsEditing(false)
       setQuery('')
       if (onChanged) onChanged()
@@ -92,17 +114,17 @@ export const LinkedClientSection = ({
   }
 
   return (
-    <div className="p-4 bg-gradient-to-r from-gray-50 to-gray-100 dark:from-gray-800/50 dark:to-gray-800 rounded-xl">
-      <div className="flex justify-between items-center mb-3">
-        <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 flex items-center">
-          <Link2 className="h-4 w-4 mr-2" />
+    <section className={SECTION_CARD}>
+      <div className="flex justify-between items-center mb-5">
+        <h3 className={`${SECTION_TITLE} mb-0`}>
+          <Link2 className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
           {t('linked_client')}
         </h3>
         {!isEditing && (
           <button
             type="button"
             onClick={() => { setIsEditing(true); setQuery('') }}
-            className="text-xs text-tuggi-blue hover:underline font-medium"
+            className="text-xs font-semibold text-primary-800 hover:underline dark:text-tuggi-blue"
           >
             {linked ? t('change_client') : t('link_client')}
           </button>
@@ -110,8 +132,23 @@ export const LinkedClientSection = ({
       </div>
 
       {error && (
-        <div className="mb-3 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+        <div role="alert" className="mb-3 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400">
           <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" /> {error}
+        </div>
+      )}
+
+      {confirmingRemove && linked && !isEditing && (
+        <div className="mb-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
+          <p>{t('remove_confirm', { name: linked.name })}</p>
+          <div className="mt-3 flex flex-wrap justify-end gap-2">
+            <button ref={keepRef} type="button" onClick={() => setConfirmingRemove(false)} className={SECONDARY_ACTION}>
+              {t('cancel')}
+            </button>
+            <Button variant="destructive" size="sm" disabled={isSaving} onClick={() => void save(null)}>
+              {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+              {t('remove_link')}
+            </Button>
+          </div>
         </div>
       )}
 
@@ -134,18 +171,21 @@ export const LinkedClientSection = ({
                 </p>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => save(null)}
-              disabled={isSaving}
-              title={t('remove_link')}
-              className="p-2 text-gray-300 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all disabled:opacity-50 flex-shrink-0"
-            >
-              {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-            </button>
+            {!confirmingRemove && (
+              <button
+                type="button"
+                onClick={() => { setError(null); setConfirmingRemove(true) }}
+                disabled={isSaving}
+                title={t('remove_link')}
+                aria-label={t('remove_link')}
+                className="p-2 text-gray-500 hover:text-red-700 hover:bg-red-50 dark:text-gray-400 dark:hover:bg-red-900/20 rounded-lg transition-all disabled:opacity-50 flex-shrink-0"
+              >
+                <Trash2 className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
         ) : (
-          <p className="text-sm text-gray-500">{t('no_linked_client')}</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400">{t('no_linked_client')}</p>
         )
       ) : (
         <div className="bg-white dark:bg-gray-900 p-3 rounded-lg border border-gray-200 dark:border-gray-700">
@@ -201,7 +241,7 @@ export const LinkedClientSection = ({
           </div>
         </div>
       )}
-    </div>
+    </section>
   )
 }
 

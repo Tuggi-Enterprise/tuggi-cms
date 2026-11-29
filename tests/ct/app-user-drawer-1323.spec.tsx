@@ -17,6 +17,7 @@ import { AppUserLinkHarness, DashboardWrapper } from './helpers'
 import { GrantCreditHarness } from './grant-credit-1323-helpers'
 
 const APP = ptMessages.Pages.AppUsers
+const CAPTURE = process.env.CT_CAPTURE_DIR
 const NICKNAME = 'hoppy-otter'
 const ROW = {
   user_id: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890',
@@ -156,3 +157,104 @@ test('#1323 a failed access check is said before the confirm, and the confirm wa
   await expect(dialog.getByRole('alert')).toContainText('Não deu para conferir o acesso atual de hoppy-otter · hoppy@example.com.')
   await expect(dialog.getByRole('button', { name: 'Conceder 60 minutos' })).toBeEnabled()
 })
+
+test('#1323 removing the linked client asks first, and a refusal is a sentence, never the database text', async ({ mount, page }) => {
+  await asAdmin(page)
+  await page.route('**/rest/v1/rpc/dashboard_user_detail', (route) =>
+    route.fulfill({ json: [{ ...ROW, linked_client: { id: 'c1', name: 'Pousada Sol', client_type: 'hotel', slug: 'sol', qr_url: 'https://tuggi.app/d/sol' } }] })
+  )
+  await page.route('**/rest/v1/rpc/get_user_passport_stats', (route) => route.fulfill({ json: STATS }))
+  const patches: unknown[] = []
+  await page.route('**/api/admin/users/*/client', (route) => {
+    patches.push(route.request().postDataJSON())
+    return route.fulfill({ status: 500, json: { error: 'update or delete on table "clients" violates foreign key constraint' } })
+  })
+  await page.route('**/api/admin/users/**/route-publishing', (route) => route.fulfill({ json: { available: false } }))
+  await page.route('**/api/admin/users/**/public-identity', (route) => route.fulfill({ status: 404, json: {} }))
+  await mount(<DashboardWrapper><AppUserLinkHarness /></DashboardWrapper>)
+
+  await page.getByRole('button', { name: NICKNAME }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: APP.modal.remove_link }).click()
+  await expect(dialog.getByText('Remover o vínculo com Pousada Sol?', { exact: false })).toBeVisible()
+  expect(patches).toHaveLength(0)
+  // The safe choice has the focus.
+  await expect(dialog.getByRole('button', { name: APP.modal.cancel, exact: true })).toBeFocused()
+
+  await dialog.getByRole('button', { name: APP.modal.remove_link }).click()
+  await expect(dialog.getByRole('alert')).toContainText(APP.modal.link_error)
+  await expect(dialog).not.toContainText('violates foreign key')
+  expect(patches).toEqual([{ client_id: null }])
+})
+
+test('#1323 the valid hours are summed by source, revoked grants and periods out', async ({ mount, page }) => {
+  await asAdmin(page)
+  await serveDetail(page, ['ok'])
+  await page.route('**/rest/v1/rpc/get_user_passport_stats', (route) => route.fulfill({ json: STATS }))
+  const grant = (id: string, source: string, minutes: number | null, extra: Record<string, unknown> = {}) => ({
+    id, grant_type: minutes === null ? 'until' : 'minutes', source, source_ref: null, product_id: null,
+    minutes_granted: minutes, minutes_consumed: 0, ends_at: minutes === null ? '2026-12-31T23:59:59Z' : null,
+    granted_at: '2026-11-01T10:00:00Z', granted_by_email: null, granted_by_name: null,
+    invalidated_at: null, invalidation_reason: null, transferred_from_grant_id: null, ...extra,
+  })
+  await page.route('**/api/admin/users/**', (route) =>
+    route.fulfill({
+      json: {
+        ...ENVELOPE,
+        grants: [
+          grant('g1', 'purchase', 300), grant('g2', 'purchase', 300), grant('g3', 'welcome', 60),
+          grant('g4', 'cms', 120, { invalidated_at: '2026-11-02T10:00:00Z' }), grant('g5', 'cms', null),
+        ],
+      },
+    })
+  )
+  await mount(<DashboardWrapper><AppUserLinkHarness /></DashboardWrapper>)
+
+  await page.getByRole('button', { name: NICKNAME }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('complementary', { name: APP.drawer.title }).getByRole('button', { name: APP.drawer.tabs.access }).click()
+  const sums = dialog.getByText(APP.credit.grants.sums_title).locator('xpath=following-sibling::ul[1]')
+  await expect(sums.getByRole('listitem')).toHaveText([`${APP.credit.grants.source_purchase} 10 h`, `${APP.credit.grants.source_welcome} 1 h`])
+})
+
+for (const size of [
+  { name: '1440', width: 1440, height: 900 },
+  { name: '390', width: 390, height: 844 },
+]) {
+  test(`#1323 the record at ${size.name} px: the ledger tables scroll on their own, never the record`, async ({ mount, page }) => {
+    await page.setViewportSize({ width: size.width, height: size.height })
+    await asAdmin(page)
+    await serveDetail(page, ['ok'])
+    await page.route('**/rest/v1/rpc/get_user_passport_stats', (route) => route.fulfill({ json: STATS }))
+    await page.route('**/api/admin/users/**', (route) =>
+      route.fulfill({
+        json: {
+          ...ENVELOPE,
+          grants: [{
+            id: 'g1', grant_type: 'minutes', source: 'purchase', source_ref: null, product_id: null, minutes_granted: 300,
+            minutes_consumed: 30, ends_at: null, granted_at: '2026-11-01T10:00:00Z', granted_by_email: 'operador@tuggi.app',
+            granted_by_name: null, invalidated_at: null, invalidation_reason: null, transferred_from_grant_id: null,
+          }],
+          consumption: [{
+            session_id: 'abcdef123456', blocks: 30, minutes: 30, first_consumed_at: '2026-11-02T10:00:00Z',
+            last_consumed_at: '2026-11-02T10:30:00Z', blocks_offline: 0, blocks_offline_pending: 0, last_reconciled_at: null,
+          }],
+          consumption_sessions_total: 1,
+        },
+      })
+    )
+    await mount(<DashboardWrapper><AppUserLinkHarness /></DashboardWrapper>)
+
+    await page.getByRole('button', { name: NICKNAME }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText(APP.modal.platform)).toBeVisible()
+    if (CAPTURE) await page.screenshot({ path: `${CAPTURE}/ficha-visao-geral-${size.name}.png` })
+
+    await dialog.getByRole('button', { name: APP.drawer.tabs.access }).first().click()
+    await expect(dialog.getByText(APP.credit.tabs.consumption)).toBeVisible()
+    const main = dialog.locator('main')
+    // The record's own scroll box does not scroll sideways; a wide table scrolls inside its card.
+    expect(await main.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    if (CAPTURE) await page.screenshot({ path: `${CAPTURE}/ficha-acesso-${size.name}.png` })
+  })
+}
