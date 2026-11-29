@@ -556,3 +556,21 @@ test('cancellations: full width with a row of filters, the dense table, named pa
   assert.doesNotMatch(source, /\bSIDEBAR\b|\bSIDEBAR_PANEL\b|\bPAGE_ROW\b|text-tuggi-orange/)
   assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
 })
+
+/** A queue (line 7): full width, the total of the bar is what waits, one card per decision. */
+test('place changes: a full-width queue, pending total in the bar, cards and fields of the pattern', () => {
+  const source = read('components/admin/AdminPlaceChangesPageContent.tsx')
+  assert.match(source, /className=\{PAGE\}/)
+  assert.match(source, /className=\{PAGE_COLUMN\}/)
+  assert.match(source, /className=\{TOOLBAR\}/)
+  assert.match(source, /<h1 className=\{TOOLBAR_LABEL\}>/)
+  assert.match(source, /<div className=\{ICON_BOX\}>/)
+  assert.match(source, /<span className=\{TOOLBAR_COUNT\}>\{loading \? ' ' : rows\.length\}<\/span>/)
+  assert.match(source, /<li data-change=\{row\.requestId\} className=\{cn\(CARD,/)
+  assert.match(source, /<span className=\{TAG\}>/)
+  assert.match(source, /cn\(FIELD_INPUT, 'resize-none text-sm', noteMissing && FIELD_INPUT_INVALID\)/)
+  assert.match(source, /role="alert" className=\{cn\(ERROR_PANEL/)
+  assert.doesNotMatch(source, OLD_FRAMES)
+  assert.doesNotMatch(source, /\bSIDEBAR\b|\bPAGE_ROW\b|text-tuggi-orange|rounded-md/)
+  assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
+})

@@ -110,6 +110,10 @@ export const STATUS_PILL = {
   off: 'border-gray-200 bg-gray-100 text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300',
 } as const
 
+/** A card of a list or a queue (`events/page.tsx` `renderCard`); the caller adds the padding. */
+export const CARD =
+  'bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl border border-gray-200/60 dark:border-gray-800/60 rounded-[1.5rem]'
+
 /** The main action of the summary bar (`events/page.tsx`, "Novo evento"). */
 export const PRIMARY_ACTION =
   'flex items-center gap-2 px-5 py-2.5 rounded-2xl font-semibold text-xs bg-tuggi-blue text-white hover:bg-tuggi-blue/90 shadow-lg shadow-tuggi-blue/20 transition-all duration-300'

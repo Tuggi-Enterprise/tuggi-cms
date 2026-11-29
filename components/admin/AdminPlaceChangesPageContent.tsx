@@ -4,8 +4,8 @@
  * Client-side content of /admin/clients/changes (#922, BR-B2B-061 item 2; contract
  * `docs/contracts/portal-fotos-e-texto.md` §5): the photo and text changes partners sent through
  * the portal, each with what is on the air and the proposal side by side, Approve, and Refuse with
- * a short reason the partner reads. Shell and states copy `AdminCancellationsPageContent`, its
- * sibling beside the client board.
+ * a short reason the partner reads. A queue (padrao-paginas-cms 1.1, line 7): full width, the
+ * total of the bar is the pending changes, one card per change with its decision.
  *
  * A decided card leaves the list only after the server answered; a failed approval keeps the card
  * and its button, because approving again is how every step of the approval is retried.
@@ -14,9 +14,28 @@
 import { Suspense, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { AlertCircle, ArrowLeft, Images } from 'lucide-react'
+import { Images } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { Container } from '@/components/ui/Container'
+import { cn } from '@/lib/utils'
+import {
+  CARD,
+  ERROR_PANEL,
+  FIELD_ERROR,
+  FIELD_INPUT,
+  FIELD_INPUT_INVALID,
+  FIELD_LABEL,
+  ICON_BOX,
+  PAGE,
+  PAGE_COLUMN,
+  SECONDARY_ACTION,
+  SPINNER,
+  STATE_PANEL,
+  TAG,
+  TOOLBAR,
+  TOOLBAR_COUNT,
+  TOOLBAR_LABEL,
+  TOOLBAR_ROW,
+} from '@/components/ui/page-shell'
 import { useCmsUser } from '@/lib/hooks/useCmsUser'
 import { formatDate } from '@/lib/contract/snapshot'
 import { PLACE_CHANGE_NOTE_MAX, type PlaceChange } from '@/lib/partnerships/place-changes'
@@ -42,19 +61,32 @@ export function PlaceChangesView({ rows, loading, error, unavailable, notice, ca
   return (
     <>
       {error && (
-        <div role="alert" className="mb-4 flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          <AlertCircle size={16} /> {error}
+        <div role="alert" className={cn(ERROR_PANEL, 'mb-6')}>
+          <p className="text-sm text-red-800 dark:text-red-300">{error}</p>
         </div>
       )}
       {notice && (
-        <p role="status" className="mb-4 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">
+        <p
+          role="status"
+          className="mb-6 rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800 dark:border-green-800 dark:bg-green-900/20 dark:text-green-300"
+        >
           {notice}
         </p>
       )}
       {loading ? (
-        <p className="rounded-lg border border-gray-200 bg-white px-4 py-10 text-center text-sm text-gray-500">{t('loading')}</p>
+        <div role="status" className={`${STATE_PANEL} flex flex-col items-center`}>
+          <div className={SPINNER} />
+          <p className="mt-4 text-xs font-semibold uppercase tracking-widest text-gray-500">{t('loading')}</p>
+        </div>
       ) : rows.length === 0 ? (
-        <p className="rounded-lg border border-gray-200 bg-white px-4 py-10 text-center text-sm text-gray-500">{unavailable ? t('unavailable') : t('empty')}</p>
+        error ? null : (
+          <div className={STATE_PANEL}>
+            <div className="mb-4 inline-flex rounded-2xl bg-gray-100 p-4 dark:bg-gray-800">
+              <Images className="h-8 w-8 text-gray-500 dark:text-gray-400" aria-hidden="true" />
+            </div>
+            <p className="text-gray-500 dark:text-gray-400">{unavailable ? t('unavailable') : t('empty')}</p>
+          </div>
+        )
       ) : (
         <ul className="m-0 flex list-none flex-col gap-4 p-0">
           {rows.map((r) => (
@@ -80,14 +112,14 @@ function ChangeCard({ row, state, onDecide }: { row: PlaceChange; state: CardSta
   }
 
   return (
-    <li data-change={row.requestId} className="rounded-lg border border-gray-200 bg-white p-4">
+    <li data-change={row.requestId} className={cn(CARD, 'p-5')}>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <div className="flex flex-wrap items-baseline gap-2">
-          <h2 className="text-base font-semibold text-gray-900">{row.placeName ?? '—'}</h2>
-          {row.city && <span className="text-sm text-gray-500">{row.city}</span>}
-          <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-700">{label}</span>
+          <h2 className="text-base font-bold text-gray-900 dark:text-white">{row.placeName ?? '—'}</h2>
+          {row.city && <span className="text-sm text-gray-500 dark:text-gray-400">{row.city}</span>}
+          <span className={TAG}>{label}</span>
         </div>
-        {row.requestedAt && <span className="text-xs text-gray-500">{t('requestedAt', { date: formatDate(row.requestedAt) })}</span>}
+        {row.requestedAt && <span className="text-xs text-gray-500 dark:text-gray-400">{t('requestedAt', { date: formatDate(row.requestedAt) })}</span>}
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -98,11 +130,11 @@ function ChangeCard({ row, state, onDecide }: { row: PlaceChange; state: CardSta
           {row.kind === 'photo' ? <Photo src={row.photoUrl} alt={`${label}, ${t('proposed')}`} empty="—" /> : <Text value={row.proposedText} empty="—" />}
         </Side>
       </div>
-      {row.kind === 'text' && <p className="mt-3 text-xs text-gray-500">{t('textNote')}</p>}
+      {row.kind === 'text' && <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">{t('textNote')}</p>}
 
       {refusing && (
         <div className="mt-4 flex flex-col gap-1.5">
-          <label htmlFor={noteId} className="text-sm font-semibold text-gray-800">
+          <label htmlFor={noteId} className={FIELD_LABEL}>
             {t('noteLabel')}
           </label>
           <textarea
@@ -122,10 +154,10 @@ function ChangeCard({ row, state, onDecide }: { row: PlaceChange; state: CardSta
               if (e.key === 'Escape') setRefusing(false)
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) refuse()
             }}
-            className="rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-tuggi-blue/40 aria-[invalid=true]:border-red-500"
+            className={cn(FIELD_INPUT, 'resize-none text-sm', noteMissing && FIELD_INPUT_INVALID)}
           />
           {noteMissing && (
-            <span id={`${noteId}-error`} className="text-xs text-red-700">
+            <span id={`${noteId}-error`} className={FIELD_ERROR}>
               {t('errors.note_required')}
             </span>
           )}
@@ -139,11 +171,16 @@ function ChangeCard({ row, state, onDecide }: { row: PlaceChange; state: CardSta
               type="button"
               disabled={state.busy}
               onClick={refuse}
-              className="rounded-md bg-red-700 px-3 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50"
+              className="rounded-xl bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50"
             >
               {t('refuseConfirm')}
             </button>
-            <button type="button" disabled={state.busy} onClick={() => setRefusing(false)} className="rounded-md px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-100">
+            <button
+              type="button"
+              disabled={state.busy}
+              onClick={() => setRefusing(false)}
+              className="rounded-xl px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800"
+            >
               {t('cancel')}
             </button>
           </>
@@ -154,7 +191,7 @@ function ChangeCard({ row, state, onDecide }: { row: PlaceChange; state: CardSta
               disabled={state.busy}
               aria-busy={state.busy || undefined}
               onClick={() => onDecide(row, { decision: 'approved' })}
-              className="rounded-md bg-green-700 px-3 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-50"
+              className="rounded-xl bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-50"
             >
               {state.busy ? t('approving') : t('approve')}
             </button>
@@ -162,14 +199,14 @@ function ChangeCard({ row, state, onDecide }: { row: PlaceChange; state: CardSta
               type="button"
               disabled={state.busy}
               onClick={() => setRefusing(true)}
-              className="rounded-md border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              className={cn(SECONDARY_ACTION, 'disabled:opacity-50')}
             >
               {t('refuse')}
             </button>
           </>
         )}
         {state.error && (
-          <span role="alert" className="text-sm text-red-700">
+          <span role="alert" className="text-sm text-red-700 dark:text-red-400">
             {state.error}
           </span>
         )}
@@ -180,22 +217,31 @@ function ChangeCard({ row, state, onDecide }: { row: PlaceChange; state: CardSta
 
 function Side({ title, accent, children }: { title: string; accent?: boolean; children: React.ReactNode }) {
   return (
-    <section className={`flex flex-col gap-2 rounded-md p-3 ${accent ? 'bg-blue-50/60 ring-1 ring-blue-100' : 'bg-gray-50'}`}>
-      <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-600">{title}</h3>
+    <section
+      className={cn(
+        'flex flex-col gap-2 rounded-2xl p-3',
+        accent ? 'bg-tuggi-blue/5 ring-1 ring-tuggi-blue/20 dark:bg-tuggi-blue/10' : 'bg-gray-50 dark:bg-gray-800/50'
+      )}
+    >
+      <h3 className="text-[10px] font-bold uppercase tracking-widest text-gray-600 dark:text-gray-400">{title}</h3>
       {children}
     </section>
   )
 }
 
 function Photo({ src, alt, empty }: { src: string | null; alt: string; empty: string }) {
-  if (!src) return <span className="flex aspect-[4/3] w-full max-w-[320px] items-center justify-center rounded bg-gray-100 text-sm text-gray-500">{empty}</span>
+  if (!src) return <span className="flex aspect-[4/3] w-full max-w-[320px] items-center justify-center rounded-xl bg-gray-100 text-sm text-gray-500 dark:bg-gray-800 dark:text-gray-400">{empty}</span>
   // URL pública do app (ou hotlink antigo) e URL assinada do bucket privado: o otimizador não serve nenhuma.
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt={alt} className="aspect-[4/3] w-full max-w-[320px] rounded object-cover" />
+  return <img src={src} alt={alt} className="aspect-[4/3] w-full max-w-[320px] rounded-xl object-cover" />
 }
 
 function Text({ value, empty }: { value: string | null; empty: string }) {
-  return value ? <p className="whitespace-pre-line text-sm leading-relaxed text-gray-800">{value}</p> : <p className="text-sm text-gray-500">{empty}</p>
+  return value ? (
+    <p className="whitespace-pre-line text-sm leading-relaxed text-gray-800 dark:text-gray-200">{value}</p>
+  ) : (
+    <p className="text-sm text-gray-500 dark:text-gray-400">{empty}</p>
+  )
 }
 
 async function fetchQueue(): Promise<{ kind: 'ok'; rows: PlaceChange[] } | { kind: 'unavailable' } | { kind: 'failed' }> {
@@ -264,43 +310,58 @@ function AdminPlaceChangesContent() {
     }
   }
 
-  if (authChecking) {
-    return (
-      <div className="flex min-h-screen items-center justify-center">
-        <div className="mx-auto h-12 w-12 animate-spin rounded-full border-b-2 border-tuggi-blue" />
-      </div>
-    )
-  }
+  if (authChecking) return <PageWait />
   if (!isAuthorized) return null
 
   return (
-    <div className="cms-width min-h-screen bg-gray-50/50">
-      <Container className="py-8">
-        <div className="mb-6">
-          <Link href="/admin/clients" className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800">
-            <ArrowLeft size={14} /> {t('backToClients')}
-          </Link>
-          <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold text-gray-900">
-            <Images size={22} className="text-tuggi-orange" />
-            {t('title')}
-          </h1>
-          <p className="text-sm text-gray-500">{t('subtitle')}</p>
+    <div className={PAGE}>
+      {/* A div, not a main: the layout of the admin group already has the page's main. */}
+      <div className={PAGE_COLUMN}>
+        <div className={TOOLBAR}>
+          <div className={TOOLBAR_ROW}>
+            <div className="flex flex-wrap items-center gap-x-8 gap-y-3 pl-2">
+              <div className="flex items-center gap-3">
+                <div className={ICON_BOX}>
+                  <Images className="h-5 w-5 text-tuggi-blue" aria-hidden="true" />
+                </div>
+                <div className="flex flex-col">
+                  <h1 className={TOOLBAR_LABEL}>{t('title')}</h1>
+                  {/* A queue: the total is what still waits for a decision. */}
+                  <span className={TOOLBAR_COUNT}>{loading ? ' ' : rows.length}</span>
+                </div>
+              </div>
+              <div className="hidden h-8 w-px bg-gray-200 dark:bg-gray-800 lg:block" aria-hidden="true" />
+              <p className="max-w-md text-[11px] leading-relaxed text-gray-600 dark:text-gray-400">{t('subtitle')}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-4 pr-2">
+              <Link href="/admin/clients" className="text-sm font-semibold text-primary-800 hover:underline dark:text-tuggi-blue">
+                {t('backToClients')}
+              </Link>
+            </div>
+          </div>
         </div>
         <PlaceChangesView rows={rows} loading={loading} error={error} unavailable={unavailable} notice={notice} cards={cards} onDecide={(r, d) => void decide(r, d)} />
-      </Container>
+      </div>
+    </div>
+  )
+}
+
+/** The wait of the session check and of the Suspense, in the page frame. */
+function PageWait() {
+  const t = useTranslations('Clients.placeChanges')
+  return (
+    <div className={PAGE}>
+      <div role="status" className={`${STATE_PANEL} mt-6 flex flex-col items-center`}>
+        <div className={SPINNER} />
+        <p className="mt-4 text-xs font-semibold uppercase tracking-widest text-gray-500">{t('loading')}</p>
+      </div>
     </div>
   )
 }
 
 export function AdminPlaceChangesPageContent() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-screen items-center justify-center">
-          <div className="mx-auto h-12 w-12 animate-spin rounded-full border-b-2 border-tuggi-blue" />
-        </div>
-      }
-    >
+    <Suspense fallback={<PageWait />}>
       <AdminPlaceChangesContent />
     </Suspense>
   )
