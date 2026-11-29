@@ -77,6 +77,12 @@ interface AppUser {
   is_anonymous: boolean
 }
 
+/**
+ * The selection column stays put with the nickname when the table scrolls sideways (390 px): both
+ * stick, the box at the edge and the nickname right after its 48 px.
+ */
+const STICKY_CHECK = 'sticky left-0 z-10 w-12 bg-white dark:bg-gray-900'
+
 /** The columns the list orders by; the header is a `SortHead` button, so a keyboard reaches it. */
 type SortKey = 'login_count' | 'trip_count' | 'created_at' | 'last_sign_in_at'
 
@@ -422,7 +428,8 @@ export default function AppUsersPage() {
               </button>
             </div>
           ) : (
-            <StatCardRow columns={8} className="mb-6">
+            // Four to a row: eight beside a rail cut every label at 1440 px.
+            <StatCardRow columns={4} className="mb-6">
               <StatCard
                 label={t('stats.total')}
                 value={stats?.total_users ?? 0}
@@ -494,7 +501,7 @@ export default function AppUsersPage() {
                   <thead>
                     <tr>
                       {isAdmin && (
-                        <th scope="col" className={cn(HEAD_SOLO, 'w-12')}>
+                        <th scope="col" className={cn(HEAD_SOLO, STICKY_CHECK, 'z-20')}>
                           {/* 24 x 24 px target — WCAG 2.2 SC 2.5.8. */}
                           <input
                             type="checkbox"
@@ -505,7 +512,7 @@ export default function AppUsersPage() {
                           />
                         </th>
                       )}
-                      <th scope="col" className={cn(HEAD_SOLO, 'left-0 z-20')}>{t('table.user')}</th>
+                      <th scope="col" className={cn(HEAD_SOLO, isAdmin ? 'left-12' : 'left-0', 'z-20')}>{t('table.user')}</th>
                       <th scope="col" className={HEAD_SOLO}>{t('table.access')}</th>
                       <th scope="col" className={HEAD_SOLO}>{t('table.language')}</th>
                       <th scope="col" className={HEAD_SOLO}>{t('table.timezone')}</th>
@@ -520,7 +527,7 @@ export default function AppUsersPage() {
                     {sortedUsers.map((user) => (
                       <tr key={user.user_id} className="group border-t border-gray-100 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/50">
                         {isAdmin && (
-                          <td className={CELL}>
+                          <td className={cn(CELL, STICKY_CHECK, 'group-hover:bg-gray-50 dark:group-hover:bg-gray-800/50')}>
                             <input
                               type="checkbox"
                               className={cn(CHECKBOX, 'h-6 w-6 cursor-pointer align-middle')}
@@ -530,7 +537,7 @@ export default function AppUsersPage() {
                             />
                           </td>
                         )}
-                        <th scope="row" className={cn(ROW_HEAD, 'max-w-[200px] font-normal sm:max-w-[320px] group-hover:bg-gray-50 dark:group-hover:bg-gray-800/50')}>
+                        <th scope="row" className={cn(ROW_HEAD, isAdmin && 'left-12', 'max-w-[200px] font-normal sm:max-w-[320px] group-hover:bg-gray-50 dark:group-hover:bg-gray-800/50')}>
                           <div className="flex items-center gap-3">
                             <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-tuggi-blue text-sm font-bold text-white sm:flex" aria-hidden="true">
                               {appUserInitial(user)}
