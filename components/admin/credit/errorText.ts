@@ -92,6 +92,9 @@ export function creditFailureText(
   }
 }
 
+/** Typed refusals a 5xx may carry and still be read as what they say (`outcome.ts` forbids the retry). */
+const TYPED_SERVER_REFUSALS = new Set(['period_applied_no_record'])
+
 /**
  * Reads a refusal out of a `fetch` response.
  *
@@ -99,14 +102,31 @@ export function creditFailureText(
  * with an HTML page — and that is the case where the grant may have gone through and the
  * answer got lost. It comes back marked `unreadable`, so the caller can tell it apart from
  * a refusal the server actually made.
+ *
+ * Two more shapes, both from the gate in front of the route (`withAuth`, #1323), whose body is
+ * `{ error: string }` and not the typed `{ error: { code } }` of the route:
+ *
+ * - **401 and 403 are `forbidden`.** The panel has a sentence for a role that cannot see the
+ *   ledger; without this a `viewer` read "Código 403" and got a retry button.
+ * - **Any other 5xx is `unreadable`.** A 500 can come after the period was applied (the route
+ *   answers `unknown` when the writer returns no end date), and a CMS grant is not idempotent: a
+ *   retry would grant twice. The one typed 5xx that names its state keeps its code.
  */
 export async function readFailure(response: Response): Promise<CreditFailure> {
+  const status = String(response.status)
+  let body: { error?: unknown } | null
   try {
-    const body = await response.json()
-    const error = body?.error
-    if (error && typeof error.code === 'string') return error as CreditFailure
+    body = await response.json()
   } catch {
-    return { code: 'unknown', sqlstate: String(response.status), unreadable: true }
+    return { code: 'unknown', sqlstate: status, unreadable: true }
   }
-  return { code: 'unknown', sqlstate: String(response.status) }
+  const error = body?.error as Partial<CreditFailure> | string | undefined
+  const typed = error && typeof error === 'object' && typeof error.code === 'string' ? (error as CreditFailure) : null
+
+  if (response.status >= 500) {
+    return typed && TYPED_SERVER_REFUSALS.has(typed.code) ? typed : { code: 'unknown', sqlstate: status, unreadable: true }
+  }
+  if (typed) return typed
+  if (response.status === 401 || response.status === 403) return { code: 'forbidden' }
+  return { code: 'unknown', sqlstate: status }
 }
