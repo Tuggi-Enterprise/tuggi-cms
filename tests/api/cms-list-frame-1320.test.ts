@@ -607,3 +607,36 @@ test('the bare /admin/audit-logs only redirects: no intl tree prerendered withou
   assert.doesNotMatch(source, /from 'next-intl'|^'use client'/m)
   assert.match(read('app/[locale]/admin/audit-logs/page.tsx'), /from '@\/components\/admin\/AdminAuditLogsPageContent'/)
 })
+
+/**
+ * #1320 lote 6. Coupons, a search and one select of state over a page of 20 (line 5): full width
+ * with the row of filters under the bar. The list is shared with the client record, which mounts it
+ * without the bar and keeps its own button (#911).
+ */
+test('coupons: full width, the bar with the links and the main action, a row of filters, the dense table', () => {
+  const page = read('components/admin/AdminCouponsPageContent.tsx')
+  assert.match(page, /className=\{PAGE\}/)
+  assert.match(page, /className=\{PAGE_COLUMN\}/)
+  assert.doesNotMatch(page, OLD_FRAMES)
+
+  const list = read('components/admin/CouponsListAdmin.tsx')
+  assert.match(list, /className=\{TOOLBAR\}/)
+  assert.match(list, /<h1 className=\{TOOLBAR_LABEL\}>/)
+  assert.match(list, /<div className=\{ICON_BOX\}>/)
+  assert.match(list, /className=\{TOOLBAR_COUNT\}/)
+  assert.match(list, /className=\{PRIMARY_ACTION\}/)
+  assert.match(list, /className=\{cn\(SEARCH_INPUT,/)
+  assert.equal(list.match(/cn\(SIDEBAR_SELECT, 'w-auto min-w-\[160px\]'\)/g)?.length, 1)
+  const reset = list.match(/<button\b[^>]*CLEAR_FILTERS[^>]*>/)?.[0] ?? ''
+  assert.match(reset, /aria-label=/, 'icon-only reset without an accessible name')
+  assert.match(list, /className=\{`\$\{PANEL\} overflow-hidden`\}/)
+  assert.match(list, /<DenseTableScroller>/)
+  assert.match(list, /<th scope="row" className=\{cn\(ROW_HEAD,/)
+  assert.match(list, /role="alert" className=\{cn\(ERROR_PANEL/)
+  assert.match(list, /cn\(STATUS_PILL\.base, c\.is_active \? STATUS_PILL\.on : STATUS_PILL\.off\)/)
+  const pagers = list.match(/<button\b(?:(?!<button)[\s\S])*?className=\{PAGER_BUTTON\}/g) ?? []
+  assert.equal(pagers.length, 2)
+  for (const pager of pagers) assert.match(pager, /aria-label=/)
+  assert.doesNotMatch(list, /\bSIDEBAR\b|\bPAGE_ROW\b|text-tuggi-orange|<h1 className="text-2xl|<table className="min-w-full/)
+  assert.doesNotMatch(list, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
+})

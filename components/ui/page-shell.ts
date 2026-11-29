@@ -82,6 +82,9 @@ export const NAV_ITEM_IDLE = 'text-gray-500 hover:bg-tuggi-blue/5 hover:text-tug
 export const PANEL =
   'rounded-3xl border border-gray-200 bg-white/70 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/70'
 
+/** A body row of a dense table, the line and the hover of the audit log and the cancellations. */
+export const TABLE_ROW = 'border-t border-gray-100 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/50'
+
 /** The summary bar on top of the content (`events/page.tsx`), its small label and its total. */
 export const TOOLBAR =
   'mb-8 rounded-3xl border border-gray-200 bg-white/80 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/80 lg:sticky lg:top-0 lg:z-30'

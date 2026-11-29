@@ -307,12 +307,15 @@ test.describe('#911 §8 — Cupons', () => {
     await expect(main(page).getByText('Só os cupons deste cliente. Os outros estão em Cupons.')).toBeVisible()
   })
 
-  test('the global coupons page is unchanged: heading, search and the table header with no coupon', async ({ mount, page }) => {
+  // #1320 lote 6: with no coupon the global page shows the empty panel of padrao-paginas-cms §1, not
+  // an empty table, and "Novo cupom" sits in the bar. What #911 holds stays: the global page keeps
+  // its heading and its search, and never the sentence of the record.
+  test('the global coupons page is unchanged: heading, search and the main action with no coupon', async ({ mount, page }) => {
     await mockRecord(page)
     await mount(<GlobalCouponsList />)
     await expect(page.getByRole('heading', { name: 'Cupons' })).toBeVisible()
     await expect(page.getByRole('searchbox')).toBeVisible()
-    await expect(page.locator('th').first()).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Novo cupom' })).toBeVisible()
     await expect(page.getByText('Nenhum cupom — crie o primeiro.')).toBeVisible()
     await expect(page.getByText('Nenhum cupom para este cliente.')).toHaveCount(0)
   })
