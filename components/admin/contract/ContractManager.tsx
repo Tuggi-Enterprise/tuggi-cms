@@ -21,6 +21,8 @@ import { ContractText } from '@/components/contract/ContractText'
 import { ClientEditorModal } from '@/components/admin/clients/ClientEditorModal'
 import { ClientRecordProviders, type ClientRecordMessages } from '@/components/admin/clients/ClientRecordProviders'
 import { Button } from '@/components/ui/button'
+import { FileSignature, Loader2 } from 'lucide-react'
+import { RecordShell } from '@/components/admin/clients/shared/RecordShell'
 import { Checkbox } from '@/components/ui/checkbox'
 import { PARTNER_DOCUMENT_KINDS, type PartnerDocumentKind } from '@/lib/partner-form/fields'
 import { EMPTY_CONFERENCE, type ConferenceRecord } from '@/lib/partner-form/regularity'
@@ -48,6 +50,13 @@ import {
 const CARD =
   'rounded-3xl border border-gray-200 bg-white/70 shadow-2xl shadow-black/5 backdrop-blur-xl ' +
   'dark:border-gray-800 dark:bg-gray-900/70'
+
+/**
+ * On paper: the shell is not a viewport-high box (`print:h-auto`), its bar with the X is chrome
+ * (first child, hidden) and its body row does not clip at one sheet (last child, visible).
+ */
+const SHELL_PRINT =
+  'print:h-auto print:bg-transparent print:[&>div:first-child]:hidden print:[&>div:last-child]:overflow-visible'
 
 const FIELD =
   'mt-1 block w-full rounded-xl border border-gray-200 bg-gray-50/50 px-3 py-2.5 text-sm ' +
@@ -256,18 +265,37 @@ export function ContractManager({
     }
   }
 
+  /**
+   * THE RECORD FRAME (padrao-paginas-cms section 2), as a page: `RecordShell` with the `h1`, the
+   * page closing by going somewhere (the caller, or this client's record on the Contrato tab).
+   * On paper the shell's bar and its scroll go away (`print:`), so the document is still all a
+   * print carries and it runs past the first sheet.
+   */
+  const frame = {
+    titleAs: 'h1',
+    icon: <FileSignature className="h-5 w-5 text-tuggi-blue" aria-hidden="true" />,
+    title: 'Contrato de parceria',
+    closeLabel: returnLabel ?? 'Voltar',
+    closeHref: returnTo ?? `/admin/clients?clientId=${encodeURIComponent(clientId)}&tab=contract`,
+    className: SHELL_PRINT,
+  } as const
+
   if (!state) {
     return (
-      <p className="min-h-screen bg-gray-50 p-8 text-sm text-gray-600 dark:bg-gray-950 dark:text-gray-300">
-        Carregando o contrato…
-      </p>
+      <RecordShell {...frame}>
+        <p className="flex flex-1 items-center justify-center gap-3 py-24 text-sm text-gray-600 dark:text-gray-300" aria-busy="true">
+          <Loader2 className="h-8 w-8 animate-spin text-tuggi-blue" aria-hidden="true" />
+          Carregando o contrato…
+        </p>
+      </RecordShell>
     )
   }
 
   const signed = Boolean(state.acceptance)
 
   return (
-    <div className="cms-width min-h-screen bg-gray-50 p-6 dark:bg-gray-950 lg:p-8">
+    <RecordShell {...frame} subtitle={`${state.registration.legalName} · ${statusLabel(state)}`}>
+      <div className="min-w-0 flex-1 overflow-y-auto p-4 print:overflow-visible print:p-0 lg:p-8">
       <div className="mx-auto max-w-4xl space-y-6">
       {/* Whoever sent the operator here says so, and takes them back. Without it the only way
           out of a page reached from the pipeline was the browser's button. */}
@@ -279,13 +307,6 @@ export function ContractManager({
           {returnLabel ?? 'Voltar'}
         </a>
       ) : null}
-
-      <header className={`${CARD} p-6 print:hidden`}>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Contrato de parceria</h1>
-        <p className="mt-1 text-sm text-gray-700 dark:text-gray-400">
-          {state.registration.legalName} · {statusLabel(state)}
-        </p>
-      </header>
 
       {state.contract && signed && state.contract.feeDivergence.diverges ? (
         <section className="rounded-3xl border border-amber-400 bg-amber-50 p-6 text-sm text-gray-900 print:hidden dark:bg-amber-950/30 dark:text-amber-100">
@@ -510,7 +531,8 @@ export function ContractManager({
         />
         </ClientRecordProviders>
       </div>
-    </div>
+      </div>
+    </RecordShell>
   )
 }
 

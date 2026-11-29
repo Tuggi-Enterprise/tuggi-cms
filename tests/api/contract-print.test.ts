@@ -41,14 +41,18 @@ test('the operator screen prints the document and nothing around it', () => {
   const manager = read(MANAGER)
 
   // The panels that are not the instrument.
+  // The record frame's bar (title, X) is hidden on paper and its body does not clip at one
+  // sheet (#1320, the contract moved into `RecordShell`).
   const chrome = [
-    /<header className=\{`\$\{CARD\} p-6 print:hidden`\}>/,
+    /print:\[&>div:first-child\]:hidden/,
+    /print:\[&>div:last-child\]:overflow-visible/,
+    /className: SHELL_PRINT/,
     /Trilha do aceite/,
     /Gerar contrato/,
   ]
   for (const pattern of chrome) assert.match(manager, pattern)
 
-  // Four `print:hidden` at least: the return bar, the header, the generation panel and the
+  // Four `print:hidden` at least: the return bar, the fee notice, the generation panel and the
   // trail. Counted rather than named, so adding a panel without hiding it is visible here.
   const hidden = manager.match(/print:hidden/g) ?? []
   assert.ok(hidden.length >= 4, `expected the chrome to be hidden on paper, found ${hidden.length}`)
