@@ -1,7 +1,20 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { AlertCircle, Check, Mail } from 'lucide-react'
+import { AlertCircle, Check, LayoutGrid, Loader2, Mail, Save } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import {
+  CHECKBOX,
+  FIELD_ERROR,
+  FIELD_HINT,
+  FIELD_INPUT,
+  FIELD_INPUT_INVALID,
+  FIELD_LABEL,
+  SAVE_ACTION,
+  SECONDARY_ACTION,
+  SECTION_CARD,
+  SECTION_TITLE,
+} from '@/components/ui/page-shell'
 import { CmsUser } from '@/lib/supabase'
 import { Client } from '@/types/clients'
 import { TOGGLEABLE_MODULES, MODULES, MODULE_MIN_ROLES, type ModuleId } from '@/lib/modules'
@@ -191,207 +204,205 @@ export function UserFormAdmin({ user, onSubmit, onCancel, isLoading = false }: U
     })
   }
 
+  /** A field of the record: the pattern classes, and the invalid look added with `cn`. */
+  const fieldClass = (name: string) =>
+    cn(FIELD_INPUT, 'disabled:cursor-not-allowed disabled:opacity-60', errors[name] && FIELD_INPUT_INVALID)
+  const errorProps = (name: string) =>
+    errors[name] ? { 'aria-invalid': true, 'aria-describedby': `cms-user-${name}-error` } : {}
+  const fieldError = (name: string) =>
+    errors[name] ? <p id={`cms-user-${name}-error`} className={FIELD_ERROR}>{errors[name]}</p> : null
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      {errors.submit && (
-        <div className="p-4 bg-red-50 border border-red-200 rounded-lg flex gap-3">
-          <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
-          <p className="text-red-700">{errors.submit}</p>
-        </div>
-      )}
+    // The body scrolls and the footer stays (padrao-paginas-cms section 2, Corpo and Salvar).
+    <form onSubmit={handleSubmit} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex-1 overflow-y-auto p-4 lg:p-8">
+        <div className="space-y-6">
+          {errors.submit && (
+            <div role="alert" className="flex items-center gap-2 p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl text-red-700 dark:text-red-400 text-sm">
+              <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              {errors.submit}
+            </div>
+          )}
 
-      {showSuccess && (
-        <div className="p-4 bg-green-50 border border-green-200 rounded-lg flex gap-3">
-          <Check className="w-5 h-5 text-green-600 flex-shrink-0 mt-0.5" />
-          <p className="text-green-700">Saved successfully!</p>
-        </div>
-      )}
+          <section className={SECTION_CARD}>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label htmlFor="cms-user-email" className={FIELD_LABEL}>Email *</label>
+                <input
+                  id="cms-user-email"
+                  type="email"
+                  name="email"
+                  value={formData.email}
+                  onChange={handleChange}
+                  className={fieldClass('email')}
+                  disabled={isLoading || !!user}
+                  readOnly={!!user}
+                  {...errorProps('email')}
+                />
+                {fieldError('email')}
+              </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Email */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">
-            Email *
-          </label>
-          <input
-            type="email"
-            name="email"
-            value={formData.email}
-            onChange={handleChange}
-            className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent ${
-              errors.email ? 'border-red-500' : 'border-gray-300'
-            }`}
-            disabled={isLoading || !!user}
-            readOnly={!!user}
-          />
-          {errors.email && <p className="text-red-600 text-sm mt-1">{errors.email}</p>}
-        </div>
+              <div>
+                <label htmlFor="cms-user-full_name" className={FIELD_LABEL}>Full Name *</label>
+                <input
+                  id="cms-user-full_name"
+                  type="text"
+                  name="full_name"
+                  value={formData.full_name}
+                  onChange={handleChange}
+                  className={fieldClass('full_name')}
+                  disabled={isLoading}
+                  {...errorProps('full_name')}
+                />
+                {fieldError('full_name')}
+              </div>
 
-        {/* Full Name */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">
-            Full Name *
-          </label>
-          <input
-            type="text"
-            name="full_name"
-            value={formData.full_name}
-            onChange={handleChange}
-            className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent ${
-              errors.full_name ? 'border-red-500' : 'border-gray-300'
-            }`}
-            disabled={isLoading}
-          />
-          {errors.full_name && <p className="text-red-600 text-sm mt-1">{errors.full_name}</p>}
-        </div>
+              {/* Password: typed only on creation; an existing user gets the link */}
+              {user ? (
+                <div>
+                  <span className={FIELD_LABEL}>Password</span>
+                  <button
+                    type="button"
+                    onClick={sendPasswordLink}
+                    disabled={isLoading || passwordLink.state === 'sending'}
+                    className={cn(SECONDARY_ACTION, 'inline-flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50')}
+                  >
+                    <Mail className="h-4 w-4" aria-hidden="true" />
+                    {passwordLink.state === 'sending' ? 'Enviando...' : 'Enviar link para definir senha'}
+                  </button>
+                  <div aria-live="polite">
+                    {passwordLink.state === 'sent' && (
+                      <p className="mt-1 ml-1 text-xs text-green-700 dark:text-green-400">Link enviado para {passwordLink.email}</p>
+                    )}
+                    {passwordLink.state === 'error' && <p className={FIELD_ERROR}>{passwordLink.message}</p>}
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label htmlFor="cms-user-password" className={FIELD_LABEL}>Password *</label>
+                  <input
+                    id="cms-user-password"
+                    type="password"
+                    name="password"
+                    value={formData.password}
+                    onChange={handleChange}
+                    placeholder={`At least ${CMS_PASSWORD_MIN_LENGTH} characters`}
+                    className={fieldClass('password')}
+                    disabled={isLoading}
+                    {...errorProps('password')}
+                  />
+                  {fieldError('password')}
+                </div>
+              )}
 
-        {/* Password: typed only on creation; an existing user gets the link */}
-        {user ? (
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Password
-            </label>
-            <button
-              type="button"
-              onClick={sendPasswordLink}
-              disabled={isLoading || passwordLink.state === 'sending'}
-              className="inline-flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-lg text-gray-800 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed font-medium"
-            >
-              <Mail className="w-4 h-4" />
-              {passwordLink.state === 'sending' ? 'Enviando...' : 'Enviar link para definir senha'}
-            </button>
-            {passwordLink.state === 'sent' && (
-              <p className="text-green-700 text-sm mt-1">Link enviado para {passwordLink.email}</p>
-            )}
-            {passwordLink.state === 'error' && (
-              <p className="text-red-600 text-sm mt-1">{passwordLink.message}</p>
-            )}
-          </div>
-        ) : (
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Password *
-            </label>
-            <input
-              type="password"
-              name="password"
-              value={formData.password}
-              onChange={handleChange}
-              placeholder={`At least ${CMS_PASSWORD_MIN_LENGTH} characters`}
-              className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent ${
-                errors.password ? 'border-red-500' : 'border-gray-300'
-              }`}
-              disabled={isLoading}
-            />
-            {errors.password && <p className="text-red-600 text-sm mt-1">{errors.password}</p>}
-          </div>
-        )}
+              <div>
+                <label htmlFor="cms-user-role" className={FIELD_LABEL}>Role {user && '(immutable)'}</label>
+                <select
+                  id="cms-user-role"
+                  name="role"
+                  value={formData.role}
+                  onChange={handleChange}
+                  className={fieldClass('role')}
+                  disabled={isLoading || !!user}
+                >
+                  <option value="admin">Admin</option>
+                  <option value="client">Client</option>
+                  <option value="editor">Editor</option>
+                  <option value="viewer">Viewer</option>
+                </select>
+              </div>
 
-        {/* Role */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">
-            Role {user && '(immutable)'}
-          </label>
-          <select
-            name="role"
-            value={formData.role}
-            onChange={handleChange}
-            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-            disabled={isLoading || !!user}
-          >
-            <option value="admin">Admin</option>
-            <option value="client">Client</option>
-            <option value="editor">Editor</option>
-            <option value="viewer">Viewer</option>
-          </select>
-        </div>
+              {/* Client (only if role is client) */}
+              {formData.role === 'client' && (
+                <div>
+                  <label htmlFor="cms-user-client_id" className={FIELD_LABEL}>Client {user && '(immutable)'}</label>
+                  <select
+                    id="cms-user-client_id"
+                    name="client_id"
+                    value={formData.client_id}
+                    onChange={handleChange}
+                    className={fieldClass('client_id')}
+                    disabled={isLoading || !!user || loadingClients}
+                    {...errorProps('client_id')}
+                  >
+                    <option value="">Select a client...</option>
+                    {clients.map(client => (
+                      <option key={client.id} value={client.id}>
+                        {client.name}
+                      </option>
+                    ))}
+                  </select>
+                  {fieldError('client_id')}
+                </div>
+              )}
 
-        {/* Client (only if role is client) */}
-        {formData.role === 'client' && (
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Client {user && '(immutable)'}
-            </label>
-            <select
-              name="client_id"
-              value={formData.client_id}
-              onChange={handleChange}
-              className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 ${
-                errors.client_id ? 'border-red-500' : 'border-gray-300'
-              }`}
-              disabled={isLoading || !!user || loadingClients}
-            >
-              <option value="">Select a client...</option>
-              {clients.map(client => (
-                <option key={client.id} value={client.id}>
-                  {client.name}
-                </option>
+              <div className="flex items-end pb-3">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    name="is_active"
+                    checked={formData.is_active}
+                    onChange={handleChange}
+                    className={CHECKBOX}
+                    disabled={isLoading}
+                  />
+                  <span className="text-sm font-medium text-gray-700 dark:text-gray-200">Active User</span>
+                </label>
+              </div>
+            </div>
+          </section>
+
+          {/* Modules (per-user entitlements). Admins have all modules automatically. */}
+          <section className={SECTION_CARD} aria-labelledby="cms-user-modules">
+            <h2 id="cms-user-modules" className={SECTION_TITLE}>
+              <LayoutGrid className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
+              Modules
+            </h2>
+            <p className={cn(FIELD_HINT, 'mb-4')}>
+              Enable CMS sections for this user. Admins have access to all modules automatically.
+            </p>
+            <div className="flex flex-wrap gap-6">
+              {reachableModules.map((mod) => (
+                <label key={mod} className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formData.role === 'admin' || formData.enabled_modules.includes(mod)}
+                    onChange={() => toggleModule(mod)}
+                    className={CHECKBOX}
+                    disabled={isLoading || formData.role === 'admin'}
+                  />
+                  <span className="text-sm font-medium text-gray-700 dark:text-gray-200">{MODULE_LABELS[mod] || mod}</span>
+                </label>
               ))}
-            </select>
-            {errors.client_id && <p className="text-red-600 text-sm mt-1">{errors.client_id}</p>}
-          </div>
-        )}
-
-        {/* Active Status */}
-        <div className="flex items-end">
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              name="is_active"
-              checked={formData.is_active}
-              onChange={handleChange}
-              className="w-4 h-4 rounded border-gray-300"
-              disabled={isLoading}
-            />
-            <span className="text-sm font-medium text-gray-700">Active User</span>
-          </label>
+            </div>
+          </section>
         </div>
       </div>
 
-      {/* Modules (per-user entitlements). Admins have all modules automatically. */}
-      <div className="border-t border-gray-200 pt-6">
-        <label className="block text-sm font-medium text-gray-700 mb-1">
-          Modules
-        </label>
-        <p className="text-sm text-gray-500 mb-3">
-          Enable CMS sections for this user. Admins have access to all modules automatically.
-        </p>
-        <div className="flex flex-wrap gap-6">
-          {reachableModules.map((mod) => (
-            <label key={mod} className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={formData.role === 'admin' || formData.enabled_modules.includes(mod)}
-                onChange={() => toggleModule(mod)}
-                className="w-4 h-4 rounded border-gray-300"
-                disabled={isLoading || formData.role === 'admin'}
-              />
-              <span className="text-sm font-medium text-gray-700">{MODULE_LABELS[mod] || mod}</span>
-            </label>
-          ))}
+      {/* The footer of the record: the state of the save on the left, Cancel and Save on the right. */}
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 dark:border-gray-800 px-4 py-4 lg:px-8 lg:py-5">
+        <div aria-live="polite" className="min-w-0 text-sm">
+          {showSuccess ? (
+            <span className="inline-flex items-center gap-2 text-green-700 dark:text-green-400">
+              <Check className="h-4 w-4" aria-hidden="true" />
+              Saved successfully!
+            </span>
+          ) : errors.submit ? (
+            <span className="text-red-700 dark:text-red-400">{errors.submit}</span>
+          ) : null}
         </div>
-      </div>
-
-      {/* Form Actions */}
-      <div className="flex gap-3 pt-4">
-        <button
-          type="submit"
-          disabled={isLoading}
-          className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed font-medium"
-        >
-          {isLoading ? 'Saving...' : user ? 'Update User' : 'Create User'}
-        </button>
-        {onCancel && (
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={isLoading}
-            className="px-6 py-2 bg-gray-200 text-gray-800 rounded-lg hover:bg-gray-300 disabled:opacity-50 font-medium"
-          >
-            Cancel
+        <div className="flex flex-wrap items-center gap-3">
+          {onCancel && (
+            <button type="button" onClick={onCancel} disabled={isLoading} className={cn(SECONDARY_ACTION, 'disabled:opacity-50')}>
+              Cancel
+            </button>
+          )}
+          <button type="submit" disabled={isLoading} className={SAVE_ACTION}>
+            {isLoading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />}
+            {isLoading ? 'Saving...' : user ? 'Update User' : 'Create User'}
           </button>
-        )}
-      </div>
+        </div>
+      </footer>
     </form>
   )
 }

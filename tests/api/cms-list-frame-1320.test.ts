@@ -363,6 +363,8 @@ test('the POI importer page no longer mounts the Header inside its own width', (
 const RECORDS = [
   'components/admin/contract/ContractManager.tsx',
   'components/admin/partner-proposals/ProposalReview.tsx',
+  // #1320 lote 7a: creating and editing a CMS team member, one page for both.
+  'components/admin/CmsUserRecordPage.tsx',
 ]
 
 for (const file of RECORDS) {
@@ -735,4 +737,55 @@ test('story feedback: labelled filters in the rail, sortable headers of the dens
   assert.doesNotMatch(source, OLD_FRAMES)
   assert.doesNotMatch(source, /text-tuggi-orange|<table className="min-w-full|rounded-md border/)
   assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
+})
+
+/**
+ * #1320 lote 7a. The CMS team member is a record in a page (line 2): `RecordShell` with the `h1`,
+ * closing back to the team list. The form keeps its writes as they were (#969: the e-mail and the
+ * role are fixed after creation, the PATCH sends only name, state and modules) and wears the record
+ * fields, sections and footer of section 2.
+ */
+test('CMS user record: closes to the team list, the localized new and edit routes render it', () => {
+  const source = read('components/admin/CmsUserRecordPage.tsx')
+  assert.match(source, /closeHref: '\/admin\/users'/)
+  assert.match(source, /cmsUser\?\.role !== 'admin'/, 'the role check left the page')
+  assert.match(read('app/[locale]/admin/users/new/page.tsx'), /<CmsUserRecordPage \/>/)
+  assert.match(read('app/[locale]/admin/users/[userId]/edit/page.tsx'), /<CmsUserRecordPage userId=\{userId\} \/>/)
+})
+
+test('CMS user form: page-shell fields with a label each, sections, the footer with Cancel and Save', () => {
+  const source = read('components/admin/UserFormAdmin.tsx')
+  for (const id of ['email', 'full_name', 'password', 'role', 'client_id']) {
+    assert.match(source, new RegExp(`<label htmlFor="cms-user-${id}" className=\\{FIELD_LABEL\\}>`), `${id} without a label`)
+    assert.match(source, new RegExp(`id="cms-user-${id}"[\\s\\S]*?className=\\{fieldClass\\('${id}'\\)\\}`), `${id} not in FIELD_INPUT`)
+  }
+  assert.match(source, /cn\(FIELD_INPUT, '[^']*', errors\[name\] && FIELD_INPUT_INVALID\)/)
+  assert.match(source, /'aria-invalid': true, 'aria-describedby'/)
+  assert.equal(source.match(/<section className=\{SECTION_CARD\}/g)?.length, 2)
+  assert.match(source, /className=\{SECTION_TITLE\}/)
+  assert.equal(source.match(/className=\{CHECKBOX\}/g)?.length, 2)
+  assert.match(source, /<footer className="flex flex-wrap items-center justify-between gap-3 border-t/)
+  assert.match(source, /<button type="submit" disabled=\{isLoading\} className=\{SAVE_ACTION\}>/)
+  assert.match(source, /className=\{cn\(SECONDARY_ACTION, 'disabled:opacity-50'\)\}/)
+  assert.doesNotMatch(source, /bg-blue-600|focus:ring-blue-500|rounded-lg border border-gray-300|bg-gray-200 text-gray-800/, 'the old form classes')
+  assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
+})
+
+test('CMS user form: the writes are the ones of #969, the frame did not touch them', () => {
+  const source = read('components/admin/UserFormAdmin.tsx')
+  assert.match(source, /const endpoint = user\s*\? `\/api\/admin\/users\/\$\{user\.id\}`\s*: '\/api\/admin\/users'/)
+  assert.match(source, /const method = user \? 'PATCH' : 'POST'/)
+  assert.match(source, /const payload = user \? \{\s*full_name: formData\.full_name,\s*is_active: formData\.is_active,\s*enabled_modules:/)
+  assert.match(source, /fetch\(`\/api\/admin\/users\/\$\{user\.id\}\/password-link`, \{ method: 'POST' \}\)/)
+  assert.match(source, /disabled=\{isLoading \|\| !!user\}\s*readOnly=\{!!user\}/, 'the e-mail is editable again')
+})
+
+test('the bare /admin/users/new and /admin/users/[userId]/edit only redirect to the localized record', () => {
+  const created = read('app/admin/users/new/page.tsx')
+  assert.match(created, /redirect\('\/en\/admin\/users\/new'\)/)
+  const edited = read('app/admin/users/[userId]/edit/page.tsx')
+  assert.match(edited, /redirect\(`\/en\/admin\/users\/\$\{encodeURIComponent\(userId\)\}\/edit`\)/)
+  for (const source of [created, edited]) {
+    assert.doesNotMatch(source, /from 'next-intl'|^'use client'|UserFormAdmin/m)
+  }
 })
