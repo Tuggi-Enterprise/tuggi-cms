@@ -1250,3 +1250,15 @@ test('POIs: the new record tab is Detalhes, the foot of the rail is empty, the t
     assert.doesNotMatch(read(file), /(?<![\w:/-])text-gray-400(?![\w/-])/, `${file}: bare text-gray-400`)
   }
 })
+
+test('coupon over the client record: the drawer says whose coupon it is in the subtitle', () => {
+  const drawer = read('components/admin/CouponFormDrawer.tsx')
+  assert.match(drawer, /subtitle\?: string;/)
+  assert.match(drawer, /<RecordShell\b[\s\S]*?subtitle=\{subtitle\}[\s\S]*?>/)
+  const tab = read('components/admin/clients/tabs/CouponsTab.tsx')
+  const mount = tab.match(/<CouponFormDrawer\b[\s\S]*?\/>/)?.[0] ?? ''
+  assert.match(mount, /lockedOwnerClientId=\{editingCoupon \? undefined : clientId\}/)
+  assert.match(mount, /subtitle=\{edited\.name \?\? client\?\.name\}/)
+  // The global coupons page opens it over a list, not a record: no subtitle there.
+  assert.doesNotMatch(read('components/admin/AdminCouponsPageContent.tsx').match(/<CouponFormDrawer\b[\s\S]*?\/>/)?.[0] ?? '', /subtitle=/)
+})

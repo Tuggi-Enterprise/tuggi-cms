@@ -60,6 +60,12 @@ interface CouponFormDrawerProps {
    * create mode.
    */
   lockedOwnerClientId?: string;
+  /**
+   * The record this drawer opens over, for the header (the client name in `CouponsTab`). The
+   * drawer covers the client record whole, so it says whose coupon it is (padrao §2, Gaveta sobre
+   * gaveta; #1320).
+   */
+  subtitle?: string;
 }
 
 const EMPTY_FORM: CouponCreateInput = {
@@ -125,6 +131,7 @@ export function CouponFormDrawer({
   onSuccess,
   coupon,
   lockedOwnerClientId,
+  subtitle,
 }: CouponFormDrawerProps) {
   const t = useTranslations('Coupons.form');
   const isEditing = Boolean(coupon);
@@ -285,6 +292,7 @@ export function CouponFormDrawer({
         icon={<Gift className="h-5 w-5 text-tuggi-blue" aria-hidden="true" />}
         title={isEditing ? t('editTitle', { code: coupon?.code ?? '' }) : t('createTitle')}
         titleId="coupon-drawer-title"
+        subtitle={subtitle}
         closeLabel={t('cancel')}
         onClose={requestClose}
         closeRef={closeRef}>

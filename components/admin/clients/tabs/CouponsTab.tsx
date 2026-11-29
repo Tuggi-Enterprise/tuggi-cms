@@ -25,7 +25,7 @@ import type { ClientEditorTabProps } from './ProfileTab'
  * disabled state mirroring how RouteEditorModal handles its translations
  * tab pre-save.
  */
-export function CouponsTab({ clientId }: ClientEditorTabProps) {
+export function CouponsTab({ client, edited, clientId }: ClientEditorTabProps) {
   const t = useTranslations('Clients.coupons')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [editingCoupon, setEditingCoupon] = useState<Coupon | null>(null)
@@ -82,6 +82,8 @@ export function CouponsTab({ clientId }: ClientEditorTabProps) {
         onClose={closeDrawer}
         onSuccess={() => setReloadKey((k) => k + 1)}
         lockedOwnerClientId={editingCoupon ? undefined : clientId}
+        // It opens over this record and covers it, so it says whose coupon it is (#1320).
+        subtitle={edited.name ?? client?.name}
       />
     </div>
   )
