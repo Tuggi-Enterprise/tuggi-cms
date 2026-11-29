@@ -220,6 +220,8 @@ const SECTION_RAIL = [
   'components/finance/FinancePageContent.tsx',
   'components/admin/partner-brand/PartnerBrandPageContent.tsx',
   'components/admin/trip-reminder/TripReminderPageContent.tsx',
+  // #1320 lote 7b: write, preview and history.
+  'components/marketing/newsletter/NewsletterManager.tsx',
 ]
 const ONE_THING = ['components/admin/rewards/RewardSettingsPageContent.tsx', 'components/system-audio/SystemAudioManager.tsx']
 /** The frames that leave: the admin container (P3), the flat full screen (P4) and the legacy card. */
@@ -261,7 +263,7 @@ for (const file of SECTION_RAIL) {
     }
     assert.match(source, /<h1 className=\{PAGE_TITLE\}>/)
     assert.match(source, /className=\{PAGE_SUBTITLE\}/)
-    assert.match(source, /cn\(NAV_ITEM, \w+ === \w+ \? NAV_ITEM_ACTIVE : NAV_ITEM_IDLE\)/)
+    assert.match(source, /cn\(NAV_ITEM, \w+ === [\w.]+ \? NAV_ITEM_ACTIVE : NAV_ITEM_IDLE\)/)
     assert.doesNotMatch(source, OLD_FRAMES)
   })
 }
@@ -909,4 +911,41 @@ test('dashboard/my-clients: the clients in cards, the client in a record drawer,
   assert.doesNotMatch(source, /<main\b/, 'a second main inside the group main')
   assert.doesNotMatch(source, /bg-gradient-to-r|bg-yellow-50|bg-blue-50 border-blue-300/, 'the old panel, empty box or selection')
   assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
+})
+
+/**
+ * #1320 lote 7b. Newsletter and push are pages of sections (line 3): the title and the sections in
+ * the rail, the open section under the bar of section 5, the legacy cards now `SECTION_CARD`. Both
+ * send to users, so the frame is held to have left the send exactly where it was: the confirmation
+ * dialog between the button and the call, the same guards, the same service calls.
+ */
+test('the section bar is one string: the summary bar without sticky, its title an h2', () => {
+  assert.equal(shell.SECTION_BAR, shell.TOOLBAR.replace(' lg:sticky lg:top-0 lg:z-30', '').replace('mb-8', 'mb-6'))
+  for (const file of ['components/marketing/newsletter/NewsletterManager.tsx']) {
+    const source = read(file)
+    assert.match(source, /<div className=\{SECTION_BAR\}>\s*<div className=\{SECTION_BAR_ROW\}>/, `${file}: no section bar`)
+    assert.match(source, /<h2 className=\{SECTION_BAR_TITLE\}>/, `${file}: the open section is not the h2 of the bar`)
+    assert.match(source, /aria-current=\{\w+ === [\w.]+ \? 'page' : undefined\}/, `${file}: the open section is not marked`)
+    assert.doesNotMatch(source, /<main\b/, `${file}: a second main inside the group main`)
+    assert.doesNotMatch(source, /variant="cta"|text-3xl|tuggi-purple|tuggi-green/, `${file}: the old header, the cta or a dead colour`)
+    assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, `${file}: bare text-gray-400`)
+  }
+})
+
+test('the marketing layout is the gate only: the page draws its own frame', () => {
+  const source = read('app/[locale]/dashboard/marketing/layout.tsx')
+  assert.match(source, /if \(!isLoading && !enabled\) router\.replace\('\/dashboard'\)/, 'the gate left the layout')
+  assert.match(source, /return <>\{children\}<\/>;/)
+  assert.doesNotMatch(source, /min-h-screen|p-6 lg:p-8/, 'a second frame around the page')
+})
+
+test('newsletter: the send and the schedule still open the confirmation, the calls are the ones they were', () => {
+  const source = read('components/marketing/newsletter/NewsletterManager.tsx')
+  assert.match(source, /onClick=\{\(\) => openConfirm\('send'\)\}\s*disabled=\{!canEdit \|\| locked \|\| busy !== null \|\| !contentReady \|\| !audienceReady\}/)
+  assert.match(source, /onClick=\{\(\) => openConfirm\('schedule'\)\}\s*disabled=\{!canEdit \|\| locked \|\| !scheduleAt \|\| busy !== null \|\| !contentReady \|\| !audienceReady\}/)
+  assert.match(source, /await NewsletterService\.send\(campaign\.id\)/)
+  assert.match(source, /await NewsletterService\.schedule\(campaign\.id, new Date\(scheduleAt\)\.toISOString\(\)\)/)
+  assert.match(source, /onConfirm=\{\(\) => \(confirm\?\.mode === 'schedule' \? handleSchedule\(\) : handleSend\(\)\)\}/)
+  assert.equal(source.match(/<div className=\{SECTION_CARD\}>/g)?.length, 2)
+  assert.match(source, /className=\{cn\(SAVE_ACTION, 'w-full justify-center'\)\}/)
 })

@@ -30,7 +30,7 @@
  */
 
 import { useState, useEffect, useCallback, useId } from 'react';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
+import { SECTION_CARD, SECTION_TITLE } from '@/components/ui/page-shell';
 import { Select, SelectItem } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -175,28 +175,26 @@ export function AudienceFilter({ filters, onChange, estimateFn, baseLabel, onEst
         : t('estimate.calculating');
 
   return (
-    <Card className="rounded-2xl border-gray-200 dark:border-gray-800 shadow-sm border-t-4 border-t-tuggi-purple overflow-hidden">
-      <CardHeader className="pb-4">
-        <CardTitle className="text-lg font-bold flex justify-between items-center gap-3 group">
-          <div className="flex items-center gap-2">
-            <Target className="h-5 w-5 text-tuggi-purple" />
-            {t('title')}
-          </div>
-          <div
+    <section className={SECTION_CARD}>
+      <div className="mb-5 flex items-center justify-between gap-3">
+        <h3 className={cn(SECTION_TITLE, 'mb-0')}>
+          <Target className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
+          {t('title')}
+        </h3>
+        <div
             aria-live="polite"
             className={cn(
               'px-3 py-1 rounded-full text-[10px] font-bold transition-all duration-300 tracking-widest text-right',
               loading && 'bg-gray-100 text-gray-500 animate-pulse',
               !loading && error && 'bg-red-100 text-red-800',
-              !loading && !error && 'bg-tuggi-purple/10 text-tuggi-purple'
+              !loading && !error && 'bg-tuggi-blue/10 text-primary-800 dark:text-tuggi-blue'
             )}
           >
             {badge}
           </div>
-        </CardTitle>
-      </CardHeader>
+      </div>
 
-      <CardContent className="space-y-5">
+      <div className="space-y-5">
 
         {/*
           AN ERROR IS A STATE OF ITS OWN, not the absence of a number. Both used to draw
@@ -218,7 +216,7 @@ export function AudienceFilter({ filters, onChange, estimateFn, baseLabel, onEst
         <div className="grid grid-cols-2 gap-4">
           <div className="p-4 bg-gray-50 dark:bg-gray-800/50 rounded-2xl border border-gray-100 dark:border-gray-700">
              <div className="flex items-center gap-2 mb-1">
-                <Database className="h-3 w-3 text-gray-400" />
+                <Database className="h-3 w-3 text-gray-500 dark:text-gray-400" />
                 <p className="text-[9px] font-bold text-gray-500 uppercase tracking-widest leading-none">
                   {baseLabel ?? t('emailBase')}
                 </p>
@@ -227,12 +225,12 @@ export function AudienceFilter({ filters, onChange, estimateFn, baseLabel, onEst
                 {totalBase !== null ? fmt(totalBase) : '---'}
              </p>
           </div>
-          <div className="p-4 bg-tuggi-purple/5 rounded-2xl border border-tuggi-purple/10">
+          <div className="p-4 bg-tuggi-blue/5 rounded-2xl border border-tuggi-blue/10">
              <div className="flex items-center gap-2 mb-1">
-                <Users className="h-3 w-3 text-tuggi-purple" />
-                <p className="text-[9px] font-bold text-tuggi-purple uppercase tracking-widest leading-none">{t('targeted')}</p>
+                <Users className="h-3 w-3 text-tuggi-blue" aria-hidden="true" />
+                <p className="text-[9px] font-bold text-primary-800 dark:text-tuggi-blue uppercase tracking-widest leading-none">{t('targeted')}</p>
              </div>
-             <p className="text-lg font-bold text-tuggi-purple leading-tight">
+             <p className="text-lg font-bold text-primary-800 dark:text-tuggi-blue leading-tight">
                 {estimate !== null ? fmt(estimate) : '---'}
              </p>
           </div>
@@ -299,7 +297,7 @@ export function AudienceFilter({ filters, onChange, estimateFn, baseLabel, onEst
           <div className="flex items-center gap-3 p-3 bg-white dark:bg-gray-950 rounded-xl border border-gray-100 dark:border-gray-800 transition-all hover:bg-gray-50">
             <Checkbox
               id={onboardingId}
-              className="h-5 w-5 rounded-md border-tuggi-purple"
+              className="h-5 w-5 rounded-md border-gray-300"
               checked={filters.onboarding_completed === true}
               onCheckedChange={(checked) => updateFilter('onboarding_completed', checked === true ? true : undefined)}
             />
@@ -392,7 +390,7 @@ export function AudienceFilter({ filters, onChange, estimateFn, baseLabel, onEst
           </p>
         </div>
 
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }
