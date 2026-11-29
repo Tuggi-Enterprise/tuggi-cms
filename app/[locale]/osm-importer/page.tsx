@@ -12,6 +12,8 @@ import { Suspense, useState, useEffect } from 'react'
 import { Loader2 } from 'lucide-react'
 import { OSMImporterOptimized } from '@/components/osm-importer/OSMImporterOptimized'
 import { useTranslations } from 'next-intl'
+import { REPORT_PAGE } from '@/components/ui/page-shell'
+import { cn } from '@/lib/utils'
 
 function OSMImporterContent() {
   const t = useTranslations('Pages.OSMImporter')
@@ -52,9 +54,9 @@ function OSMImporterContent() {
   // Loading state
   if (isChecking) {
     return (
-      <div className="h-full flex items-center justify-center bg-tuggi-background dark:bg-gray-900">
-        <div className="text-center">
-          <Loader2 className="w-12 h-12 animate-spin text-blue-600 mx-auto mb-4" />
+      <div className={cn(REPORT_PAGE, 'flex items-center justify-center')}>
+        <div className="text-center" role="status">
+          <Loader2 className="w-12 h-12 animate-spin text-tuggi-blue mx-auto mb-4" aria-hidden="true" />
           <p className="text-gray-600 dark:text-gray-400">{t('status.checking')}</p>
         </div>
       </div>
@@ -67,8 +69,8 @@ function OSMImporterContent() {
 export default function OSMImporterPage() {
   return (
     <Suspense fallback={
-      <div className="h-full flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+      <div className={cn(REPORT_PAGE, 'flex items-center justify-center')}>
+        <Loader2 className="w-8 h-8 animate-spin text-tuggi-blue" />
       </div>
     }>
       <OSMImporterContent />

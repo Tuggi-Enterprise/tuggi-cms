@@ -6,6 +6,7 @@ import { useSupabaseClient } from '@supabase/auth-helpers-react'
 import { POIImporterMap, POIImporterMapRef } from './POIImporterMap'
 import { cn } from '@/lib/utils'
 import { useTranslations } from 'next-intl'
+import { TOOL_MAP } from '@/components/ui/page-shell'
 import { PolygonService } from '@/lib/services/polygon-service'
 import { SavedPolygon } from '@/types/poi-importer'
 
@@ -219,7 +220,7 @@ export function POIImporter() {
   return (
     <div className="flex h-full flex-col lg:flex-row overflow-hidden">
       {/* Sidebar Controls */}
-      <div className="w-full lg:w-96 flex flex-col border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 overflow-y-auto">
+      <div className="w-full lg:w-96 flex flex-col border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-y-auto lg:border-b-0 lg:border-r">
         <div className="p-6 space-y-6">
           <div className="flex items-center space-x-2">
             <Settings2 className="w-5 h-5 text-tuggi-blue" />
@@ -379,7 +380,7 @@ export function POIImporter() {
       </div>
 
       {/* Map View */}
-      <div className="flex-1 relative bg-gray-100">
+      <div className={cn(TOOL_MAP, 'bg-gray-100 dark:bg-gray-950')}>
         <POIImporterMap 
           ref={mapRef}
           height="100%" 

@@ -10,8 +10,18 @@
 
 import { useState, Suspense } from 'react'
 import dynamic from 'next/dynamic'
-import { Upload, Trash2, Download, RefreshCw, CheckSquare, Square, X, Loader2, XCircle } from 'lucide-react'
+import { Upload, Trash2, Download, RefreshCw, CheckSquare, Square, X, Loader2, XCircle, Database } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { WidgetCard } from '@/components/dashboard/WidgetCard'
+import {
+  REPORT_ICON,
+  REPORT_PAGE,
+  REPORT_SUBTITLE,
+  REPORT_TITLE,
+  SECONDARY_ACTION,
+  TOOL_CANVAS,
+  TOOL_MAP,
+} from '@/components/ui/page-shell'
 import { useTranslations } from 'next-intl'
 import { useCmsUser } from '@/lib/hooks/useCmsUser'
 
@@ -200,9 +210,9 @@ export function OSMImporterOptimized({ initialHasData = false }: OSMImporterOpti
   // Loading state for initial load
   if (isLoading && !hasData) {
     return (
-      <div className="h-full flex items-center justify-center bg-tuggi-background dark:bg-gray-900">
-        <div className="text-center">
-          <Loader2 className="w-12 h-12 animate-spin text-blue-600 mx-auto mb-4" />
+      <div className={cn(REPORT_PAGE, 'flex items-center justify-center')}>
+        <div className="text-center" role="status">
+          <Loader2 className="w-12 h-12 animate-spin text-tuggi-blue mx-auto mb-4" aria-hidden="true" />
           <p className="text-gray-600 dark:text-gray-400">{t('status.loading')}</p>
         </div>
       </div>
@@ -212,9 +222,9 @@ export function OSMImporterOptimized({ initialHasData = false }: OSMImporterOpti
   // Empty state
   if (!hasData && !isLoading) {
     return (
-      <div className="h-full flex flex-col bg-tuggi-background dark:bg-gray-900">
+      <div className={REPORT_PAGE}>
         <Header onUpload={() => setShowUploadModal(true)} hasData={false} />
-        <div className="flex-1 flex items-center justify-center p-8">
+        <div className="flex items-center justify-center p-8">
           <div className="w-full max-w-2xl">
             <div className="text-center mb-8">
               <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">
@@ -237,7 +247,9 @@ export function OSMImporterOptimized({ initialHasData = false }: OSMImporterOpti
   }
 
   return (
-    <div className="h-full flex flex-col bg-tuggi-background dark:bg-gray-900">
+    // Tool frame (padrao-paginas-cms section 3): the report header and width; the toolbar, the
+    // filter rail, the table and the map are the tool's own, in one card with the height they need.
+    <div className={REPORT_PAGE}>
       {/* Header */}
       <Header 
         onUpload={() => setShowUploadModal(true)} 
@@ -246,144 +258,149 @@ export function OSMImporterOptimized({ initialHasData = false }: OSMImporterOpti
         totalCount={pagination.total}
       />
 
-      {/* Toolbar */}
-      <div className="bg-white dark:bg-gray-950 border-b border-gray-200 dark:border-gray-800 px-6 py-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-4">
-            {/* View Mode Toggle */}
-            <ViewModeToggle 
-              viewMode={filters.view} 
-              onViewChange={(mode) => setView(mode)} 
-            />
+      <WidgetCard padded={false} className={TOOL_CANVAS}>
+        {/* Toolbar */}
+        <div className="bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 px-6 py-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-4">
+              {/* View Mode Toggle */}
+              <ViewModeToggle 
+                viewMode={filters.view} 
+                onViewChange={(mode) => setView(mode)} 
+              />
 
-            {/* Selection Controls */}
-            <div className="flex items-center space-x-2 border-l pl-4 border-gray-200 dark:border-gray-700">
-              <button
-                onClick={toggleAll}
-                className="flex items-center space-x-2 px-3 py-2 text-sm text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
-              >
-                {allSelected ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
-                <span>{allSelected ? t('actions.deselect_all') : t('actions.select_all')}</span>
-              </button>
-              
-              {selectedCount > 0 && (
+              {/* Selection Controls */}
+              <div className="flex items-center space-x-2 border-l pl-4 border-gray-200 dark:border-gray-700">
                 <button
-                  onClick={clearSelection}
-                  className="px-3 py-2 text-sm text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+                  onClick={toggleAll}
+                  className="flex items-center space-x-2 px-3 py-2 text-sm text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
                 >
-                  {t('actions.clear_selection', { count: selectedCount })}
+                  {allSelected ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
+                  <span>{allSelected ? t('actions.deselect_all') : t('actions.select_all')}</span>
                 </button>
+              
+                {selectedCount > 0 && (
+                  <button
+                    onClick={clearSelection}
+                    className="px-3 py-2 text-sm text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+                  >
+                    {t('actions.clear_selection', { count: selectedCount })}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Actions */}
+            <div className="flex items-center space-x-4">
+              {isFetching && (
+                <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+              )}
+            
+              {canEdit && (
+                <>
+                  <button
+                    onClick={handleBlacklistSelected}
+                    disabled={!canEdit || isViewer || selectedCount === 0 || isDeleting}
+                    className={cn(
+                      "px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center",
+                      selectedCount === 0 || isDeleting || !canEdit || isViewer
+                        ? "bg-gray-200 text-gray-400 cursor-not-allowed"
+                        : "bg-gray-900 text-white dark:bg-white dark:text-gray-900 hover:opacity-80"
+                    )}
+                    title="Mover para Lixo (Blacklist)"
+                  >
+                    <XCircle className="w-4 h-4 mr-2" />
+                    {isDeleting ? t('status.deleting') : 'Mover para Lixo'}
+                  </button>
+                
+                  <button
+                    disabled={!canEdit || isViewer || selectedCount === 0}
+                    className={cn(
+                      "px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center",
+                      selectedCount === 0 || !canEdit || isViewer
+                        ? "bg-gray-200 text-gray-400 cursor-not-allowed"
+                        : "bg-green-600 text-white hover:bg-green-700"
+                    )}
+                  >
+                    <Download className="w-4 h-4 mr-2" />
+                    {t('actions.import')}
+                  </button>
+                </>
               )}
             </div>
           </div>
+        </div>
 
-          {/* Actions */}
-          <div className="flex items-center space-x-4">
-            {isFetching && (
-              <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-            )}
-            
-            {canEdit && (
+        {/* Main Content */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+          {/* Filters Sidebar - Only in table mode */}
+          {filters.view === 'table' && (
+            <FiltersSidebar
+              searchTerm={filters.search}
+              onSearchChange={(search) => updateFilters({ search })}
+              stateFilter={filters.state}
+              onStateChange={(state) => updateFilters({ state, city: '' })}
+              availableStates={filterOptions?.states || []}
+              cityFilter={filters.city}
+              onCityChange={(city) => updateFilters({ city })}
+              availableCities={filterOptions?.cities || []}
+              categoryFilter={filters.category}
+              onCategoryChange={(category) => updateFilters({ category })}
+              availableCategories={filterOptions?.categories || []}
+              onClearFilters={clearFilters}
+              hasActiveFilters={hasActiveFilters}
+              totalCount={filterOptions?.totalCount}
+              filteredCount={pagination.total}
+              currentPage={pagination.currentPage}
+              totalPages={pagination.totalPages}
+              className="w-full border-b border-r-0 lg:w-80 lg:border-b-0 lg:border-r"
+            />
+          )}
+
+          {/* Content Area */}
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            {filters.view === 'table' ? (
               <>
-                <button
-                  onClick={handleBlacklistSelected}
-                  disabled={!canEdit || isViewer || selectedCount === 0 || isDeleting}
-                  className={cn(
-                    "px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center",
-                    selectedCount === 0 || isDeleting || !canEdit || isViewer
-                      ? "bg-gray-200 text-gray-400 cursor-not-allowed"
-                      : "bg-gray-900 text-white dark:bg-white dark:text-gray-900 hover:opacity-80"
-                  )}
-                  title="Mover para Lixo (Blacklist)"
-                >
-                  <XCircle className="w-4 h-4 mr-2" />
-                  {isDeleting ? t('status.deleting') : 'Mover para Lixo'}
-                </button>
-                
-                <button
-                  disabled={!canEdit || isViewer || selectedCount === 0}
-                  className={cn(
-                    "px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center",
-                    selectedCount === 0 || !canEdit || isViewer
-                      ? "bg-gray-200 text-gray-400 cursor-not-allowed"
-                      : "bg-green-600 text-white hover:bg-green-700"
-                  )}
-                >
-                  <Download className="w-4 h-4 mr-2" />
-                  {t('actions.import')}
-                </button>
+                {/* Table */}
+                <div className="flex-1 overflow-auto">
+                  <div className="bg-white dark:bg-gray-800 min-h-full">
+                    <POITable
+                      features={pois.map(transformToSimplePOI)}
+                      selectedFeatures={selectedIds}
+                      onToggleSelection={toggleSelection}
+                      onPOIClick={handlePOIClick}
+                    />
+                  </div>
+                </div>
+
+                {/* Pagination */}
+                <div className="bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 px-4 py-3">
+                  <Pagination
+                    currentPage={pagination.currentPage}
+                    totalPages={pagination.totalPages}
+                    totalItems={pagination.total}
+                    itemsPerPage={pagination.limit}
+                    onPageChange={setPage}
+                  />
+                </div>
               </>
+            ) : (
+              <div className={TOOL_MAP}>
+                <OptimizedOSMMap
+                  searchTerm={filters.search}
+                  countryFilter={tCommon('labels.brazil')}
+                  stateFilter={filters.state}
+                  cityFilter={filters.city}
+                  categoryFilter={filters.category}
+                  onPOIClick={handlePOIClick}
+                  selectedFeatureIds={selectedIds}
+                  height="100%"
+                />
+              </div>
             )}
           </div>
         </div>
-      </div>
-
-      {/* Main Content */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Filters Sidebar - Only in table mode */}
-        {filters.view === 'table' && (
-          <FiltersSidebar
-            searchTerm={filters.search}
-            onSearchChange={(search) => updateFilters({ search })}
-            stateFilter={filters.state}
-            onStateChange={(state) => updateFilters({ state, city: '' })}
-            availableStates={filterOptions?.states || []}
-            cityFilter={filters.city}
-            onCityChange={(city) => updateFilters({ city })}
-            availableCities={filterOptions?.cities || []}
-            categoryFilter={filters.category}
-            onCategoryChange={(category) => updateFilters({ category })}
-            availableCategories={filterOptions?.categories || []}
-            onClearFilters={clearFilters}
-            hasActiveFilters={hasActiveFilters}
-            totalCount={filterOptions?.totalCount}
-            filteredCount={pagination.total}
-            currentPage={pagination.currentPage}
-            totalPages={pagination.totalPages}
-          />
-        )}
-
-        {/* Content Area */}
-        <div className="flex-1 flex flex-col overflow-hidden">
-          {filters.view === 'table' ? (
-            <>
-              {/* Table */}
-              <div className="flex-1 overflow-auto">
-                <div className="bg-white dark:bg-gray-800 min-h-full">
-                  <POITable
-                    features={pois.map(transformToSimplePOI)}
-                    selectedFeatures={selectedIds}
-                    onToggleSelection={toggleSelection}
-                    onPOIClick={handlePOIClick}
-                  />
-                </div>
-              </div>
-
-              {/* Pagination */}
-              <div className="bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 px-4 py-3">
-                <Pagination
-                  currentPage={pagination.currentPage}
-                  totalPages={pagination.totalPages}
-                  totalItems={pagination.total}
-                  itemsPerPage={pagination.limit}
-                  onPageChange={setPage}
-                />
-              </div>
-            </>
-          ) : (
-            <OptimizedOSMMap
-              searchTerm={filters.search}
-              countryFilter={tCommon('labels.brazil')}
-              stateFilter={filters.state}
-              cityFilter={filters.city}
-              categoryFilter={filters.category}
-              onPOIClick={handlePOIClick}
-              selectedFeatureIds={selectedIds}
-              height="100%"
-            />
-          )}
-        </div>
-      </div>
+      </WidgetCard>
 
       {/* Upload Modal */}
       {showUploadModal && (
@@ -446,39 +463,32 @@ function Header({
 }) {
   const t = useTranslations('Pages.OSMImporter')
   return (
-    <div className="bg-white dark:bg-gray-950 border-b border-gray-200 dark:border-gray-800 px-6 py-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
-            {t('title')}
-          </h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            {t('subtitle')}
-            {totalCount !== undefined && ` • ${totalCount.toLocaleString()} POIs`}
-          </p>
-        </div>
-        
-        {hasData && (
-          <div className="flex items-center space-x-2">
-            {onRefresh && (
-              <button
-                onClick={onRefresh}
-                className="px-4 py-2 text-sm text-gray-600 hover:text-gray-900 border border-gray-300 rounded-lg hover:bg-gray-50 flex items-center"
-              >
-                <RefreshCw className="w-4 h-4 mr-2" />
-                {t('actions.refresh')}
-              </button>
-            )}
-            <button
-              onClick={onUpload}
-              className="px-4 py-2 text-sm text-green-600 hover:text-green-700 border border-green-300 rounded-lg hover:bg-green-50 flex items-center"
-            >
-              <Upload className="w-4 h-4 mr-2" />
-              {t('actions.add_data')}
-            </button>
-          </div>
-        )}
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 className={REPORT_TITLE}>
+          <Database className={REPORT_ICON} aria-hidden="true" />
+          {t('title')}
+        </h1>
+        <p className={REPORT_SUBTITLE}>
+          {t('subtitle')}
+          {totalCount !== undefined && ` • ${totalCount.toLocaleString()} POIs`}
+        </p>
       </div>
+
+      {hasData && (
+        <div className="flex flex-wrap items-center gap-2">
+          {onRefresh && (
+            <button type="button" onClick={onRefresh} className={cn(SECONDARY_ACTION, 'inline-flex items-center')}>
+              <RefreshCw className="w-4 h-4 mr-2" aria-hidden="true" />
+              {t('actions.refresh')}
+            </button>
+          )}
+          <button type="button" onClick={onUpload} className={cn(SECONDARY_ACTION, 'inline-flex items-center')}>
+            <Upload className="w-4 h-4 mr-2" aria-hidden="true" />
+            {t('actions.add_data')}
+          </button>
+        </div>
+      )}
     </div>
   )
 }
