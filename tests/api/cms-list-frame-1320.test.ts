@@ -22,6 +22,8 @@ const LISTS = [
   'app/[locale]/routes/page.tsx',
   // #1323: four filters and a search over the whole base, the rail frame of section 1.
   'app/[locale]/users/app/page.tsx',
+  // #1320 lote 5: five filters over a base that only grows, a page of 20.
+  'app/admin/audit-logs/page.tsx',
 ]
 const FULL_WIDTH = [
   'components/admin/push-campaigns/PushCampaignListContent.tsx',
@@ -510,4 +512,24 @@ test('app campaigns: the record is RecordShell in the drawer strings, Esc and fo
   assert.ok((drawer.match(/className=\{FIELD_LABEL\}/g) ?? []).length >= 8)
   assert.doesNotMatch(drawer, /const (INPUT|LABEL|HELP) =/, 'a field drawing of its own')
   assert.doesNotMatch(drawer, /max-w-3xl|fixed inset-0 z-50/, 'the old hand-written drawer')
+})
+
+test('audit logs: the filters in the rail, the dense table, named pagers, the entry in a record drawer', () => {
+  const source = read('app/admin/audit-logs/page.tsx')
+  assert.doesNotMatch(source, OLD_FRAMES)
+  assert.doesNotMatch(source, /ChevronRight className="w-4 h-4|text-blue-600/, 'the breadcrumb of the old container')
+  assert.match(source, /className=\{`\$\{PANEL\} overflow-hidden`\}/)
+  assert.match(source, /<DenseTableScroller>/)
+  assert.match(source, /<th scope="row" className=\{cn\(ROW_HEAD,/)
+  for (const id of ['audit-user-email', 'audit-action', 'audit-entity']) {
+    assert.match(source, new RegExp(`<label htmlFor="${id}"`), `${id} without a label`)
+  }
+  const pagers = source.match(/<button\b(?:(?!<button)[\s\S])*?className=\{PAGER_BUTTON\}/g) ?? []
+  assert.equal(pagers.length, 2)
+  for (const pager of pagers) assert.match(pager, /aria-label=/)
+  assert.match(source, /className=\{DRAWER_OVERLAY\}/)
+  assert.match(source, /<RecordShell\b/)
+  assert.match(source, /useDialogShell\(true, onClose\)/)
+  assert.doesNotMatch(source, /max-w-2xl mx-4/, 'the old centered modal')
+  assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
 })

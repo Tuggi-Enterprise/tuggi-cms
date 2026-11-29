@@ -1,13 +1,51 @@
 
 'use client'
 
+/**
+ * /admin/audit-logs: the audit trail of the CMS, in the list frame of padrao-paginas-cms §1
+ * (#1320 lote 5). Five filters over a base that only grows, a page of 20: the filters rail on
+ * the left, the summary bar with the `h1` and the total, the dense table of DS-COMPONENTE-081,
+ * and one entry opens in a record drawer (`RecordShell`) over the list.
+ *
+ * The visible words of this page are still written here, not in `messages/` (pending for `copy`);
+ * the accessible names of the icon buttons reuse the shared keys.
+ */
+
 import { useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
-import { ChevronRight, Filter, RefreshCw, Search, X } from 'lucide-react'
+import { Activity, ChevronLeft, ChevronRight, Filter, Loader2, RefreshCw, RotateCcw, Search } from 'lucide-react'
 import { useSupabaseClient, useSessionContext } from '@supabase/auth-helpers-react'
 import { useRouter } from 'next/navigation'
+import { useTranslations } from 'next-intl'
 import { cn } from '@/lib/utils'
-import { Container } from '@/components/ui/Container'
+import { Button } from '@/components/ui/button'
+import { CELL, DIM, DenseTableScroller, HEAD_SOLO, ROW_HEAD } from '@/components/ui/dense-table'
+import { RecordShell } from '@/components/admin/clients/shared/RecordShell'
+import { useDialogShell } from '@/lib/hooks/use-dialog-shell'
+import {
+  CLEAR_FILTERS,
+  DRAWER_OVERLAY,
+  DRAWER_PANEL,
+  ICON_BOX,
+  MAIN,
+  PAGE,
+  PAGE_ROW,
+  PAGER_BUTTON,
+  PANEL,
+  SEARCH_INPUT,
+  SECONDARY_ACTION,
+  SECTION_CARD,
+  SIDEBAR,
+  SIDEBAR_HEADING,
+  SIDEBAR_PANEL,
+  SIDEBAR_SELECT,
+  SIDEBAR_TITLE,
+  SPINNER,
+  STATE_PANEL,
+  TOOLBAR,
+  TOOLBAR_COUNT,
+  TOOLBAR_LABEL,
+  TOOLBAR_ROW,
+} from '@/components/ui/page-shell'
 
 interface AuditLog {
   id: string
@@ -41,6 +79,68 @@ const ACTIONS = [
 
 const ENTITIES = ['AUTH', 'USER', 'POI']
 
+const EMPTY_FILTERS = { user_email: '', action: '', entity: '', from: '', to: '' }
+
+const ROW = 'border-t border-gray-100 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/50'
+
+/** One line of the entry record: the label and the value, which wraps instead of overflowing. */
+function Fact({ label, value }: { label: string; value: string | null }) {
+  return (
+    <div className="flex flex-col gap-1 py-2 sm:flex-row sm:justify-between sm:gap-6">
+      <dt className={DIM}>{label}</dt>
+      <dd className="break-words text-gray-900 dark:text-gray-100 sm:max-w-[60%] sm:text-right">{value || '—'}</dd>
+    </div>
+  )
+}
+
+/** The record of one entry, a drawer over the list (padrao-paginas-cms §2). */
+function AuditLogDrawer({ log, onClose }: { log: AuditLog; onClose: () => void }) {
+  const tActions = useTranslations('Common.actions')
+  const closeRef = useDialogShell(true, onClose) as React.RefObject<HTMLButtonElement | null>
+  return (
+    <div
+      className={DRAWER_OVERLAY}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <RecordShell
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="audit-log-title"
+        className={DRAWER_PANEL}
+        icon={<Activity className="h-5 w-5 text-tuggi-blue" aria-hidden="true" />}
+        title="Detalhes do Log"
+        titleId="audit-log-title"
+        subtitle={`${log.action} · ${new Date(log.created_at).toLocaleString()}`}
+        closeLabel={tActions('back')}
+        onClose={onClose}
+        closeRef={closeRef}
+      >
+        <main className="flex-1 overflow-y-auto p-4 lg:p-8">
+          <div className="space-y-6">
+            <section className={SECTION_CARD}>
+              <dl className="divide-y divide-gray-100 text-sm dark:divide-gray-800">
+                <Fact label="Data" value={new Date(log.created_at).toLocaleString()} />
+                <Fact label="Usuário" value={log.user_email} />
+                <Fact label="Ação" value={log.action} />
+                <Fact label="Entidade" value={log.entity} />
+                <Fact label="ID Entidade" value={log.entity_id} />
+                <Fact label="IP" value={log.ip_address} />
+                <Fact label="User Agent" value={log.user_agent} />
+              </dl>
+            </section>
+            <section className={SECTION_CARD}>
+              <h3 className="mb-3 text-xs font-black uppercase tracking-widest text-gray-500 dark:text-gray-400">Descrição</h3>
+              <p className="whitespace-pre-line break-words text-sm text-gray-900 dark:text-gray-100">{log.description || '—'}</p>
+            </section>
+          </div>
+        </main>
+      </RecordShell>
+    </div>
+  )
+}
+
 export default function AdminAuditLogsPage() {
   const router = useRouter()
   const { session, isLoading: sessionLoading } = useSessionContext()
@@ -52,13 +152,10 @@ export default function AdminAuditLogsPage() {
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null)
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, pages: 1 })
 
-  const [filters, setFilters] = useState({
-    user_email: '',
-    action: '',
-    entity: '',
-    from: '',
-    to: ''
-  })
+  const tShared = useTranslations('Shared')
+  const tNav = useTranslations('Navigation')
+  const [filters, setFilters] = useState(EMPTY_FILTERS)
+  const filtered = Object.values(filters).some(Boolean)
 
   const queryString = useMemo(() => {
     const params = new URLSearchParams()
@@ -132,10 +229,10 @@ export default function AdminAuditLogsPage() {
 
   if (isLoading && !isAuthorized) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-tuggi-blue mx-auto mb-4"></div>
-          <p className="text-gray-600">Loading...</p>
+      <div className={PAGE}>
+        <div role="status" className={`${STATE_PANEL} mt-6 flex flex-col items-center`}>
+          <div className={SPINNER} />
+          <p className="mt-4 text-xs font-semibold uppercase tracking-widest text-gray-500">Loading...</p>
         </div>
       </div>
     )
@@ -143,216 +240,202 @@ export default function AdminAuditLogsPage() {
 
   if (!isAuthorized) return null
 
+  const setFilter = (key: keyof typeof EMPTY_FILTERS, value: string) => setFilters((prev) => ({ ...prev, [key]: value }))
+  const clearFilters = () => setFilters(EMPTY_FILTERS)
+
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="bg-white border-b border-gray-200">
-        <Container className="py-4">
-          <nav className="flex items-center gap-2 text-sm">
-            <Link href="/dashboard" className="text-blue-600 hover:text-blue-700">
-              Dashboard
-            </Link>
-            <ChevronRight className="w-4 h-4 text-gray-400" />
-            <span className="text-gray-900 font-medium">Audit Logs</span>
-          </nav>
-        </Container>
-      </div>
-
-      <Container className="py-8 space-y-6">
-        <div className="bg-white rounded-2xl border border-gray-200 p-6">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <Filter className="h-5 w-5 text-gray-500" />
-              <h2 className="text-lg font-semibold">Filtros</h2>
-            </div>
-            <button
-              onClick={fetchLogs}
-              className="flex items-center gap-2 px-3 py-2 border border-gray-200 rounded-lg hover:bg-gray-50"
-            >
-              <RefreshCw className={cn('h-4 w-4', isLoading && 'animate-spin')} />
-              Atualizar
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-            <div className="md:col-span-2">
-              <label className="text-xs text-gray-500">Usuário (email)</label>
-              <div className="relative">
-                <Search className="h-4 w-4 text-gray-400 absolute left-3 top-3" />
-                <input
-                  value={filters.user_email}
-                  onChange={(e) => setFilters((prev) => ({ ...prev, user_email: e.target.value }))}
-                  placeholder="buscar por email"
-                  className="w-full pl-9 pr-3 py-2 border border-gray-200 rounded-lg"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="text-xs text-gray-500">Ação</label>
-              <select
-                value={filters.action}
-                onChange={(e) => setFilters((prev) => ({ ...prev, action: e.target.value }))}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg"
-              >
-                <option value="">Todas</option>
-                {ACTIONS.map((action) => (
-                  <option key={action} value={action}>{action}</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="text-xs text-gray-500">Entidade</label>
-              <select
-                value={filters.entity}
-                onChange={(e) => setFilters((prev) => ({ ...prev, entity: e.target.value }))}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg"
-              >
-                <option value="">Todas</option>
-                {ENTITIES.map((entity) => (
-                  <option key={entity} value={entity}>{entity}</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="text-xs text-gray-500">Intervalo</label>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="date"
-                  value={filters.from}
-                  onChange={(e) => setFilters((prev) => ({ ...prev, from: e.target.value }))}
-                  className="w-full px-2 py-2 border border-gray-200 rounded-lg"
-                />
-                <input
-                  type="date"
-                  value={filters.to}
-                  onChange={(e) => setFilters((prev) => ({ ...prev, to: e.target.value }))}
-                  className="w-full px-2 py-2 border border-gray-200 rounded-lg"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-100">
-              <thead className="bg-gray-50">
-                <tr>
-                  <th className="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase">Data</th>
-                  <th className="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase">Usuário</th>
-                  <th className="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase">Ação</th>
-                  <th className="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase">Entidade</th>
-                  <th className="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase">Descrição</th>
-                  <th className="px-6 py-3 text-right text-xs font-bold text-gray-500 uppercase">Detalhes</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {isLoading ? (
-                  [...Array(5)].map((_, i) => (
-                    <tr key={i} className="animate-pulse">
-                      <td className="px-6 py-4"><div className="h-4 w-32 bg-gray-200 rounded" /></td>
-                      <td className="px-6 py-4"><div className="h-4 w-32 bg-gray-200 rounded" /></td>
-                      <td className="px-6 py-4"><div className="h-4 w-20 bg-gray-200 rounded" /></td>
-                      <td className="px-6 py-4"><div className="h-4 w-24 bg-gray-200 rounded" /></td>
-                      <td className="px-6 py-4"><div className="h-4 w-48 bg-gray-200 rounded" /></td>
-                      <td className="px-6 py-4"><div className="h-8 w-16 bg-gray-200 rounded" /></td>
-                    </tr>
-                  ))
-                ) : logs.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-6 py-8 text-center text-gray-500">
-                      Nenhum log encontrado
-                    </td>
-                  </tr>
-                ) : (
-                  logs.map((log) => (
-                    <tr key={log.id}>
-                      <td className="px-6 py-4 text-sm text-gray-700">
-                        {new Date(log.created_at).toLocaleString()}
-                      </td>
-                      <td className="px-6 py-4 text-sm text-gray-700">
-                        {log.user_email || '—'}
-                      </td>
-                      <td className="px-6 py-4 text-sm font-medium text-gray-900">
-                        {log.action}
-                      </td>
-                      <td className="px-6 py-4 text-sm text-gray-700">
-                        {log.entity || '—'}
-                      </td>
-                      <td className="px-6 py-4 text-sm text-gray-700">
-                        {log.description || '—'}
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        <button
-                          onClick={() => setSelectedLog(log)}
-                          className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg hover:bg-gray-50"
-                        >
-                          Ver
-                        </button>
-                      </td>
-                    </tr>
-                  ))
+    <div className={PAGE}>
+      <div className={PAGE_ROW}>
+        <aside className={SIDEBAR}>
+          <div className={SIDEBAR_PANEL}>
+            <div className="space-y-6 p-6">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className={ICON_BOX}>
+                    <Filter className="h-5 w-5 text-tuggi-blue" aria-hidden="true" />
+                  </div>
+                  <h2 className={SIDEBAR_TITLE}>Filtros</h2>
+                </div>
+                {filtered && (
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    title={tShared('FiltersSidebar.clear')}
+                    aria-label={tShared('FiltersSidebar.clear')}
+                    className={CLEAR_FILTERS}
+                  >
+                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                  </button>
                 )}
-              </tbody>
-            </table>
-          </div>
+              </div>
 
-          <div className="flex items-center justify-between px-6 py-4 border-t border-gray-100">
-            <div className="text-sm text-gray-600">
-              {pagination.total} registros
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                disabled={pagination.page <= 1}
-                onClick={() => setPagination((prev) => ({ ...prev, page: prev.page - 1 }))}
-                className="px-3 py-2 border border-gray-200 rounded-lg disabled:opacity-50"
-              >
-                Anterior
-              </button>
-              <span className="text-sm text-gray-600">
-                Página {pagination.page} de {pagination.pages}
-              </span>
-              <button
-                disabled={pagination.page >= pagination.pages}
-                onClick={() => setPagination((prev) => ({ ...prev, page: prev.page + 1 }))}
-                className="px-3 py-2 border border-gray-200 rounded-lg disabled:opacity-50"
-              >
-                Próxima
-              </button>
-            </div>
-          </div>
-        </div>
-      </Container>
-
-      {selectedLog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl mx-4">
-            <div className="flex items-center justify-between p-6 border-b border-gray-200">
-              <h3 className="text-lg font-semibold">Detalhes do Log</h3>
-              <button onClick={() => setSelectedLog(null)}>
-                <X className="h-5 w-5 text-gray-500" />
-              </button>
-            </div>
-            <div className="p-6 space-y-3 text-sm">
-              <div className="flex justify-between"><span className="text-gray-500">Data</span><span>{new Date(selectedLog.created_at).toLocaleString()}</span></div>
-              <div className="flex justify-between"><span className="text-gray-500">Usuário</span><span>{selectedLog.user_email || '—'}</span></div>
-              <div className="flex justify-between"><span className="text-gray-500">Ação</span><span>{selectedLog.action}</span></div>
-              <div className="flex justify-between"><span className="text-gray-500">Entidade</span><span>{selectedLog.entity || '—'}</span></div>
-              <div className="flex justify-between"><span className="text-gray-500">ID Entidade</span><span>{selectedLog.entity_id || '—'}</span></div>
-              <div className="flex justify-between"><span className="text-gray-500">IP</span><span>{selectedLog.ip_address || '—'}</span></div>
-              <div className="flex justify-between"><span className="text-gray-500">User Agent</span><span className="text-right max-w-xs break-words">{selectedLog.user_agent || '—'}</span></div>
-              <div className="pt-2">
-                <div className="text-gray-500 mb-1">Descrição</div>
-                <div className="bg-gray-50 border border-gray-200 rounded-lg p-3">
-                  {selectedLog.description || '—'}
+              <div>
+                <label htmlFor="audit-user-email" className={cn(SIDEBAR_HEADING, 'block')}>Usuário (email)</label>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" aria-hidden="true" />
+                  <input
+                    id="audit-user-email"
+                    value={filters.user_email}
+                    onChange={(e) => setFilter('user_email', e.target.value)}
+                    placeholder="buscar por email"
+                    className={SEARCH_INPUT}
+                  />
                 </div>
               </div>
+
+              <div>
+                <label htmlFor="audit-action" className={cn(SIDEBAR_HEADING, 'block')}>Ação</label>
+                <select id="audit-action" value={filters.action} onChange={(e) => setFilter('action', e.target.value)} className={SIDEBAR_SELECT}>
+                  <option value="">Todas</option>
+                  {ACTIONS.map((action) => (
+                    <option key={action} value={action}>{action}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="audit-entity" className={cn(SIDEBAR_HEADING, 'block')}>Entidade</label>
+                <select id="audit-entity" value={filters.entity} onChange={(e) => setFilter('entity', e.target.value)} className={SIDEBAR_SELECT}>
+                  <option value="">Todas</option>
+                  {ENTITIES.map((entity) => (
+                    <option key={entity} value={entity}>{entity}</option>
+                  ))}
+                </select>
+              </div>
+
+              <fieldset>
+                <legend className={SIDEBAR_HEADING}>Intervalo</legend>
+                <div className="grid grid-cols-2 gap-2 lg:grid-cols-1 xl:grid-cols-2">
+                  <input
+                    type="date"
+                    aria-label="Intervalo"
+                    value={filters.from}
+                    onChange={(e) => setFilter('from', e.target.value)}
+                    className={cn(SIDEBAR_SELECT, 'px-2')}
+                  />
+                  <input
+                    type="date"
+                    aria-label="Intervalo"
+                    value={filters.to}
+                    onChange={(e) => setFilter('to', e.target.value)}
+                    className={cn(SIDEBAR_SELECT, 'px-2')}
+                  />
+                </div>
+              </fieldset>
             </div>
           </div>
+        </aside>
+
+        <div className={MAIN}>
+          <div className={TOOLBAR}>
+            <div className={TOOLBAR_ROW}>
+              <div className="flex items-center gap-3 pl-2">
+                <div className="flex flex-col">
+                  <h1 className={TOOLBAR_LABEL}>{tNav('audit_logs')}</h1>
+                  <span className="flex items-center gap-2">
+                    <span className={TOOLBAR_COUNT}>{pagination.total}</span>
+                    {isLoading && logs.length > 0 ? <Loader2 className="h-4 w-4 animate-spin text-gray-500" aria-hidden="true" /> : null}
+                  </span>
+                </div>
+              </div>
+              <div className="pr-2">
+                <button type="button" onClick={fetchLogs} className={cn(SECONDARY_ACTION, 'inline-flex items-center gap-2')}>
+                  <RefreshCw className={cn('h-4 w-4', isLoading && 'animate-spin')} aria-hidden="true" />
+                  Atualizar
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {isLoading && logs.length === 0 ? (
+            <div role="status" className={`${STATE_PANEL} flex flex-col items-center`}>
+              <div className={SPINNER} />
+              <p className="mt-4 text-xs font-semibold uppercase tracking-widest text-gray-500">Loading...</p>
+            </div>
+          ) : logs.length === 0 ? (
+            <div className={STATE_PANEL}>
+              <div className="mb-4 inline-flex rounded-2xl bg-gray-100 p-4 dark:bg-gray-800">
+                <Activity className="h-8 w-8 text-gray-500 dark:text-gray-400" aria-hidden="true" />
+              </div>
+              <p className="text-gray-500 dark:text-gray-400">Nenhum log encontrado</p>
+              {filtered ? (
+                <button type="button" onClick={clearFilters} className={cn(SECONDARY_ACTION, 'mt-6 inline-flex items-center gap-2')}>
+                  <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                  {tShared('FiltersSidebar.clear')}
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <>
+              <section className={`${PANEL} overflow-hidden`}>
+                <DenseTableScroller>
+                  <table className="w-full border-collapse">
+                    <caption className="sr-only">{tNav('audit_logs')}</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col" className={cn(HEAD_SOLO, 'left-0 z-20')}>Data</th>
+                        <th scope="col" className={HEAD_SOLO}>Usuário</th>
+                        <th scope="col" className={HEAD_SOLO}>Ação</th>
+                        <th scope="col" className={HEAD_SOLO}>Entidade</th>
+                        <th scope="col" className={HEAD_SOLO}>Descrição</th>
+                        <th scope="col" className={cn(HEAD_SOLO, 'text-right')}>Detalhes</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {logs.map((log) => (
+                        <tr key={log.id} className={ROW}>
+                          <th scope="row" className={cn(ROW_HEAD, 'whitespace-nowrap text-sm font-normal text-gray-800 dark:text-gray-200')}>
+                            {new Date(log.created_at).toLocaleString()}
+                          </th>
+                          <td className={CELL}>{log.user_email || '—'}</td>
+                          <td className={cn(CELL, 'font-medium text-gray-900 dark:text-white')}>{log.action}</td>
+                          <td className={CELL}>{log.entity || '—'}</td>
+                          <td className={cn(CELL, 'max-w-[360px]')}>
+                            <p className="line-clamp-2" title={log.description ?? undefined}>{log.description || '—'}</p>
+                          </td>
+                          <td className={cn(CELL, 'text-right')}>
+                            <Button type="button" variant="outline" size="sm" onClick={() => setSelectedLog(log)}>
+                              Ver
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </DenseTableScroller>
+              </section>
+
+              {pagination.pages > 1 ? (
+                <div className="mt-8 flex items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    disabled={pagination.page <= 1}
+                    onClick={() => setPagination((prev) => ({ ...prev, page: prev.page - 1 }))}
+                    aria-label={tShared('Pagination.prev')}
+                    className={PAGER_BUTTON}
+                  >
+                    <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                  <span className="text-sm font-medium text-gray-500 dark:text-gray-400">
+                    Página {pagination.page} de {pagination.pages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={pagination.page >= pagination.pages}
+                    onClick={() => setPagination((prev) => ({ ...prev, page: prev.page + 1 }))}
+                    aria-label={tShared('Pagination.next')}
+                    className={PAGER_BUTTON}
+                  >
+                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+              ) : null}
+            </>
+          )}
         </div>
-      )}
+      </div>
+
+      {selectedLog && <AuditLogDrawer log={selectedLog} onClose={() => setSelectedLog(null)} />}
     </div>
   )
 }
