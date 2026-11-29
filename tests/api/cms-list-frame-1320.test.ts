@@ -35,6 +35,8 @@ const FULL_WIDTH = [
   'app/[locale]/users/cms/page.tsx',
   // #1320 lote 7b: the POIs of one client, no filter (line 6).
   'app/[locale]/clients/my-pois/page.tsx',
+  // #1320 lote 7b: the clients of one coordinator, no filter (line 6).
+  'components/clients/ClientDashboard.tsx',
 ]
 const GROUPS = [
   'app/[locale]/pois/layout.tsx',
@@ -47,6 +49,8 @@ const GROUPS = [
   'app/[locale]/users/layout.tsx',
   // #1320 lote 7a: the client group (`clients/dashboard`, `coordinator`, `my-pois`).
   'app/[locale]/clients/layout.tsx',
+  // #1320 lote 7b: the dashboard group (`my-clients`, `marketing/*`, the reports).
+  'app/[locale]/dashboard/layout.tsx',
 ]
 
 test('the rail and the content stack below lg: full width, the 18/82 split only from lg', () => {
@@ -879,4 +883,30 @@ test('clients/my-pois: cards of the pattern with the state pill, every state ins
   assert.doesNotMatch(source, /border rounded-md bg-white|bg-blue-600|bg-red-600/, 'the old card and buttons')
   assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
   assert.doesNotMatch(source, OLD_FRAMES)
+})
+
+/**
+ * #1320 lote 7b. `dashboard/my-clients`, the clients of one coordinator (line 6): full width, the
+ * total in the bar, each client a card that opens its record in a drawer (section 2) with the CMS
+ * users linked to it. The reads are the ones the page had.
+ */
+test('dashboard/my-clients: the clients in cards, the client in a record drawer, the reads as they were', () => {
+  const page = read('app/[locale]/dashboard/my-clients/page.tsx')
+  assert.match(page, /await requireAccess\('\/dashboard\/my-clients', locale\)/, 'the access check left the page')
+  assert.match(page, /return <ClientDashboard \/>/)
+  assert.doesNotMatch(page, /text-3xl|space-y-6/, 'the old header around the list')
+  const source = read('components/clients/ClientDashboard.tsx')
+  assert.match(source, /onClick=\{\(\) => openClient\(client\)\}\s*className=\{cn\(CARD, /)
+  assert.match(source, /className=\{DRAWER_OVERLAY\}/)
+  assert.match(source, /className=\{DRAWER_PANEL\}/)
+  assert.match(source, /<RecordShell\b[\s\S]*?role="dialog"[\s\S]*?aria-modal="true"/)
+  assert.match(source, /useDialogShell\(selectedClient !== null, requestClose\)/)
+  assert.match(source, /<section className=\{SECTION_CARD\}>/)
+  assert.match(source, /className=\{cn\(TAG, /)
+  assert.match(source, /role="status" className=\{cn\(STATE_PANEL/)
+  assert.match(source, /fetch\('\/api\/clients\/my-clients'\)/)
+  assert.match(source, /fetch\(`\/api\/clients\/\$\{clientId\}\/users`\)/)
+  assert.doesNotMatch(source, /<main\b/, 'a second main inside the group main')
+  assert.doesNotMatch(source, /bg-gradient-to-r|bg-yellow-50|bg-blue-50 border-blue-300/, 'the old panel, empty box or selection')
+  assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
 })

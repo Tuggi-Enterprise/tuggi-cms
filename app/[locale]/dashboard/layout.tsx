@@ -1,5 +1,6 @@
 import { Header } from '@/components/ui/Header'
 import { requireAccess } from '@/lib/navigation/server-guard'
+import { GROUP_FRAME, GROUP_MAIN } from '@/components/ui/page-shell'
 
 /**
  * A ÁRVORE `/dashboard` INTEIRA É DA TUGGI, e isto é o que passa a valer no servidor.
@@ -33,9 +34,9 @@ export default async function DashboardLayout({
   await requireAccess('/dashboard', locale)
 
   return (
-    <div className="flex flex-col h-screen bg-tuggi-background dark:bg-gray-900">
+    <div className={GROUP_FRAME}>
       <Header />
-      <main className="flex-1 overflow-auto">
+      <main className={GROUP_MAIN}>
         {children}
       </main>
     </div>

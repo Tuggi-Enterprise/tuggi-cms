@@ -26,14 +26,6 @@ export default async function MyClientsPage({
   const { locale } = await params
   await requireAccess('/dashboard/my-clients', locale)
 
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-gray-900">My Clients</h1>
-        <p className="text-gray-600 mt-2">Manage your clients and linked users</p>
-      </div>
-
-      <ClientDashboard />
-    </div>
-  )
+  // The frame, the `h1` and the description live in `ClientDashboard`, which knows the total for the bar.
+  return <ClientDashboard />
 }
