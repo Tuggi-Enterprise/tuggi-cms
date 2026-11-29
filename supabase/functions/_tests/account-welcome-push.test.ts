@@ -110,11 +110,11 @@ Deno.test('#1316: the push is the `push` variant and the row the `inbox` variant
   assertEquals(sends[0].body.campaign, { campaign_id: CAMPAIGN_ID, variant: 'push', language: 'pt' });
 });
 
-Deno.test('#1316: switched off, unreadable or without one of the two texts, no row and no push', async () => {
+Deno.test('#1316: unreadable or without one of the two texts, no row and no push', async () => {
   const cases: Array<[Answer, string]> = [
-    [bundleAnswer(bundleOf('account_welcome', TEXTS, { is_active: false })), 'campaign_off'],
     [{ data: null, error: { code: '57014' } }, 'bundle_unreadable'],
     [bundleAnswer(bundleOf('account_welcome', { push: TEXTS.push })), 'no_text'],
+    [bundleAnswer(bundleOf('account_welcome', { inbox: TEXTS.inbox })), 'no_text'],
   ];
   for (const [bundle, outcome] of cases) {
     const { deps, sends, inserts, logs } = run({ language: 'pt' }, undefined, bundle);
@@ -122,6 +122,34 @@ Deno.test('#1316: switched off, unreadable or without one of the two texts, no r
     assertEquals([inserts.length, sends.length], [0, 0], outcome);
     assert(logs.some((l) => l.includes(`account_welcome not sent: ${outcome}`)), logs.join('\n'));
   }
+});
+
+Deno.test('BR-COMUNICACAO-019 12.j, 3.r.4 (#1316): switched off takes only the push; the row is written with the letter, marked CAMPAIGN_OFF', async () => {
+  for (const texts of [TEXTS, { inbox: TEXTS.inbox }]) {
+    const { deps, sends, inserts, logs } = run({ language: 'de' }, undefined, bundleAnswer(bundleOf('account_welcome', texts, { is_active: false })));
+    assertEquals(await runAccountWelcomePush(deps, USER), 'campaign_off');
+    assertEquals(sends.length, 0);
+    assertEquals(inserts.length, 1);
+    const { delivery_failed_at, ...row } = inserts[0];
+    assertEquals(row, {
+      user_id: USER,
+      type: 'account_welcome',
+      title: 'Willkommen bei Tuggi',
+      body: 'Glückwunsch.\n\nGute Reise',
+      data: { type: 'account_welcome' },
+      deeplink: 'tuggi://map',
+      delivery_error: 'CAMPAIGN_OFF',
+    });
+    assert(!Number.isNaN(Date.parse(String(delivery_failed_at))), 'delivery_failed_at is a timestamp');
+    assert(logs.includes('[account-welcome] de: row written, push campaign_off'), logs.join('\n'));
+    for (const line of logs) assert(!line.includes(USER), line);
+  }
+});
+
+Deno.test('#1316: switched off and the row refused by the unique index (23505) is already_welcomed, nothing else', async () => {
+  const { deps, sends } = run({ language: 'pt', insertError: '23505' }, undefined, bundleAnswer(bundleOf('account_welcome', TEXTS, { is_active: false })));
+  assertEquals(await runAccountWelcomePush(deps, USER), 'already_welcomed');
+  assertEquals(sends.length, 0);
 });
 
 // ---- the row, then the push ----

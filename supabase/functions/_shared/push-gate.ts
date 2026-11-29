@@ -1,13 +1,17 @@
 /**
- * The one gate of every push to a tourist: BR-COMUNICACAO-019 items 5 and 9 (#955; no cap since
+ * The one gate of every push to a tourist: BR-COMUNICACAO-019 items 2, 5 and 9 (#955; no cap since
  * epic #1312, operator 2026-11-27).
  *
  * The decision itself is SQL and belongs to `data`: `drive.push_allowed` applies the consent
  * (`push_notifications_enabled` and `push_denied`) and, for a push the person did not ask for, the
- * quiet hours from 22h to 8h in the person's time zone. There is no cap: the operator answers for
- * the volume of each push campaign (`drive.push_campaigns`). This module is the single place on
- * the Edge side that asks, sends only on a yes, and records the send of a campaign in
- * `drive.push_campaign_sends` (`drive.record_campaign_send`) after the provider accepted it.
+ * quiet hours from 22h to 8h in the person's time zone; `drive.user_active_within_days` says
+ * whether the person is using the app (item 2), with the window of
+ * `drive.unrequested_push_policy()`. There is no cap: the operator answers for the volume of each
+ * push campaign (`drive.push_campaigns`). "Using the app" is not a cap, it is who the push is for
+ * (items 3.e, 3.j, 3.p, 3.q), and a campaign born unedited sends as before (12.h). This module is
+ * the single place on the Edge side that asks, sends only on a yes, and records after the provider
+ * accepted it: the send of a campaign in `drive.push_campaign_sends` (`drive.record_campaign_send`)
+ * and, for the podium, the line of `drive.push_send_log` (`drive.record_push_sent`).
  *
  * Every push of both repositories reaches FCM through `firebase-push-notification`, which is why
  * the gate is called there and nowhere else: the senders of this repo and `referral-activation-push`
@@ -50,6 +54,19 @@ export interface PushKindPolicy {
    */
   requested: boolean;
   /**
+   * BR-COMUNICACAO-019 item 2, 3.e, 3.j, 3.p and 3.q: push only for someone who opened the app or
+   * had the guide on lately (`drive.user_active_within_days`). The audience of the push, not a cap.
+   * Absent reads `false`. Ignored for a requested kind, which none of these is.
+   */
+  requiresActive?: true;
+  /**
+   * The send is written to `drive.push_send_log` (`drive.record_push_sent`) after the provider
+   * accepted it. Only the podium: `drive.get_morning_push_candidates` reads its `weekly_podium`
+   * rows so that the podium replaces the summary of 8h on Monday, never both (3.j.2). No other kind
+   * is read from that log since the cap left (db-tuggiApp `20261127180000`). Absent reads `false`.
+   */
+  sendLog?: true;
+  /**
    * The Correio row is written before the gate asks, so it exists with push on or off; the push
    * itself still needs the gate's yes (`push-send.ts`, `gatedSendToUsers`). `route_revision`
    * (#1123, operator 2026-11-08) and `account_welcome` (#1182, item 3.r.4, whose sender writes the
@@ -64,13 +81,15 @@ export const PUSH_KINDS: Readonly<Record<PushKind, PushKindPolicy>> = {
   // yesterday), `first-story-push`, `weekly-local-push` (the weekly pieces and `cms_campaign`),
   // `tourist-lifecycle-email/eve` (`hours_expiring`), and tuggi-drive-v2 `referral-activation-push`
   // (referral hours, gift, caravan) and `weekly-result-push` (podium). All inside the quiet hours.
-  ranking_streak_at_risk: { requested: false },
-  referral_hours_credited: { requested: false },
-  hours_gifted: { requested: false },
-  ranking_rank_at_risk: { requested: false },
-  ranking_rank_drop: { requested: false },
-  weekly_podium: { requested: false },
-  caravan_joined: { requested: false },
+  // Ranking and podium (3.j), referral hours (3.e), caravan (3.p) and gift (3.q): only for whoever
+  // is using the app (item 2), as before epic #1312.
+  ranking_streak_at_risk: { requested: false, requiresActive: true },
+  referral_hours_credited: { requested: false, requiresActive: true },
+  hours_gifted: { requested: false, requiresActive: true },
+  ranking_rank_at_risk: { requested: false, requiresActive: true },
+  ranking_rank_drop: { requested: false, requiresActive: true },
+  weekly_podium: { requested: false, requiresActive: true, sendLog: true },
+  caravan_joined: { requested: false, requiresActive: true },
   cms_broadcast: { requested: false },
   // Operator, 2026-11-24: a push typed in the CMS for named people is sent by hand, so it leaves
   // the quiet hours like a requested push. Consent still applies.
@@ -125,7 +144,7 @@ export function isMissingFunction(error: { code?: string } | null | undefined): 
 /**
  * `active_window_days` of `drive.unrequested_push_policy()`, read once per run. `null` when it
  * cannot be read: then nobody passes the "using the app" test, because unknown is not active.
- * Not a question of the gate any more (epic #1312): the daily orchestrator reads it to choose the
+ * Read by the sender for a kind with `requiresActive`, and by the daily orchestrator to choose the
  * channel of a ranking piece, push for whoever uses the app, e-mail for the rest (BR-COMUNICACAO-017).
  */
 export async function readActiveWindowDays(client: DriveRpc): Promise<number | null> {
@@ -146,10 +165,17 @@ export interface PushGateRequest {
   userId: string;
   kind: PushKind;
   requested: boolean;
+  /** `PushKindPolicy.requiresActive`. Absent reads `false`. */
+  requiresActive?: boolean;
+  /** `readActiveWindowDays` of the run; `null` or absent fails a `requiresActive` kind as `gate_error`. */
+  activeWindowDays?: number | null;
+  /** `PushKindPolicy.sendLog`. Absent reads `false`. */
+  sendLog?: boolean;
 }
 
-export function pushGateRequest(userId: string, kind: PushKind): PushGateRequest {
-  return { userId, kind, requested: PUSH_KINDS[kind].requested };
+export function pushGateRequest(userId: string, kind: PushKind, activeWindowDays: number | null = null): PushGateRequest {
+  const { requested, requiresActive, sendLog } = PUSH_KINDS[kind];
+  return { userId, kind, requested, requiresActive: requiresActive === true, activeWindowDays, sendLog: sendLog === true };
 }
 
 /**
@@ -187,6 +213,7 @@ export function parsePushCampaign(value: unknown): PushCampaignSend | null {
  * - `not_delivered`: the gate said yes and the provider took nothing (no device, every token refused).
  * - `denied`: `push_allowed` said no: consent off, or the quiet hours for a push nobody asked for.
  *   The SQL answers a boolean, so which of the two is not known here.
+ * - `inactive`: a kind that needs "using the app" (item 2) and the person is not.
  * - `gate_missing`: the SQL function does not exist yet. An unrequested push is NOT sent.
  * - `gate_error`: the gate could not answer. Nothing is sent: unknown is not a yes.
  * - `failed`: the delivery threw.
@@ -195,6 +222,7 @@ export type PushGateOutcome =
   | 'sent'
   | 'not_delivered'
   | 'denied'
+  | 'inactive'
   | 'gate_missing'
   | 'gate_error'
   | 'failed';
@@ -203,6 +231,7 @@ export const PUSH_GATE_OUTCOMES: readonly PushGateOutcome[] = [
   'sent',
   'not_delivered',
   'denied',
+  'inactive',
   'gate_missing',
   'gate_error',
   'failed',
@@ -216,11 +245,17 @@ export interface PushGateResult {
    * carries no campaign or did not leave: there is nothing to record.
    */
   campaignRecorded: boolean | null;
+  /**
+   * `drive.record_push_sent` succeeded for a sent push of a `sendLog` kind. `false` on a sent podium
+   * means the morning summary does not see it and may also leave (3.j.2). `null` for any other kind
+   * or a push that did not leave.
+   */
+  sendLogged: boolean | null;
 }
 
 /**
- * Asks, sends on a yes, records the campaign send after the provider accepted. `deliver` resolves
- * `true` when the provider accepted the push for at least one device of this person.
+ * Asks, sends on a yes, records after the provider accepted. `deliver` resolves `true` when the
+ * provider accepted the push for at least one device of this person.
  *
  * A requested push survives a missing gate (the migration ships before the functions, but the
  * order can slip): the person asked for it. An unrequested one does not.
@@ -231,31 +266,46 @@ export async function sendThroughPushGate(
   deliver: () => Promise<boolean>,
   campaign: PushCampaignSend | null = null
 ): Promise<PushGateResult> {
+  const held = (outcome: PushGateOutcome): PushGateResult => ({ outcome, campaignRecorded: null, sendLogged: null });
   const args = { p_user_id: request.userId, p_kind: request.kind, p_requested: request.requested };
+
+  if (request.requiresActive === true && !request.requested) {
+    const days = request.activeWindowDays ?? null;
+    if (days === null) return held('gate_error');
+    const { data, error } = await client.rpc('user_active_within_days', { p_user_id: request.userId, p_days: days });
+    if (error) return held(isMissingFunction(error) ? 'gate_missing' : 'gate_error');
+    if (data !== true) return held('inactive');
+  }
 
   const { data: allowed, error: gateError } = await client.rpc('push_allowed', args);
   const gateMissing = isMissingFunction(gateError);
-  if (gateError && !(gateMissing && request.requested)) {
-    return { outcome: gateMissing ? 'gate_missing' : 'gate_error', campaignRecorded: null };
-  }
-  if (!gateError && allowed !== true) return { outcome: 'denied', campaignRecorded: null };
+  if (gateError && !(gateMissing && request.requested)) return held(gateMissing ? 'gate_missing' : 'gate_error');
+  if (!gateError && allowed !== true) return held('denied');
 
   let accepted: boolean;
   try {
     accepted = await deliver();
   } catch {
-    return { outcome: 'failed', campaignRecorded: null };
+    return held('failed');
   }
-  if (!accepted) return { outcome: 'not_delivered', campaignRecorded: null };
-  if (!campaign) return { outcome: 'sent', campaignRecorded: null };
+  if (!accepted) return held('not_delivered');
 
-  const { error: recordError } = await client.rpc('record_campaign_send', {
-    p_campaign_id: campaign.campaignId,
-    p_user_id: request.userId,
-    p_variant: campaign.variant,
-    p_language: campaign.language,
-  });
-  return { outcome: 'sent', campaignRecorded: !recordError };
+  let campaignRecorded: boolean | null = null;
+  if (campaign) {
+    const { error: recordError } = await client.rpc('record_campaign_send', {
+      p_campaign_id: campaign.campaignId,
+      p_user_id: request.userId,
+      p_variant: campaign.variant,
+      p_language: campaign.language,
+    });
+    campaignRecorded = !recordError;
+  }
+  let sendLogged: boolean | null = null;
+  if (request.sendLog === true) {
+    const { error: logError } = await client.rpc('record_push_sent', args);
+    sendLogged = !logError;
+  }
+  return { outcome: 'sent', campaignRecorded, sendLogged };
 }
 
 /**

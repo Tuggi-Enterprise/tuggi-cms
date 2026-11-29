@@ -9,7 +9,10 @@
  *   bundle = { campaign_id, is_active, module, variant_order, audience,
  *              texts: { <variant>: { <language>: { other: {title, body}, one?: {title, body} } } } }
  *
- * - `is_active = false`: the sender sends nothing (`campaign_off`). The gate does not know campaigns.
+ * - `is_active = false`: the sender sends no push (`campaign_off`). The gate does not know campaigns.
+ *   Switching a campaign off takes only the push (12.j): the Correio row a rule writes always
+ *   (`account_welcome` 3.r.4, `route_revision` 3.o.6) is still written, with the campaign's text
+ *   (`resolveVariantCopy`), and marked `CAMPAIGN_OFF`.
  * - Language: the person's, else English, else Portuguese (`campaignLanguages`). None: `no_text`.
  * - Variables: `{{name}}`, and nothing else. A variable the sender does not supply, or supplies empty,
  *   is `missing_variable`: the push does not leave rather than show a hole.
@@ -194,7 +197,8 @@ export interface CampaignCounts {
 
 /**
  * One person's push of one variant: the first language of `campaignLanguages` whose `other` has
- * title and body, the form each count calls for, the variables filled.
+ * title and body, the form each count calls for, the variables filled. `campaign_off` when the
+ * campaign is switched off.
  */
 export function resolveCampaignCopy(
   bundle: PushCampaignBundle,
@@ -204,6 +208,20 @@ export function resolveCampaignCopy(
   counts: CampaignCounts = {}
 ): CampaignCopyResult {
   if (!bundle.isActive) return { ok: false, reason: 'campaign_off' };
+  return resolveVariantCopy(bundle, variant, personLanguage, vars, counts);
+}
+
+/**
+ * The same text whether the campaign is on or off: only for the Correio row that a rule writes with
+ * push or without (12.j). Every push asks `resolveCampaignCopy`.
+ */
+export function resolveVariantCopy(
+  bundle: PushCampaignBundle,
+  variant: string,
+  personLanguage: unknown,
+  vars: Readonly<Record<string, string | number>> = {},
+  counts: CampaignCounts = {}
+): CampaignCopyResult {
   const language = pickCampaignLanguage(bundle, variant, personLanguage);
   const forms = language ? bundle.texts[variant]?.[language] : undefined;
   if (!language || !forms || !usable(forms.other)) return { ok: false, reason: 'no_text' };
@@ -219,6 +237,12 @@ export function resolveCampaignCopy(
 export function campaignSendField(campaign: PushCampaignSend): { campaign_id: string; variant: string; language: string } {
   return { campaign_id: campaign.campaignId, variant: campaign.variant, language: campaign.language };
 }
+
+/**
+ * `delivery_error` of a Correio row written without a push because the campaign is off (12.j), as
+ * `PUSH_NOT_ALLOWED` is the one the gate refused (`docs/contracts/notificacoes.md` §17, §21).
+ */
+export const CAMPAIGN_OFF_DELIVERY_ERROR = 'CAMPAIGN_OFF';
 
 /** The one log line of a push that did not leave for lack of text: kind and reason, nobody's id. */
 export function logCampaignSkip(log: (line: string) => void, pushKind: string, reason: CampaignSkipReason): void {

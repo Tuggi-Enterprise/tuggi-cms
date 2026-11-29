@@ -37,12 +37,16 @@ interface Rows {
   language: unknown;
   /** A table whose read answers this error. */
   failing?: string;
+  /** The code the Correio insert answers. */
+  insertError?: string;
 }
 
-function fakeDb(rows: Rows, reads: string[]): RouteRevisionDb {
+function fakeDb(rows: Rows, reads: string[], inserts: Array<Record<string, unknown>> = []): RouteRevisionDb {
   const query = (schema: string, table: string): RouteRevisionQuery => {
     const filters: Array<[string, string, unknown]> = [];
+    let inserting = false;
     const answer = (): Answer => {
+      if (inserting) return rows.insertError ? { data: null, error: { code: rows.insertError } } : { data: null, error: null };
       reads.push(`${schema}.${table} ${JSON.stringify(filters)}`);
       if (rows.failing === table) return { data: null, error: { code: '57014' } };
       if (table === 'custom_route_revisions') {
@@ -55,6 +59,7 @@ function fakeDb(rows: Rows, reads: string[]): RouteRevisionDb {
     };
     const q: RouteRevisionQuery = {
       select: () => q,
+      insert: (values) => (inserting = true, reads.push(`insert ${schema}.${table}`), inserts.push(values), q),
       eq: (col, value) => (filters.push(['eq', col, value]), q),
       neq: (col, value) => (filters.push(['neq', col, value]), q),
       limit: () => q,
@@ -98,6 +103,7 @@ function run(
   const sends: Array<Record<string, unknown>> = [];
   const logs: string[] = [];
   const reads: string[] = [];
+  const inserts: Array<Record<string, unknown>> = [];
   const drive: DriveRpc = {
     rpc: (fn, args) => {
       reads.push(`rpc:${fn} ${JSON.stringify(args)}`);
@@ -105,7 +111,7 @@ function run(
     },
   };
   const deps: RouteRevisionDeps = {
-    db: fakeDb(rows, reads),
+    db: fakeDb(rows, reads, inserts),
     drive,
     send: async (body) => {
       sends.push(body);
@@ -113,7 +119,7 @@ function run(
     },
     log: (line) => logs.push(line),
   };
-  return { deps, sends, logs, reads };
+  return { deps, sends, logs, reads, inserts };
 }
 
 const notification = (body: Record<string, unknown>) =>
@@ -128,13 +134,48 @@ Deno.test('BR-ROTA-006 item 3 (#1316): the text is the campaign variant of the d
   assertEquals(sends[0].campaign, { campaign_id: CAMPAIGN_ID, variant: 'approved', language: 'pt' });
 });
 
-Deno.test('#1316: the campaign switched off sends nothing, not even the Correio row; a missing variant neither', async () => {
-  const off = run(rowsOf(), undefined, bundleAnswer(bundleOf('route_revision', TEXTS, { is_active: false })));
-  assertEquals(await runRouteRevisionPush(off.deps, REVISION), 'campaign_off');
+Deno.test('#1316: a missing variant or an unreadable campaign writes nothing and sends nothing', async () => {
   const noVariant = run(rowsOf(), undefined, bundleAnswer(bundleOf('route_revision', { rejected: TEXTS.rejected })));
   assertEquals(await runRouteRevisionPush(noVariant.deps, REVISION), 'no_text');
-  assertEquals(off.sends.length + noVariant.sends.length, 0);
+  const unreadable = run(rowsOf(), undefined, { data: null, error: { code: '57014' } });
+  assertEquals(await runRouteRevisionPush(unreadable.deps, REVISION), 'bundle_unreadable');
+  assertEquals(noVariant.sends.length + unreadable.sends.length + noVariant.inserts.length + unreadable.inserts.length, 0);
   assert(noVariant.logs.some((l) => l === '[push-campaign] route_revision not sent: no_text'), noVariant.logs.join('\n'));
+});
+
+Deno.test('BR-COMUNICACAO-019 12.j, 3.o.6 (#1316): switched off takes only the push; the Correio row is written as send writes it, marked CAMPAIGN_OFF', async () => {
+  const off = run(rowsOf(), undefined, bundleAnswer(bundleOf('route_revision', TEXTS, { is_active: false })));
+  assertEquals(await runRouteRevisionPush(off.deps, REVISION), 'campaign_off');
+  assertEquals(off.sends.length, 0);
+  assertEquals(off.inserts.length, 1);
+  const { delivery_failed_at, ...row } = off.inserts[0];
+  const deeplink = `tuggi://route?id=${ROUTE}&share=1`;
+  assertEquals(row, {
+    user_id: AUTHOR,
+    type: 'route_revision_approved',
+    title: 'Seu roteiro foi aprovado',
+    body: '“Orla de Búzios” já está no ar, com uma imagem pronta para compartilhar.',
+    data: { type: 'route_revision_approved', deeplink },
+    deeplink,
+    delivery_error: 'CAMPAIGN_OFF',
+  });
+  assert(!Number.isNaN(Date.parse(String(delivery_failed_at))), 'delivery_failed_at is a timestamp');
+  assert(off.reads.includes('insert drive.user_notifications'), off.reads.join('\n'));
+  assert(off.logs.includes('[push-campaign] route_revision not sent: campaign_off'), off.logs.join('\n'));
+  for (const line of off.logs) assert(!line.includes(AUTHOR) && !line.includes('Orla'), line);
+  // The same row the on path writes: send persists type, title, body, data and deeplink of the push.
+  const on = run(rowsOf());
+  assertEquals(await runRouteRevisionPush(on.deps, REVISION), 'sent');
+  const pushed = notification(on.sends[0]);
+  assertEquals([row.type, row.title, row.body, row.data], [pushed.data.type, pushed.title, pushed.body, pushed.data]);
+  assertEquals(on.inserts.length, 0, 'with the campaign on, send writes the row, not this module');
+});
+
+Deno.test('#1316: switched off and the Correio row refused is inbox_failed, logged with the code only', async () => {
+  const off = run(rowsOf({ insertError: '57014' }), undefined, bundleAnswer(bundleOf('route_revision', TEXTS, { is_active: false })));
+  assertEquals(await runRouteRevisionPush(off.deps, REVISION), 'inbox_failed');
+  assertEquals(off.sends.length, 0);
+  assert(off.logs.includes('[route-revision-push] inbox failed: code=57014'), off.logs.join('\n'));
 });
 
 Deno.test('§6: the name is cut at 40 characters with the ellipsis, and a short one is kept', () => {

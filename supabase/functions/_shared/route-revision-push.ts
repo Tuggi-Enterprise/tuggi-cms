@@ -14,19 +14,24 @@
  * The refusal is generic: it never carries the curator's reason, which the author reads in the app.
  *
  * The Correio row is written with push on or off (#1123, `PUSH_KINDS.route_revision.inboxAlways`):
- * `send` writes it before the gate, once, and the push still needs the author's consent.
+ * `send` writes it before the gate, once, and the push still needs the author's consent. With the
+ * campaign switched off there is no push and no `send` (12.j), so this module writes the same row
+ * itself, from the same body, marked `CAMPAIGN_OFF` (3.o.6: Correio with push or without).
  *
  * Pure: no remote import and no `Deno` global, so `_tests/route-revision-push.test.ts` drives it.
  * Logs carry outcomes and error codes, never a user id, the route name or the reason.
  */
 import { type DriveRpc, singleGateOutcome } from './push-gate.ts';
 import {
+  CAMPAIGN_OFF_DELIVERY_ERROR,
   campaignSendField,
   type CampaignSkipReason,
+  logCampaignSkip,
   type PushCampaignBundle,
-  readActiveCampaign,
-  resolveCampaignCopy,
+  readPushCampaignBundle,
+  resolveVariantCopy,
 } from './push-campaign.ts';
+import { resolveDeeplink } from './notification-deeplink.ts';
 
 /** `push_kind` of the gate (`PUSH_KINDS.route_revision`). */
 export const ROUTE_REVISION_PUSH_KIND = 'route_revision';
@@ -79,13 +84,14 @@ export function routeRevisionPiece(facts: Pick<RouteRevisionFacts, 'decision' | 
 
 /**
  * The one-person `/send` body, as `firstStorySendBody`, with the campaign's text of the piece and
- * `{{name}}`; or why there is none.
+ * `{{name}}`; or why there is none. On or off is the caller's: the same body is the Correio row of
+ * a switched-off campaign (`runRouteRevisionPush`).
  */
 export function routeRevisionSendBody(
   facts: RouteRevisionFacts,
   bundle: PushCampaignBundle
 ): { body: Record<string, unknown> } | { skip: CampaignSkipReason } {
-  const resolved = resolveCampaignCopy(bundle, routeRevisionPiece(facts), facts.language, {
+  const resolved = resolveVariantCopy(bundle, routeRevisionPiece(facts), facts.language, {
     name: routeNameForPush(facts.routeName),
   });
   if (!resolved.ok) return { skip: resolved.reason };
@@ -112,6 +118,7 @@ type Answer = { data: unknown; error: { code?: string } | null };
 /** The slice of a supabase-js query builder this module uses. */
 export interface RouteRevisionQuery extends PromiseLike<Answer> {
   select(columns: string): RouteRevisionQuery;
+  insert(values: Record<string, unknown>): RouteRevisionQuery;
   eq(column: string, value: unknown): RouteRevisionQuery;
   neq(column: string, value: unknown): RouteRevisionQuery;
   limit(count: number): RouteRevisionQuery;
@@ -185,6 +192,8 @@ export type RouteRevisionOutcome =
   | 'not_decided'
   | 'no_author'
   | 'read_failed'
+  /** The campaign is off and the Correio row could not be written either. */
+  | 'inbox_failed'
   | CampaignSkipReason;
 
 export interface RouteRevisionDeps {
@@ -194,6 +203,37 @@ export interface RouteRevisionDeps {
   /** `createPushSender(...).send`, or a stand-in in the tests. */
   send: (body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>;
   log: (line: string) => void;
+}
+
+/**
+ * The Correio row of a decision whose campaign is off: what `send` writes before the gate (type,
+ * title, body, `data` and `deeplink` of the push), marked as a push that did not leave. Never throws.
+ */
+async function writeCampaignOffRow(
+  db: RouteRevisionDb,
+  authorId: string,
+  body: Record<string, unknown>,
+  log: (line: string) => void
+): Promise<boolean> {
+  const notification = body.notification as { title: string; body: string; data: Record<string, string> };
+  try {
+    const { error } = await db.schema('drive').from('user_notifications').insert({
+      user_id: authorId,
+      type: notification.data.type,
+      title: notification.title,
+      body: notification.body,
+      data: notification.data,
+      deeplink: resolveDeeplink(notification.data),
+      delivery_failed_at: new Date().toISOString(),
+      delivery_error: CAMPAIGN_OFF_DELIVERY_ERROR,
+    });
+    if (error) log(`[route-revision-push] inbox failed: code=${error.code ?? 'unknown'}`);
+    else log('[route-revision-push] row written, push campaign_off');
+    return !error;
+  } catch (error) {
+    log(`[route-revision-push] inbox failed: threw=${(error as Error)?.name ?? 'Error'}`);
+    return false;
+  }
 }
 
 /** Reads the decided version and sends the one push to its author. Never throws. */
@@ -210,13 +250,22 @@ export async function runRouteRevisionPush(deps: RouteRevisionDeps, revisionId: 
     return read.reason;
   }
 
-  // Epic #1312: switched off, neither the push nor its Correio row is written.
-  const campaign = await readActiveCampaign(deps.drive, ROUTE_REVISION_PUSH_KIND, deps.log);
-  if (!campaign.ok) return campaign.reason;
+  // Epic #1312: unreadable or without the text of the piece, nothing is written. Switched off, the
+  // row is written and the push is not (12.j, 3.o.6).
+  const campaign = await readPushCampaignBundle(deps.drive, ROUTE_REVISION_PUSH_KIND);
+  if (!campaign.ok) {
+    deps.log(`[push-campaign] ${ROUTE_REVISION_PUSH_KIND} not sent: ${campaign.reason}${campaign.code ? ` code=${campaign.code}` : ''}`);
+    return campaign.reason;
+  }
   const built = routeRevisionSendBody(read.facts, campaign.bundle);
   if ('skip' in built) {
-    deps.log(`[push-campaign] ${ROUTE_REVISION_PUSH_KIND} not sent: ${built.skip}`);
+    logCampaignSkip(deps.log, ROUTE_REVISION_PUSH_KIND, built.skip);
     return built.skip;
+  }
+  if (!campaign.bundle.isActive) {
+    logCampaignSkip(deps.log, ROUTE_REVISION_PUSH_KIND, 'campaign_off');
+    const written = await writeCampaignOffRow(deps.db, read.facts.authorId, built.body, deps.log);
+    return written ? 'campaign_off' : 'inbox_failed';
   }
 
   let outcome: RouteRevisionOutcome;

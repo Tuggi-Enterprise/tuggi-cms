@@ -71,7 +71,7 @@ test('BR-COMUNICACAO-019 item 9 (#1316): allowed: sends once, then records the c
   const drive = fakeDrive({ push_allowed: { data: true, error: null }, record_campaign_send: { data: null, error: null } })
   const deliver = deliverSpy(true)
   const result = await gate.sendThroughPushGate(drive, unrequested(), deliver.fn, CAMPAIGN)
-  assert.deepEqual(result, { outcome: 'sent', campaignRecorded: true })
+  assert.deepEqual(result, { outcome: 'sent', campaignRecorded: true, sendLogged: null })
   assert.equal(deliver.count, 1)
   assert.deepEqual(drive.calls.map((c) => c.fn), ['push_allowed', 'record_campaign_send'])
   assert.deepEqual(drive.calls[0].args, { p_user_id: USER, p_kind: 'cms_broadcast', p_requested: false })
@@ -81,17 +81,17 @@ test('BR-COMUNICACAO-019 item 9 (#1316): allowed: sends once, then records the c
 test('#1316: a push without a campaign records nothing, and no cap is counted anywhere', async () => {
   const drive = fakeDrive({ push_allowed: { data: true, error: null } })
   const result = await gate.sendThroughPushGate(drive, unrequested(), deliverSpy(true).fn)
-  assert.deepEqual(result, { outcome: 'sent', campaignRecorded: null })
+  assert.deepEqual(result, { outcome: 'sent', campaignRecorded: null, sendLogged: null })
   assert.deepEqual(drive.calls.map((c) => c.fn), ['push_allowed'])
   const source = readFileSync(MODULE_PATH, 'utf8')
-  assert.doesNotMatch(source, /record_push_sent|outsideCaps|vacancyPriority|requiresActive/)
+  assert.doesNotMatch(source, /outsideCaps|vacancyPriority/)
 })
 
 test('BR-COMUNICACAO-019 items 5 and 9: denied: nothing is sent and nothing is recorded', async () => {
   const drive = fakeDrive({ push_allowed: { data: false, error: null } })
   const deliver = deliverSpy()
   const result = await gate.sendThroughPushGate(drive, unrequested(), deliver.fn, CAMPAIGN)
-  assert.deepEqual(result, { outcome: 'denied', campaignRecorded: null })
+  assert.deepEqual(result, { outcome: 'denied', campaignRecorded: null, sendLogged: null })
   assert.equal(deliver.count, 0)
   assert.deepEqual(drive.calls.map((c) => c.fn), ['push_allowed'])
 })
@@ -111,7 +111,7 @@ test('#955: gate function missing: the unrequested push is withheld', async () =
     const drive = fakeDrive({ push_allowed: { data: null, error: { code } } })
     const deliver = deliverSpy()
     const result = await gate.sendThroughPushGate(drive, unrequested(), deliver.fn)
-    assert.deepEqual(result, { outcome: 'gate_missing', campaignRecorded: null }, code)
+    assert.deepEqual(result, { outcome: 'gate_missing', campaignRecorded: null, sendLogged: null }, code)
     assert.equal(deliver.count, 0)
   }
 })
@@ -120,7 +120,7 @@ test('#955: gate function missing: the requested push still leaves', async () =>
   const drive = fakeDrive({ push_allowed: MISSING })
   const deliver = deliverSpy(true)
   const result = await gate.sendThroughPushGate(drive, requested(), deliver.fn)
-  assert.deepEqual(result, { outcome: 'sent', campaignRecorded: null })
+  assert.deepEqual(result, { outcome: 'sent', campaignRecorded: null, sendLogged: null })
   assert.equal(deliver.count, 1)
   assert.deepEqual(drive.calls.map((c) => c.fn), ['push_allowed'])
 })
@@ -144,7 +144,7 @@ test('#955: any other gate error sends nothing, requested or not: unknown is not
 test('#955, #1316: the provider took nothing: no campaign send is recorded for a push nobody got', async () => {
   const drive = fakeDrive({ push_allowed: { data: true, error: null } })
   const result = await gate.sendThroughPushGate(drive, unrequested(), deliverSpy(false).fn, CAMPAIGN)
-  assert.deepEqual(result, { outcome: 'not_delivered', campaignRecorded: null })
+  assert.deepEqual(result, { outcome: 'not_delivered', campaignRecorded: null, sendLogged: null })
   assert.deepEqual(drive.calls.map((c) => c.fn), ['push_allowed'])
 })
 
@@ -153,7 +153,7 @@ test('#955: a delivery that throws is a failure, not a send', async () => {
   const result = await gate.sendThroughPushGate(drive, unrequested(), async () => {
     throw new Error('network')
   }, CAMPAIGN)
-  assert.deepEqual(result, { outcome: 'failed', campaignRecorded: null })
+  assert.deepEqual(result, { outcome: 'failed', campaignRecorded: null, sendLogged: null })
   assert.deepEqual(drive.calls.map((c) => c.fn), ['push_allowed'])
 })
 
@@ -161,7 +161,7 @@ test('#1316: a failed campaign record is reported, and the push already left', a
   for (const error of [{ code: '23503' }, { code: 'PGRST202' }]) {
     const drive = fakeDrive({ push_allowed: { data: true, error: null }, record_campaign_send: { data: null, error } })
     const result = await gate.sendThroughPushGate(drive, unrequested(), deliverSpy().fn, CAMPAIGN)
-    assert.deepEqual(result, { outcome: 'sent', campaignRecorded: false }, error.code)
+    assert.deepEqual(result, { outcome: 'sent', campaignRecorded: false, sendLogged: null }, error.code)
   }
 })
 
@@ -220,16 +220,131 @@ test('BR-COMUNICACAO-019 items 3.a, 3.o, 3.r, 3.s, 3.t and 5 (#1316): only what 
     .map(([kind]) => kind)
     .sort()
   assert.deepEqual(asked, ['account_welcome', 'cms_direct', 'route_revision', 'trip_reminder'])
+  const known = ['requested', 'inboxAlways', 'requiresActive', 'sendLog']
   for (const [kind, policy] of Object.entries(gate.PUSH_KINDS) as Array<[string, any]>) {
-    assert.deepEqual(Object.keys(policy).filter((k) => k !== 'requested' && k !== 'inboxAlways'), [], kind)
+    assert.deepEqual(Object.keys(policy).filter((k) => !known.includes(k)), [], kind)
   }
+})
+
+// ---------------------------------------------------------------------------------------------
+// Epic #1312, Tech Lead item 7: "using the app" is the audience, not a cap (item 2, 12.h)
+// ---------------------------------------------------------------------------------------------
+
+test('BR-COMUNICACAO-019 item 2, 3.e, 3.j, 3.p, 3.q (#1316): ranking, podium, referral hours, caravan and gift are only for whoever uses the app, as before #1312', () => {
+  const active = Object.entries(gate.PUSH_KINDS as Record<string, { requiresActive?: true }>)
+    .filter(([, policy]) => policy.requiresActive === true)
+    .map(([kind]) => kind)
+    .sort()
+  assert.deepEqual(active, [
+    'caravan_joined',
+    'hours_gifted',
+    'ranking_rank_at_risk',
+    'ranking_rank_drop',
+    'ranking_streak_at_risk',
+    'referral_hours_credited',
+    'weekly_podium',
+  ])
+  // None of them is a push the person asked for, so the test is never skipped by `requested`.
+  for (const kind of active) assert.equal(gate.PUSH_KINDS[kind].requested, false, kind)
+  assert.equal(gate.pushGateRequest(USER, 'weekly_podium', 7).requiresActive, true)
+  assert.equal(gate.pushGateRequest(USER, 'weekly_podium', 7).activeWindowDays, 7)
+  assert.equal(gate.pushGateRequest(USER, 'weekly_thursday_local', 7).requiresActive, false)
+})
+
+test('BR-COMUNICACAO-019 item 2 (#1316): using the app: asked with the run window, then consent, then sent', async () => {
+  const drive = fakeDrive({ user_active_within_days: { data: true, error: null }, push_allowed: { data: true, error: null } })
+  const deliver = deliverSpy(true)
+  const result = await gate.sendThroughPushGate(drive, gate.pushGateRequest(USER, 'ranking_rank_drop', 7), deliver.fn)
+  assert.deepEqual(result, { outcome: 'sent', campaignRecorded: null, sendLogged: null })
+  assert.deepEqual(drive.calls.map((c) => c.fn), ['user_active_within_days', 'push_allowed'])
+  assert.deepEqual(drive.calls[0].args, { p_user_id: USER, p_days: 7 })
+  assert.equal(deliver.count, 1)
+})
+
+test('BR-COMUNICACAO-019 item 2 (#1316): not using the app is inactive: no consent asked, nothing sent, nothing recorded', async () => {
+  for (const data of [false, null, 'true']) {
+    const drive = fakeDrive({ user_active_within_days: { data, error: null }, push_allowed: { data: true, error: null } })
+    const deliver = deliverSpy(true)
+    const result = await gate.sendThroughPushGate(drive, gate.pushGateRequest(USER, 'caravan_joined', 7), deliver.fn, CAMPAIGN)
+    assert.deepEqual(result, { outcome: 'inactive', campaignRecorded: null, sendLogged: null }, JSON.stringify(data))
+    assert.deepEqual(drive.calls.map((c) => c.fn), ['user_active_within_days'])
+    assert.equal(deliver.count, 0)
+  }
+  assert.ok(gate.PUSH_GATE_OUTCOMES.includes('inactive'))
+})
+
+test('BR-COMUNICACAO-019 item 2 (#1316): unknown is not active: no window, a missing or failing function, nothing leaves', async () => {
+  const noWindow = fakeDrive({ push_allowed: { data: true, error: null } })
+  assert.equal((await gate.sendThroughPushGate(noWindow, gate.pushGateRequest(USER, 'hours_gifted'), deliverSpy().fn)).outcome, 'gate_error')
+  assert.deepEqual(noWindow.calls, [])
+  const cases: Array<[{ code: string }, string]> = [[{ code: 'PGRST202' }, 'gate_missing'], [{ code: '57014' }, 'gate_error']]
+  for (const [error, outcome] of cases) {
+    const drive = fakeDrive({ user_active_within_days: { data: null, error }, push_allowed: { data: true, error: null } })
+    const deliver = deliverSpy()
+    const result = await gate.sendThroughPushGate(drive, gate.pushGateRequest(USER, 'referral_hours_credited', 7), deliver.fn)
+    assert.equal(result.outcome, outcome, error.code)
+    assert.equal(deliver.count, 0)
+  }
+})
+
+test('#1316: a kind without "using the app" never asks it, even with the window known', async () => {
+  const drive = fakeDrive({ push_allowed: { data: true, error: null } })
+  await gate.sendThroughPushGate(drive, gate.pushGateRequest(USER, 'weekly_saturday_local', 7), deliverSpy().fn)
+  assert.deepEqual(drive.calls.map((c) => c.fn), ['push_allowed'])
+})
+
+// ---------------------------------------------------------------------------------------------
+// Epic #1312, Tech Lead item 19: the podium is still written to drive.push_send_log (3.j.2)
+// ---------------------------------------------------------------------------------------------
+
+test('BR-COMUNICACAO-019 3.j.2 (#1316): only weekly_podium is written to push_send_log, because the summary of 8h reads it', () => {
+  const logged = Object.entries(gate.PUSH_KINDS as Record<string, { sendLog?: true }>)
+    .filter(([, policy]) => policy.sendLog === true)
+    .map(([kind]) => kind)
+  assert.deepEqual(logged, ['weekly_podium'])
+})
+
+test('BR-COMUNICACAO-019 3.j.2 (#1316): a sent podium calls record_push_sent after the campaign record, with the gate arguments', async () => {
+  const drive = fakeDrive({
+    user_active_within_days: { data: true, error: null },
+    push_allowed: { data: true, error: null },
+    record_campaign_send: { data: null, error: null },
+    record_push_sent: { data: null, error: null },
+  })
+  const result = await gate.sendThroughPushGate(drive, gate.pushGateRequest(USER, 'weekly_podium', 7), deliverSpy(true).fn, CAMPAIGN)
+  assert.deepEqual(result, { outcome: 'sent', campaignRecorded: true, sendLogged: true })
+  assert.deepEqual(drive.calls.map((c) => c.fn), ['user_active_within_days', 'push_allowed', 'record_campaign_send', 'record_push_sent'])
+  assert.deepEqual(drive.calls[3].args, { p_user_id: USER, p_kind: 'weekly_podium', p_requested: false })
+})
+
+test('BR-COMUNICACAO-019 3.j.2 (#1316): a podium that did not leave is not logged, and a failed log is reported', async () => {
+  for (const [allowed, accepted] of [[false, true], [true, false]] as const) {
+    const drive = fakeDrive({ user_active_within_days: { data: true, error: null }, push_allowed: { data: allowed, error: null } })
+    await gate.sendThroughPushGate(drive, gate.pushGateRequest(USER, 'weekly_podium', 7), deliverSpy(accepted).fn)
+    assert.ok(!drive.calls.some((c) => c.fn === 'record_push_sent'), `${allowed} ${accepted}`)
+  }
+  const failing = fakeDrive({
+    user_active_within_days: { data: true, error: null },
+    push_allowed: { data: true, error: null },
+    record_push_sent: { data: null, error: { code: '23503' } },
+  })
+  const result = await gate.sendThroughPushGate(failing, gate.pushGateRequest(USER, 'weekly_podium', 7), deliverSpy(true).fn)
+  assert.deepEqual(result, { outcome: 'sent', campaignRecorded: null, sendLogged: false })
+})
+
+test('#1316: the sender reads the window once per run, only for a kind that needs it, and counts the podium it could not log', () => {
+  const sender = readFileSync(SENDER_PATH, 'utf8')
+  assert.match(sender, /PUSH_KINDS\[kind\]\.requiresActive === true && activeWindowDays === undefined/)
+  assert.match(sender, /activeWindowDays = await readActiveWindowDays\(driveRpc\)/)
+  assert.match(sender, /pushGateRequest\(uid, kind, activeWindowDays \?\? null\)/)
+  assert.match(sender, /result\.sendLogged === false/)
 })
 
 test('BR-COMUNICACAO-019 item 9: outside the quiet hours is never outside consent', async () => {
   const denied = fakeDrive({ push_allowed: { data: false, error: null } })
   const deliver = deliverSpy(true)
   const result = await gate.sendThroughPushGate(denied, gate.pushGateRequest(USER, 'trip_reminder'), deliver.fn)
-  assert.deepEqual(result, { outcome: 'denied', campaignRecorded: null })
+  assert.deepEqual(result, { outcome: 'denied', campaignRecorded: null, sendLogged: null })
   assert.equal(deliver.count, 0)
 })
 

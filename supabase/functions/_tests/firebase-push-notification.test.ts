@@ -345,14 +345,18 @@ Deno.test('BR-COMUNICACAO-019 3.r.4, 3.r.7 (#1182): push on writes one Correio r
   assertEquals(deliveryWrites(), []);
 });
 
-Deno.test('#1316: the welcome campaign switched off writes no row and sends nothing', async () => {
+Deno.test('BR-COMUNICACAO-019 12.j, 3.r.4 (#1316): the welcome campaign switched off still writes the row, marked CAMPAIGN_OFF, and pushes nothing', async () => {
   setWelcome(TOKENS, 'pt');
   scenario.rpcs = { ...scenario.rpcs, push_campaign_bundle: bundleAnswer(bundleOf('account_welcome', WELCOME_TEXTS, { is_active: false })) };
   scriptFcm([accepted]);
   const { status, body } = await postWelcome({ user_id: USER });
   assertEquals([status, body], [200, { outcome: 'campaign_off' }]);
-  assertEquals([inboxInserts(), fcmSends()], [[], []]);
-  assert(!scenario.calls.includes('rpc:push_allowed'));
+  const rows = inboxInserts();
+  assertEquals(rows.map((r) => [r.type, r.title, r.body, r.delivery_error]), [['account_welcome', 'Boas-vindas ao Tuggi', 'Carta', 'CAMPAIGN_OFF']]);
+  assert(!Number.isNaN(Date.parse(String(rows[0].delivery_failed_at))), 'delivery_failed_at is a timestamp');
+  assertEquals(fcmSends(), []);
+  assert(!scenario.calls.includes('rpc:push_allowed'), 'no push, so the gate is never asked');
+  assert(!scenario.calls.includes('rpc:record_campaign_send'));
 });
 
 Deno.test('BR-COMUNICACAO-019 3.r.4 (#1182): push off writes the row, sends nothing and marks PUSH_NOT_ALLOWED', async () => {
@@ -473,4 +477,68 @@ Deno.test('#1316: a malformed campaign is refused, and a cms_campaign push witho
   const { status, body } = await sendBody({ ...unnamed, push_kind: 'cms_campaign' });
   assertEquals([status, body.error], [400, 'CAMPAIGN_REQUIRED']);
   assertEquals(fcmSends(), []);
+});
+
+/**
+ * Epic #1312, Tech Lead items 7 and 19: "using the app" (BR-COMUNICACAO-019 item 2) is the audience
+ * of the ranking, podium, referral, caravan and gift pushes, not a cap, so the gate still asks it;
+ * and the podium is still written to `drive.push_send_log`, which the summary of 8h reads (3.j.2).
+ */
+function setPodium(active: unknown): void {
+  setDevices([TOKENS[0]]);
+  scenario.rpcs = {
+    unrequested_push_policy: { data: [{ active_window_days: 7 }], error: null },
+    user_active_within_days: { data: active, error: null },
+    push_allowed: { data: true, error: null },
+    record_push_sent: { data: null, error: null },
+    record_campaign_send: { data: null, error: null },
+  };
+}
+
+Deno.test('BR-COMUNICACAO-019 item 2, 3.j (#1316): a podium for someone using the app is asked, sent, then written to push_send_log', async () => {
+  setPodium(true);
+  scriptFcm([accepted]);
+  const { status, body } = await sendBody({ ...routeRevisionBody, push_kind: 'weekly_podium', campaign: CAMPAIGN });
+  assertEquals([status, (body.gate as Record<string, number>).sent], [200, 1]);
+  assertEquals(scenario.calls.filter((c) => c.startsWith('rpc:')), [
+    'rpc:unrequested_push_policy',
+    'rpc:user_active_within_days',
+    'rpc:push_allowed',
+    'rpc:record_campaign_send',
+    'rpc:record_push_sent',
+  ]);
+});
+
+Deno.test('BR-COMUNICACAO-019 item 2, 3.e, 3.j, 3.p, 3.q (#1316): someone not using the app gets no push, and the gate says inactive', async () => {
+  for (const kind of ['ranking_streak_at_risk', 'ranking_rank_at_risk', 'ranking_rank_drop', 'weekly_podium', 'referral_hours_credited', 'caravan_joined', 'hours_gifted']) {
+    setPodium(false);
+    scriptFcm([accepted]);
+    const { status, body } = await sendBody({ ...routeRevisionBody, push_kind: kind });
+    assertEquals([status, (body.gate as Record<string, number>).inactive], [200, 1], kind);
+    assertEquals(fcmSends(), [], kind);
+    assert(!scenario.calls.includes('rpc:push_allowed'), kind);
+    assert(!scenario.calls.includes('rpc:record_push_sent'), kind);
+  }
+});
+
+Deno.test('BR-COMUNICACAO-019 3.j.2 (#1316): only the podium is written to push_send_log; the other kinds ask no activity unless they need it', async () => {
+  for (const kind of ['ranking_rank_drop', 'first_story', 'daily_summary', 'cms_direct']) {
+    setPodium(true);
+    scriptFcm([accepted]);
+    const { body } = await sendBody({ ...routeRevisionBody, push_kind: kind });
+    assertEquals((body.gate as Record<string, number>).sent, 1, kind);
+    assert(!scenario.calls.includes('rpc:record_push_sent'), kind);
+    const asksActivity = scenario.calls.includes('rpc:user_active_within_days');
+    assertEquals(asksActivity, kind === 'ranking_rank_drop', kind);
+  }
+});
+
+Deno.test('BR-COMUNICACAO-019 item 2 (#1316): the window unreadable is not "using the app": nothing leaves', async () => {
+  setPodium(true);
+  scenario.rpcs = { ...scenario.rpcs, unrequested_push_policy: { data: null, error: { code: '57014' } } };
+  scriptFcm([accepted]);
+  const { body } = await sendBody({ ...routeRevisionBody, push_kind: 'weekly_podium' });
+  assertEquals((body.gate as Record<string, number>).gate_error, 1);
+  assertEquals(fcmSends(), []);
+  assert(!scenario.calls.includes('rpc:user_active_within_days'));
 });

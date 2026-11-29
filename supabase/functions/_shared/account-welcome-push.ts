@@ -13,6 +13,10 @@
  * 2. pushes through the one sender (`send`, item 9) with the id of that row, so push and row stay
  *    one message: consent only, outside the quiet hours (3.r.5). The two texts are the campaign's.
  *
+ * The campaign switched off takes only the push (12.j): the row is still written, with the `inbox`
+ * text, and marked `CAMPAIGN_OFF` in `delivery_failed_at`/`delivery_error`, as a row whose push the
+ * gate refused is marked `PUSH_NOT_ALLOWED`. Turning it on later sends no late push (3.r.4).
+ *
  * The push carries no `data.deeplink`: the app opens the Correio, where the letter is. The row
  * carries `tuggi://map`, which the reading screen shows as its button (3.r.7).
  *
@@ -24,11 +28,14 @@
  */
 import { type DriveRpc, singleGateOutcome } from './push-gate.ts';
 import {
+  CAMPAIGN_OFF_DELIVERY_ERROR,
   type CampaignCopy,
   campaignSendField,
   type CampaignSkipReason,
-  readActiveCampaign,
+  logCampaignSkip,
+  readPushCampaignBundle,
   resolveCampaignCopy,
+  resolveVariantCopy,
 } from './push-campaign.ts';
 
 /** `push_kind` of the gate and `type` of the row and of `data.type` (BR-COMUNICACAO-016). */
@@ -70,6 +77,7 @@ export interface AccountWelcomeDeps {
 
 /**
  * - `sent`, `denied`, `not_delivered`, `failed`: the row was written; what happened to the push.
+ * - `campaign_off`: the row was written; the campaign is off, so no push.
  * - `already_welcomed`: the row existed (`23505`); nothing written, nothing pushed.
  * - `no_user`: no such person (`23503`, the row's foreign key).
  * - `inbox_failed`: the row could not be written; nothing pushed, so a push never stands alone.
@@ -118,20 +126,31 @@ export function accountWelcomeSendBody(userId: string, push: CampaignCopy): Reco
 
 /** Writes the row once in a life and pushes the welcome. Never throws. */
 export async function runAccountWelcomePush(deps: AccountWelcomeDeps, userId: string): Promise<AccountWelcomeOutcome> {
-  // Epic #1312: switched off, or without both texts, neither the row nor the push is written, so a
-  // later welcome is not refused by a row that carried nothing.
-  const campaign = await readActiveCampaign(deps.drive, ACCOUNT_WELCOME_KIND, deps.log);
-  if (!campaign.ok) return campaign.reason;
+  // Epic #1312: unreadable, or without the letter of the row, nothing is written, so a later welcome
+  // is not refused by a row that carried nothing. Switched off, the row is still written (12.j).
+  const read = await readPushCampaignBundle(deps.drive, ACCOUNT_WELCOME_KIND);
+  if (!read.ok) {
+    deps.log(`[push-campaign] ${ACCOUNT_WELCOME_KIND} not sent: ${read.reason}${read.code ? ` code=${read.code}` : ''}`);
+    return read.reason;
+  }
+  const off = !read.bundle.isActive;
   const language = await readWelcomeLanguage(deps.db, userId);
-  const push = resolveCampaignCopy(campaign.bundle, ACCOUNT_WELCOME_VARIANTS.push, language);
-  const inboxCopy = resolveCampaignCopy(campaign.bundle, ACCOUNT_WELCOME_VARIANTS.inbox, language);
-  if (!push.ok || !inboxCopy.ok) {
-    const reason = !push.ok ? push.reason : (inboxCopy as { reason: CampaignSkipReason }).reason;
-    deps.log(`[push-campaign] ${ACCOUNT_WELCOME_KIND} not sent: ${reason}`);
-    return reason;
+  const inboxCopy = resolveVariantCopy(read.bundle, ACCOUNT_WELCOME_VARIANTS.inbox, language);
+  if (!inboxCopy.ok) {
+    logCampaignSkip(deps.log, ACCOUNT_WELCOME_KIND, inboxCopy.reason);
+    return inboxCopy.reason;
+  }
+  let push: CampaignCopy | null = null;
+  if (!off) {
+    const resolved = resolveCampaignCopy(read.bundle, ACCOUNT_WELCOME_VARIANTS.push, language);
+    if (!resolved.ok) {
+      logCampaignSkip(deps.log, ACCOUNT_WELCOME_KIND, resolved.reason);
+      return resolved.reason;
+    }
+    push = resolved.copy;
   }
   const inbox = inboxCopy.copy;
-  const lang = push.copy.campaign.language;
+  const lang = inbox.campaign.language;
 
   let rowId: string;
   try {
@@ -145,6 +164,7 @@ export async function runAccountWelcomePush(deps: AccountWelcomeDeps, userId: st
         body: inbox.body,
         data: { type: ACCOUNT_WELCOME_KIND },
         deeplink: ACCOUNT_WELCOME_INBOX_DEEPLINK,
+        ...(off ? { delivery_failed_at: new Date().toISOString(), delivery_error: CAMPAIGN_OFF_DELIVERY_ERROR } : {}),
       })
       .select('id')
       .single();
@@ -171,9 +191,15 @@ export async function runAccountWelcomePush(deps: AccountWelcomeDeps, userId: st
     return 'inbox_failed';
   }
 
+  if (!push) {
+    logCampaignSkip(deps.log, ACCOUNT_WELCOME_KIND, 'campaign_off');
+    deps.log(`[account-welcome] ${lang}: row written, push campaign_off`);
+    return 'campaign_off';
+  }
+
   let outcome: AccountWelcomeOutcome;
   try {
-    const { status, body } = await deps.send(accountWelcomeSendBody(userId, push.copy), { inboxRowId: rowId });
+    const { status, body } = await deps.send(accountWelcomeSendBody(userId, push), { inboxRowId: rowId });
     const gate = singleGateOutcome(body);
     if (status < 200 || status >= 300) outcome = 'failed';
     else if (gate === 'sent') outcome = 'sent';

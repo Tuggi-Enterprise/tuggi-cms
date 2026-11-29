@@ -29,6 +29,7 @@ import {
   parsePushKind,
   PUSH_KINDS,
   pushGateRequest,
+  readActiveWindowDays,
   sendThroughPushGate,
   type PushCampaignSend,
   type PushGateOutcome,
@@ -101,7 +102,7 @@ function stringifyData(data: unknown): Record<string, string> {
 const NO_ACTIVE_TOKEN = 'NO_ACTIVE_TOKEN';
 /** `delivery_error` when the send threw before or around FCM (OAuth exchange, network). */
 const SEND_EXCEPTION = 'SEND_EXCEPTION';
-/** `delivery_error` of an `inboxAlways` row whose push the gate refused: consent off. */
+/** `delivery_error` of an `inboxAlways` row whose push the gate refused: consent off, or not active. */
 const PUSH_NOT_ALLOWED = 'PUSH_NOT_ALLOWED';
 /** `delivery_error` of an `inboxAlways` row whose push the gate could not decide (missing or erroring SQL). */
 const PUSH_GATE_UNAVAILABLE = 'PUSH_GATE_UNAVAILABLE';
@@ -470,9 +471,10 @@ export function createPushSender(supabase: any, requestId: string) {
   };
 
   /**
-   * BR-COMUNICACAO-019 items 5 and 9 (#955, epic #1312): the push goes person by person through
-   * `sendThroughPushGate`, so consent and quiet hours are asked per person and
-   * `record_campaign_send` follows what the provider accepted for that person. `kind = null` is the
+   * BR-COMUNICACAO-019 items 2, 5 and 9 (#955, epic #1312): the push goes person by person through
+   * `sendThroughPushGate`, so "using the app", consent and quiet hours are asked per person and
+   * `record_campaign_send` (and `record_push_sent` for the podium) follows what the provider
+   * accepted for that person. `kind = null` is the
    * partner push, which the rule does not reach ("Não se aplica a: push ao parceiro").
    *
    * `persistInbox`: the inbox row is written only after the gate said yes, because the inbox
@@ -507,6 +509,8 @@ export function createPushSender(supabase: any, requestId: string) {
   };
 
   const driveRpc = supabase.schema('drive');
+  /** `active_window_days`, read once per sender and only when a kind needs "using the app". */
+  let activeWindowDays: number | null | undefined;
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
   const gatedSendToUsers = async (
@@ -537,7 +541,12 @@ export function createPushSender(supabase: any, requestId: string) {
     const stats = { success: 0, failure: 0, errors: [] as string[], aborted: null as string | null };
     let tokenCount = 0;
     let unrecorded = 0;
+    let unlogged = 0;
     if (ids.length === 0) return { stats, tally, tokenCount };
+
+    if (kind && PUSH_KINDS[kind].requiresActive === true && activeWindowDays === undefined) {
+      activeWindowDays = await readActiveWindowDays(driveRpc);
+    }
 
     // The devices of the whole audience, 200 people per read instead of two reads per person.
     const tokensByUser = new Map<string, Set<string>>();
@@ -639,28 +648,31 @@ export function createPushSender(supabase: any, requestId: string) {
           : inboxBeforeGate ? await persistInboxRow(uid) : undefined;
         const result = await sendThroughPushGate(
           driveRpc,
-          pushGateRequest(uid, kind),
+          pushGateRequest(uid, kind, activeWindowDays ?? null),
           () => deliverTo(uid, writtenInboxId),
           opts.campaign ?? null
         );
         tally[result.outcome] += 1;
         // `deliverTo` never ran for these outcomes, so the row written before the gate says why.
         if (writtenInboxId) {
-          if (result.outcome === 'denied') {
+          if (result.outcome === 'denied' || result.outcome === 'inactive') {
             await recordDeliveryFailure(writtenInboxId, [PUSH_NOT_ALLOWED]);
           } else if (result.outcome === 'gate_missing' || result.outcome === 'gate_error') {
             await recordDeliveryFailure(writtenInboxId, [PUSH_GATE_UNAVAILABLE]);
           }
         }
         if (result.campaignRecorded === false) unrecorded += 1;
+        if (result.sendLogged === false) unlogged += 1;
       }));
     }
 
     // Counts only, never an id (BR-USUARIO-043). `denied` is consent or quiet hours: the SQL answers
     // a boolean. `unrecorded`: sent pushes of a campaign that `record_campaign_send` did not keep.
+    // `unlogged`: sent podiums that `record_push_sent` did not keep, so the summary may also leave.
     console.log(
       `[${requestId}] 🚦 push gate kind=${kind ?? 'partner'} ${JSON.stringify(tally)}` +
-      (unrecorded > 0 ? ` unrecorded=${unrecorded}` : '')
+      (unrecorded > 0 ? ` unrecorded=${unrecorded}` : '') +
+      (unlogged > 0 ? ` unlogged=${unlogged}` : '')
     );
     if (tally.gate_missing > 0) {
       console.warn(
