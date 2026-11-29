@@ -41,6 +41,7 @@ import {
   SIDEBAR_TITLE,
   SPINNER,
   STATE_PANEL,
+  TABLE_ROW,
   TOOLBAR,
   TOOLBAR_COUNT,
   TOOLBAR_LABEL,
@@ -80,8 +81,6 @@ const ACTIONS = [
 const ENTITIES = ['AUTH', 'USER', 'POI']
 
 const EMPTY_FILTERS = { user_email: '', action: '', entity: '', from: '', to: '' }
-
-const ROW = 'border-t border-gray-100 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/50'
 
 /** One line of the entry record: the label and the value, which wraps instead of overflowing. */
 function Fact({ label, value }: { label: string; value: string | null }) {
@@ -383,7 +382,7 @@ export function AdminAuditLogsPageContent() {
                     </thead>
                     <tbody>
                       {logs.map((log) => (
-                        <tr key={log.id} className={ROW}>
+                        <tr key={log.id} className={TABLE_ROW}>
                           <th scope="row" className={cn(ROW_HEAD, 'whitespace-nowrap text-sm font-normal text-gray-800 dark:text-gray-200')}>
                             {new Date(log.created_at).toLocaleString()}
                           </th>

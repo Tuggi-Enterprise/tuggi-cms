@@ -31,6 +31,7 @@ import {
   SECONDARY_ACTION,
   SPINNER,
   STATE_PANEL,
+  TABLE_ROW,
   TAG,
   TOOLBAR,
   TOOLBAR_COUNT,
@@ -60,8 +61,6 @@ const LIST_PATH = '/admin/push-campaigns'
 /** The band row (spec 10.2): the card title of the report, larger and darker than a column head. */
 const BAND =
   'bg-white/95 px-3 pb-2 pt-5 text-left text-xs font-black uppercase tracking-widest text-gray-700 dark:bg-gray-900/95 dark:text-gray-300'
-const ROW = 'group cursor-pointer border-t border-gray-100 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/50'
-
 /** Opens with the rate beside it only from the base of 30 sends (DS-COMPONENTE-100); null is "no data". */
 export function OpenedValue({ sent, opened, t, locale }: { sent: number | null; opened: number | null; t: Translate; locale: string }) {
   const number = new Intl.NumberFormat(locale)
@@ -147,7 +146,7 @@ export function PushCampaignListContent() {
   const row = (campaign: PushCampaignRow) => {
     const name = campaignName(t, campaign)
     return (
-      <tr key={campaign.id} onClick={() => open(campaign.id)} className={ROW}>
+      <tr key={campaign.id} onClick={() => open(campaign.id)} className={cn(TABLE_ROW, 'group cursor-pointer')}>
         <th
           scope="row"
           className={`${ROW_HEAD} max-w-[170px] whitespace-normal font-normal sm:max-w-none group-hover:bg-gray-50 dark:group-hover:bg-gray-800/50`}

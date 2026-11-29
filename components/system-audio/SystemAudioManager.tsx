@@ -3,13 +3,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Languages, Loader2, Play, RefreshCw, Trash2, Volume2, Wand2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Select } from '@/components/ui/select'
-import { Textarea } from '@/components/ui/textarea'
-import { Checkbox } from '@/components/ui/checkbox'
 import { cn } from '@/lib/utils'
-import { ICON_BOX, PAGE, PAGE_COLUMN, PAGE_TITLE, SECTION_CARD, SECTION_TITLE, TOOLBAR, TOOLBAR_ROW } from '@/components/ui/page-shell'
+import {
+  CHECKBOX,
+  FIELD_INPUT,
+  FIELD_LABEL,
+  ICON_BOX,
+  PAGE,
+  PAGE_COLUMN,
+  PAGE_TITLE,
+  SECTION_CARD,
+  SECTION_TITLE,
+  TOOLBAR,
+  TOOLBAR_ROW,
+} from '@/components/ui/page-shell'
 import {
   deleteSystemAudio,
   fetchInventory,
@@ -363,17 +370,18 @@ export function SystemAudioManager() {
 
           {deleteTarget && (
             <div className={cn(SECTION_CARD, 'space-y-3 border-red-300 dark:border-red-900')}>
-                <div className="text-sm">
+                <label htmlFor="system-audio-delete-confirm" className="block text-sm">
                   Apagar <code className="font-semibold">{deleteTarget}</code>. Quem já tem o app
                   continua tocando o que está em cache; quando o cache cair, o clipe some até ser
                   gerado de novo. Digite <code>{fileNameOf(deleteTarget)}</code> para confirmar.
-                </div>
+                </label>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Input
+                  <input
+                    id="system-audio-delete-confirm"
                     value={deleteTyped}
                     onChange={(e) => setDeleteTyped(e.target.value)}
                     placeholder={fileNameOf(deleteTarget)}
-                    className="max-w-sm"
+                    className={cn(FIELD_INPUT, 'max-w-sm')}
                   />
                   <Button
                     variant="destructive"
@@ -398,25 +406,38 @@ export function SystemAudioManager() {
             <h2 id="system-audio-voice" className={SECTION_TITLE}>Voz</h2>
             <div className="grid gap-4 md:grid-cols-3">
               <div>
-                <Label>Tipo de voz</Label>
-                <Select value={tier} onValueChange={(v) => setTier(v as VoiceTier)}>
+                <label htmlFor="system-audio-tier" className={FIELD_LABEL}>Tipo de voz</label>
+                <select
+                  id="system-audio-tier"
+                  value={tier}
+                  onChange={(e) => setTier(e.target.value as VoiceTier)}
+                  className={FIELD_INPUT}
+                >
                   <option value="hd">Áudio 3D (Chirp 3: HD)</option>
                   <option value="legacy">Áudio atual (Neural2 / WaveNet)</option>
-                </Select>
+                </select>
               </div>
 
               <div>
-                <Label>Altura</Label>
-                <Select value={String(targetLufs)} onValueChange={(v) => setTargetLufs(Number(v))}>
+                <label htmlFor="system-audio-loudness" className={FIELD_LABEL}>Altura</label>
+                <select
+                  id="system-audio-loudness"
+                  value={String(targetLufs)}
+                  onChange={(e) => setTargetLufs(Number(e.target.value))}
+                  className={FIELD_INPUT}
+                >
                   <option value="-16">−16 LUFS · discreto</option>
                   <option value="-14">−14 LUFS · Spotify &quot;Normal&quot; (padrão)</option>
                   <option value="-11">−11 LUFS · Spotify &quot;Loud&quot;, para estrada</option>
-                </Select>
+                </select>
               </div>
 
               <div>
-                <Label>Velocidade ({speakingRate.toFixed(2)}×)</Label>
+                <label htmlFor="system-audio-rate" className={FIELD_LABEL}>
+                  Velocidade ({speakingRate.toFixed(2)}×)
+                </label>
                 <input
+                  id="system-audio-rate"
                   type="range"
                   min={0.75}
                   max={1.3}
@@ -436,8 +457,15 @@ export function SystemAudioManager() {
 
                     return (
                       <div key={gender}>
-                        <Label>Voz {gender === 'male' ? 'masculina' : 'feminina'}</Label>
-                        <Select value={value} onValueChange={setValue}>
+                        <label htmlFor={`system-audio-voice-${gender}`} className={FIELD_LABEL}>
+                          Voz {gender === 'male' ? 'masculina' : 'feminina'}
+                        </label>
+                        <select
+                          id={`system-audio-voice-${gender}`}
+                          value={value}
+                          onChange={(e) => setValue(e.target.value)}
+                          className={FIELD_INPUT}
+                        >
                           <option value="">
                             Automática — recomendada por idioma
                             {suggested ? ` (${inspectLocale}: ${suggested})` : ''}
@@ -449,7 +477,7 @@ export function SystemAudioManager() {
                                 {v.name}
                               </option>
                             ))}
-                        </Select>
+                        </select>
                       </div>
                     )
                   })}
@@ -462,14 +490,16 @@ export function SystemAudioManager() {
               )}
 
               <div className="flex items-end gap-2">
-                <Checkbox
+                <input
                   id="effects-profile"
+                  type="checkbox"
                   checked={effectsProfile}
-                  onCheckedChange={(v: boolean) => setEffectsProfile(Boolean(v))}
+                  onChange={(e) => setEffectsProfile(e.target.checked)}
+                  className={CHECKBOX}
                 />
-                <Label htmlFor="effects-profile" className="mb-0">
+                <label htmlFor="effects-profile" className="text-sm font-medium text-gray-700 dark:text-gray-200">
                   Perfil automotivo (EQ de som de carro)
-                </Label>
+                </label>
               </div>
             </div>
           </section>
@@ -479,22 +509,25 @@ export function SystemAudioManager() {
               <Languages className="h-4 w-4 text-tuggi-blue" aria-hidden="true" /> Idiomas e vozes
             </h2>
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-4">
-                <Label className="mb-0 text-xs text-gray-500">Gerar nas vozes</Label>
+              <div role="group" aria-labelledby="system-audio-genders" className="flex flex-wrap items-center gap-4">
+                <span id="system-audio-genders" className={cn(FIELD_LABEL, 'mb-0')}>Gerar nas vozes</span>
                 {genders.map((gender) => (
                   <div key={gender} className="flex items-center gap-2">
-                    <Checkbox
+                    <input
                       id={`gender-${gender}`}
+                      type="checkbox"
                       checked={selectedGenders.includes(gender)}
-                      onCheckedChange={(v: boolean) =>
+                      onChange={(e) => {
+                        const checked = e.target.checked
                         setSelectedGenders((prev) =>
-                          v ? [...prev, gender] : prev.filter((g) => g !== gender)
+                          checked ? [...prev, gender] : prev.filter((g) => g !== gender)
                         )
-                      }
+                      }}
+                      className={CHECKBOX}
                     />
-                    <Label htmlFor={`gender-${gender}`} className="mb-0 text-sm capitalize">
+                    <label htmlFor={`gender-${gender}`} className="text-sm font-medium capitalize text-gray-700 dark:text-gray-200">
                       {gender === 'male' ? 'Masculina' : 'Feminina'}
-                    </Label>
+                    </label>
                   </div>
                 ))}
                 {selectedGenders.length === 0 && (
@@ -563,14 +596,16 @@ export function SystemAudioManager() {
                     Nenhum
                   </button>
                   <div className="flex items-center gap-2">
-                    <Checkbox
+                    <input
                       id="overwrite"
+                      type="checkbox"
                       checked={overwrite}
-                      onCheckedChange={(v: boolean) => setOverwrite(Boolean(v))}
+                      onChange={(e) => setOverwrite(e.target.checked)}
+                      className={CHECKBOX}
                     />
-                    <Label htmlFor="overwrite" className="mb-0 text-xs">
+                    <label htmlFor="overwrite" className="text-xs font-medium text-gray-700 dark:text-gray-200">
                       Regerar o que já existe
-                    </Label>
+                    </label>
                   </div>
                 </div>
               </div>
@@ -608,15 +643,22 @@ export function SystemAudioManager() {
               )}
 
               <div className="flex items-center gap-3">
-                <Label className="mb-0 shrink-0 text-xs text-gray-500">Ouvir o idioma</Label>
-                <Select value={inspectLocale} onValueChange={setInspectLocale} className="max-w-xs">
+                <label htmlFor="system-audio-inspect-locale" className={cn(FIELD_LABEL, 'mb-0 shrink-0')}>
+                  Ouvir o idioma
+                </label>
+                <select
+                  id="system-audio-inspect-locale"
+                  value={inspectLocale}
+                  onChange={(e) => setInspectLocale(e.target.value)}
+                  className={cn(FIELD_INPUT, 'max-w-xs')}
+                >
                   {localesInfo.map((l) => (
                     <option key={l.locale} value={l.locale}>
                       {localeDisplay(l.locale).flag} {l.locale}
                       {l.hdAvailable ? '' : ' (sem áudio 3D)'}
                     </option>
                   ))}
-                </Select>
+                </select>
               </div>
             </div>
           </section>
@@ -773,9 +815,13 @@ export function SystemAudioManager() {
 
                       {openScript === script.key && (
                         <div className="mt-3 space-y-2">
-                          <Label>Texto base ({sourceLocale})</Label>
-                          <Textarea
+                          <label htmlFor={`system-audio-text-${script.key}`} className={FIELD_LABEL}>
+                            Texto base ({sourceLocale})
+                          </label>
+                          <textarea
+                            id={`system-audio-text-${script.key}`}
                             rows={3}
+                            className={cn(FIELD_INPUT, 'resize-none')}
                             value={textDraft[script.key] ?? ''}
                             onChange={(e) =>
                               setTextDraft((prev) => ({ ...prev, [script.key]: e.target.value }))

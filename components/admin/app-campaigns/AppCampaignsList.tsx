@@ -33,6 +33,7 @@ import {
   SPINNER,
   STATE_PANEL,
   STATUS_PILL,
+  TABLE_ROW,
   TOOLBAR,
   TOOLBAR_COUNT,
   TOOLBAR_LABEL,
@@ -57,8 +58,6 @@ const STATUS_TONE: Record<CampaignStatus, string> = {
   ended: STATUS_PILL.pending,
   off: STATUS_PILL.off,
 }
-
-const ROW = 'group cursor-pointer border-t border-gray-100 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/50'
 
 function formatDateTime(iso: string | null): string | null {
   return iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : null
@@ -164,7 +163,7 @@ export function AppCampaignsList({
                 {campaigns.map((c) => {
                   const status = campaignStatus(c)
                   return (
-                    <tr key={c.id} className={ROW} onClick={() => onEdit(c)} title={t('clickToEdit')}>
+                    <tr key={c.id} className={cn(TABLE_ROW, 'group cursor-pointer')} onClick={() => onEdit(c)} title={t('clickToEdit')}>
                       <th
                         scope="row"
                         className={cn(ROW_HEAD, 'max-w-[200px] whitespace-normal font-normal sm:max-w-none group-hover:bg-gray-50 dark:group-hover:bg-gray-800/50')}

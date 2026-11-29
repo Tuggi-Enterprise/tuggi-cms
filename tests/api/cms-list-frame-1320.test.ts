@@ -308,6 +308,45 @@ test('system audio draws its sections in SECTION_CARD, never the legacy Card', (
 })
 
 /**
+ * The leftovers of the pattern (section 9.1). The fields of system audio are the record's own
+ * (section 2, Campos): `FIELD_LABEL` with `htmlFor` over `FIELD_INPUT`, native boxes in `CHECKBOX`,
+ * never the third field drawing of `components/ui`. Every label points at a control that exists.
+ */
+test('system audio: its fields in FIELD_* and CHECKBOX, every label tied to its control by htmlFor', () => {
+  const source = read('components/system-audio/SystemAudioManager.tsx')
+  assert.doesNotMatch(source, /components\/ui\/(input|select|checkbox|label|textarea)'/)
+  assert.doesNotMatch(source, /<(Input|Select|Checkbox|Label|Textarea)\b/)
+  const labelFor = [...source.matchAll(/<label htmlFor=(?:"([^"]+)"|\{`([^`]+)`\})/g)].map((m) => m[1] ?? m[2])
+  assert.equal(labelFor.length, 10, 'a field lost its label')
+  for (const id of labelFor) {
+    const quoted = id.includes('${') ? `id={\`${id}\`}` : `id="${id}"`
+    assert.ok(source.includes(quoted), `label for ${id} points at no control`)
+  }
+  assert.ok((source.match(/className=\{(cn\()?FIELD_INPUT\b/g)?.length ?? 0) >= 6, 'a select or text field left the record drawing')
+  assert.equal(source.match(/type="checkbox"\s*checked=\{[^}]+\}\s*onChange=[\s\S]*?className=\{CHECKBOX\}/g)?.length, 3)
+  assert.match(source, /onChange=\{\(e\) => setEffectsProfile\(e\.target\.checked\)\}/)
+  assert.match(source, /onChange=\{\(e\) => setOverwrite\(e\.target\.checked\)\}/)
+})
+
+test('the audit log and the two campaign lists draw their rows with TABLE_ROW, not a local copy of it', () => {
+  for (const file of [
+    'components/admin/AdminAuditLogsPageContent.tsx',
+    'components/admin/app-campaigns/AppCampaignsList.tsx',
+    'components/admin/push-campaigns/PushCampaignListContent.tsx',
+  ]) {
+    const source = read(file)
+    assert.doesNotMatch(source, /const ROW\b/, `${file}: a local ROW is back`)
+    assert.doesNotMatch(source, new RegExp(shell.TABLE_ROW.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')), `${file}: the row string is written by hand`)
+    assert.match(source, /^\s+TABLE_ROW,$/m, `${file}: TABLE_ROW not imported from page-shell`)
+  }
+  assert.match(read('components/admin/AdminAuditLogsPageContent.tsx'), /<tr key=\{log\.id\} className=\{TABLE_ROW\}>/)
+  // The campaign rows open the record, so they add the pointer and the group of the hover.
+  for (const file of ['components/admin/app-campaigns/AppCampaignsList.tsx', 'components/admin/push-campaigns/PushCampaignListContent.tsx']) {
+    assert.match(read(file), /className=\{cn\(TABLE_ROW, 'group cursor-pointer'\)\}/)
+  }
+})
+
+/**
  * #1320 lote 4b. The tools (map of points, visualizers) sit in the tool frame of
  * section 3: the report frame and `h1`, the tool's own content. The ones with a map at
  * `height="100%"` put it in `TOOL_CANVAS` / `TOOL_MAP`, which write the height down: without
