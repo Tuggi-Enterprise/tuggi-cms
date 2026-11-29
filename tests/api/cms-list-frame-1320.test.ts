@@ -308,7 +308,7 @@ test('system audio draws its sections in SECTION_CARD, never the legacy Card', (
 })
 
 /**
- * #1320 lote 4b. The tools (importers, map of points, visualizers) sit in the tool frame of
+ * #1320 lote 4b. The tools (map of points, visualizers) sit in the tool frame of
  * section 3: the report frame and `h1`, the tool's own content. The ones with a map at
  * `height="100%"` put it in `TOOL_CANVAS` / `TOOL_MAP`, which write the height down: without
  * it the map collapses to nothing. The contract and the proposal conference are records
@@ -316,19 +316,12 @@ test('system audio draws its sections in SECTION_CARD, never the legacy Card', (
  */
 const TOOLS = [
   'app/[locale]/admin/poi-trigger-map/page.tsx',
-  'app/[locale]/poi-importer/page.tsx',
-  'components/osm-importer/OSMImporterOptimized.tsx',
   'app/[locale]/trail-visualization/page.tsx',
   'app/[locale]/trigger-points-single/page.tsx',
-  // #1320 lote 7b: the migration of POIs from homolog to core.
-  'app/[locale]/poi-processing/page.tsx',
 ]
 const TOOL_GROUPS = [
-  'app/[locale]/poi-importer/layout.tsx',
-  'app/[locale]/osm-importer/layout.tsx',
   'app/[locale]/trail-visualization/layout.tsx',
   'app/[locale]/trigger-points-single/layout.tsx',
-  'app/[locale]/poi-processing/layout.tsx',
 ]
 /** The legacy frames the tools leave: the old grounds, the 3xl title, the container, the legacy card. */
 const TOOL_LOSERS =
@@ -355,13 +348,10 @@ for (const file of TOOLS) {
 }
 
 test('the tools whose map fills its box have a height written for it', () => {
-  for (const file of ['app/[locale]/admin/poi-trigger-map/page.tsx', 'components/osm-importer/OSMImporterOptimized.tsx']) {
-    const source = read(file)
-    assert.match(source, /<WidgetCard padded=\{false\} className=\{(cn\()?TOOL_CANVAS/, `${file}: no tool canvas`)
-    assert.match(source, /className=\{(cn\()?TOOL_MAP/, `${file}: the map has no height of its own below lg`)
-  }
-  assert.match(read('app/[locale]/poi-importer/page.tsx'), /<WidgetCard padded=\{false\} className=\{TOOL_CANVAS\}>/)
-  assert.match(read('components/poi-importer/POIImporter.tsx'), /className=\{cn\(TOOL_MAP,/)
+  const file = 'app/[locale]/admin/poi-trigger-map/page.tsx'
+  const source = read(file)
+  assert.match(source, /<WidgetCard padded=\{false\} className=\{(cn\()?TOOL_CANVAS/, `${file}: no tool canvas`)
+  assert.match(source, /className=\{(cn\()?TOOL_MAP/, `${file}: the map has no height of its own below lg`)
   // The two with a fixed map height keep it: TrailMap at 600 px, TriggerPointsMap in its own h-96.
   assert.match(read('app/[locale]/trail-visualization/page.tsx'), /height="600px"/)
   assert.match(read('components/trigger-points/TriggerPointsMap.tsx'), /className="h-96 /)
@@ -375,12 +365,6 @@ for (const file of TOOL_GROUPS) {
     assert.doesNotMatch(source, /min-h-screen|pt-16/)
   })
 }
-
-test('the POI importer page no longer mounts the Header inside its own width', () => {
-  const source = read('app/[locale]/poi-importer/page.tsx')
-  assert.doesNotMatch(source, /ui\/Header'/)
-  assert.doesNotMatch(source, /cms-width/)
-})
 
 const RECORDS = [
   'components/admin/contract/ContractManager.tsx',
@@ -1064,30 +1048,6 @@ test('push: the send still opens the confirmation under the same guard, the audi
   const audience = read('components/marketing/shared/AudienceFilter.tsx')
   assert.match(audience, /<section className=\{SECTION_CARD\}>/)
   assert.doesNotMatch(audience, /components\/ui\/card'|tuggi-purple/)
-})
-
-/**
- * #1320 lote 7b. `poi-processing` is a tool (section 3): the report frame and `h1`, the tool's own
- * content in `WidgetCard`, the filters labelled and in the select of the pattern, the results in
- * the dense table. The run is the one it was: the same start, the same cancel, the same hook.
- */
-test('poi-processing: cards, labelled filters and the dense table of results, the run untouched', () => {
-  const source = read('app/[locale]/poi-processing/page.tsx')
-  assert.ok((source.match(/<WidgetCard padded=\{false\}/g)?.length ?? 0) >= 7, 'a hand-written card is left')
-  for (const id of ['country', 'state', 'city', 'status', 'batch']) {
-    assert.match(source, new RegExp(`<label htmlFor="poi-processing-${id}"`), `${id} without a label`)
-    assert.match(source, new RegExp(`id="poi-processing-${id}"`), `${id} select without its id`)
-  }
-  assert.equal(source.match(/className=\{cn\(SIDEBAR_SELECT, /g)?.length, 5)
-  assert.equal(source.match(/className=\{CHECKBOX\}/g)?.length, 3)
-  assert.match(source, /aria-expanded=\{showAdvancedOptions\}/)
-  assert.match(source, /<DenseTableScroller label=\{t\('results\.title'\)\}>/)
-  assert.match(source, /<th scope="row" className=\{cn\(ROW_HEAD,/)
-  assert.match(source, /onClick=\{\(\) => startMigration\(\)\}\s*disabled=\{isLoading\}\s*className=\{cn\(PRIMARY_ACTION,/)
-  assert.match(source, /onClick=\{\(\) => cancelProcessing\(\)\}/)
-  assert.match(source, /usePOIProcessing\(/)
-  assert.doesNotMatch(source, /bg-gradient|bg-clip-text|text-3xl|container mx-auto|max-w-6xl/, 'the legacy frame')
-  assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
 })
 
 /**

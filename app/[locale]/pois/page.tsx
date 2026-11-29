@@ -7,7 +7,6 @@ import {
   MapPin, CheckCircle, FileText, Search, Filter, Plus, Grid, List, Map,
   Trash2, Eye, ChevronLeft, ChevronRight, RotateCcw, Target, Volume2, Clock, Edit, XCircle, Calendar, Users, X
 } from 'lucide-react'
-import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { useQueryClient } from '@tanstack/react-query'
 
@@ -94,7 +93,7 @@ function POIListWithSearchParams() {
   const supabase = useSupabaseClient()
   const queryClient = useQueryClient()
   const t = useTranslations('POIManagement')
-  const { role: cmsUserRole, isAdmin, canEdit, canManagePois, isCoordinator, isLoading: cmsUserLoading } = useCmsUser()
+  const { isAdmin, canEdit, canManagePois, isCoordinator, isLoading: cmsUserLoading } = useCmsUser()
 
   // Coordenador não acessa POIs (gerencia afiliados) → manda para "Minha rede".
   // Mantém o menu escondido e o acesso por URL consistentes. useLocalizedRouter resolve
@@ -143,9 +142,6 @@ function POIListWithSearchParams() {
       queryClient.refetchQueries({ queryKey: ['pois'], exact: false, type: 'active' }),
       queryClient.refetchQueries({ queryKey: ['map-pois'], exact: false, type: 'active' }),
       queryClient.refetchQueries({ queryKey: ['pois-with-triggers'], exact: false, type: 'active' }),
-      queryClient.refetchQueries({ queryKey: ['osm-pois'], exact: false, type: 'active' }),
-      queryClient.refetchQueries({ queryKey: ['osm-map-pois'], exact: false, type: 'active' }),
-      queryClient.refetchQueries({ queryKey: ['osm-filter-options'], exact: false, type: 'active' }),
     ])
   }, [queryClient])
 
@@ -1159,16 +1155,6 @@ function POIListWithSearchParams() {
                         <Plus className="h-3.5 w-3.5" />
                         {t('add_manually')}
                       </button>
-                    )}
-
-                    {cmsUserRole === 'admin' && (
-                      <Link
-                        href="/poi-importer"
-                        className="flex items-center gap-2 px-5 py-2.5 rounded-2xl font-semibold text-xs bg-green-600 text-white hover:bg-green-600/90 shadow-lg shadow-green-600/20 transition-all duration-300"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        {t('import_pois')}
-                      </Link>
                     )}
                   </div>
                   

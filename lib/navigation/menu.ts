@@ -86,7 +86,6 @@ import {
   ThumbsDown,
   Trophy,
   Flag,
-  Upload,
   UserCog,
   Users,
   Volume2,
@@ -214,14 +213,6 @@ function catalogue(): { basic: NavEntry[]; modules: NavEntry[] } {
               item('/dashboard/system-audio', 'system_audio', Volume2),
               // Os votos dos turistas nas histórias (#950, BR-CONTEUDO-009 item 5): o que corrigir no texto.
               item('/admin/story-feedback', 'story_feedback', ThumbsDown),
-            ],
-          },
-          {
-            labelKey: 'section_ingest',
-            items: [
-              item('/osm-importer', 'osm_importer', Database),
-              item('/poi-importer', 'poi_fetching', Upload),
-              item('/poi-processing', 'poi_migration', Database),
             ],
           },
           {

@@ -13,7 +13,6 @@
 
 import { describe, it, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 
 const ATTRACTION_ID = '22222222-2222-2222-2222-222222222222'
 
@@ -148,48 +147,5 @@ describe('multi-language audio step (#157, BR-IDIOMA-001)', () => {
     await pipeline.executeMultiLanguageAudioStep(ATTRACTION_ID, ['EN-US', 'en-us', ' es-es '], 'male')
 
     assert.deepEqual(requests.map(r => r.targetLanguage), ['en-us', 'es-es'])
-  })
-})
-
-describe('language tags offered by the POI processing screen (BR-IDIOMA-001)', () => {
-  /** String literals of a `code: '...'`-shaped list, in file order. */
-  function extractCodes(source: string, arrayName: string): string[] {
-    const block = source.slice(source.indexOf(`${arrayName} = [`))
-    const end = block.indexOf(']')
-    return [...block.slice(0, end).matchAll(/code:\s*'([^']+)'/g)].map(m => m[1])
-  }
-
-  it('offers only tags the Edge Function zod gate accepts', () => {
-    const screen = readFileSync(
-      new URL('../../app/[locale]/poi-processing/page.tsx', import.meta.url),
-      'utf8'
-    )
-    const schemas = readFileSync(
-      new URL('../../supabase/functions/_shared/validation-schemas.ts', import.meta.url),
-      'utf8'
-    )
-
-    const offered = extractCodes(screen, 'const LANGUAGES')
-    const accepted = [
-      ...schemas
-        .slice(schemas.indexOf('const LANGUAGE_CODES = ['))
-        .slice(0, schemas.slice(schemas.indexOf('const LANGUAGE_CODES = [')).indexOf(']'))
-        .matchAll(/"([a-z-]+)"/g),
-    ].map(m => m[1])
-
-    // A ruler that finds nothing passes for the wrong reason: prove both lists were read.
-    assert.equal(offered.length, 12, 'the screen offers the 12 content languages of BR-IDIOMA-001')
-    assert.ok(accepted.length >= 20, `zod language enum not parsed (${accepted.length} entries)`)
-
-    const rejected = offered.filter(code => !accepted.includes(code))
-    assert.deepEqual(
-      rejected,
-      [],
-      `these tags take 400 at the Edge Function and the operator only sees "failed": ${rejected.join(', ')}`
-    )
-    assert.ok(
-      offered.includes('en-gb'),
-      'British English is en-gb — UK is a reserved synonym of GB, absent from the IANA registry (RFC 5646 §2.2.4)'
-    )
   })
 })

@@ -624,9 +624,6 @@ export function POIDetailsModal({ poi, isOpen, onClose, onUpdate, onPOIUpdated, 
       queryClient.refetchQueries({ queryKey: ['pois'], exact: false, type: 'active' }),
       queryClient.refetchQueries({ queryKey: ['map-pois'], exact: false, type: 'active' }),
       queryClient.refetchQueries({ queryKey: ['pois-with-triggers'], exact: false, type: 'active' }),
-      queryClient.refetchQueries({ queryKey: ['osm-pois'], exact: false, type: 'active' }),
-      queryClient.refetchQueries({ queryKey: ['osm-map-pois'], exact: false, type: 'active' }),
-      queryClient.refetchQueries({ queryKey: ['osm-filter-options'], exact: false, type: 'active' }),
     ])
   }, [queryClient])
 
@@ -634,16 +631,6 @@ export function POIDetailsModal({ poi, isOpen, onClose, onUpdate, onPOIUpdated, 
   const updatePOICacheOptimistically = useCallback((updatedPOI: any) => {
     // Update 'pois' list cache
     queryClient.setQueriesData({ queryKey: ['pois'], exact: false }, (oldData: any) => {
-      if (!oldData || !oldData.data) return oldData
-      
-      return {
-        ...oldData,
-        data: oldData.data.map((p: any) => p.id === updatedPOI.id ? { ...p, ...updatedPOI } : p)
-      }
-    })
-    
-    // Update 'osm-pois' list cache
-    queryClient.setQueriesData({ queryKey: ['osm-pois'], exact: false }, (oldData: any) => {
       if (!oldData || !oldData.data) return oldData
       
       return {

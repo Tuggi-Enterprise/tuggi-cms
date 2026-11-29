@@ -240,10 +240,7 @@ test('o catálogo do admin é exatamente este — apagar um destino tem de doer'
     '/dashboard/system-audio',
     '/events',
     '/finance',
-    '/osm-importer',
     '/places',
-    '/poi-importer',
-    '/poi-processing',
     '/pois',
     '/routes',
     '/trail-visualization',
@@ -271,10 +268,9 @@ test('o módulo responde ANTES do ramo de client, e a ordem importa', () => {
 })
 
 test('prefixo é SEGMENTO, não pedaço de string', () => {
-  // `/poi-importer` começa com `/poi`, e `/client-registration` começa com `/client`. Com
-  // `startsWith` puro, um `client` entraria em `/poi-importer` — que é admin-only.
-  assert.equal(resolveAccess('/poi-importer', CLIENT).kind, 'unauthorized')
-  assert.equal(resolveAccess('/poi-processing', CLIENT).kind, 'unauthorized')
+  // `/pois-export` começa com `/pois`, e `/client-registration` começa com `/client`. Com
+  // `startsWith` puro, um `client` entraria em qualquer caminho que só comece com as letras de `/pois`.
+  assert.equal(resolveAccess('/pois-export', CLIENT).kind, 'unauthorized')
   assert.equal(resolveAccess('/client-registration', CLIENT).kind, 'unauthorized')
   // E o que É segmento continua entrando.
   assert.equal(resolveAccess('/pois', CLIENT).kind, 'allow')
@@ -302,10 +298,10 @@ test('cabeçalho de seção só existe quando há mais de uma seção para separ
       )
     }
   }
-  // Para o admin, `Pontos` tem as três seções e todas nomeadas.
+  // Para o admin, `Pontos` tem duas seções (publicar e diagnóstico), e as duas nomeadas.
   const points = groups(ADMIN).find((g) => g.id === 'points')
   assert.ok(points, 'o grupo de pontos existe para o admin')
-  assert.equal(points!.sections.length, 3)
+  assert.equal(points!.sections.length, 2)
   for (const section of points!.sections) {
     assert.ok(section.labelKey, 'com mais de uma seção, cada uma se nomeia')
   }

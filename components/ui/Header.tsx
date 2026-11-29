@@ -44,8 +44,8 @@ import { LanguageSwitcher } from './LanguageSwitcher'
 /**
  * `pathname` está DENTRO de `href`?
  *
- * Compara por segmento, e não por prefixo de string: sem o `/`, `/pois` acenderia em
- * `/poi-importer`. Antes desta versão os itens de dropdown comparavam com `===`, então em
+ * Compara por segmento, e não por prefixo de string: sem o `/`, um item `/client` acenderia
+ * em `/client-registration`. Antes desta versão os itens de dropdown comparavam com `===`, então em
  * `/pois/abc123`, `/routes/new` ou na ficha de um parceiro NENHUM item acendia — o "você está
  * aqui" sumia justamente nas telas de detalhe, onde o operador passa mais tempo.
  */
