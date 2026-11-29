@@ -150,6 +150,14 @@ export function parseUserRouteTranslation(raw: string, source: UserRouteText): U
   return { name, description: source.description ? description : null, stops }
 }
 
+/**
+ * Whether the language a version was written in (`custom_route_revisions.text_language`, #1334) is
+ * the one asked. A version without it (sent before #1334) is never the same: it is translated.
+ */
+export function isSameLanguage(textLanguage: string | null, targetLanguage: string): boolean {
+  return !!textLanguage && textLanguage.trim().toLowerCase() === targetLanguage.trim().toLowerCase()
+}
+
 /** Translates the version on the air. Never screens, never holds (BR-ROTA-006 item 3, #1106). */
 export async function translateUserRoute(
   route: UserRouteText,

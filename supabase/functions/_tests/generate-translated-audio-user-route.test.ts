@@ -147,3 +147,32 @@ Deno.test('BR-ROTA-006 item 3 (#1106): the batch screens the PENDING version and
   const prompt = fetchBodies[0] ?? '';
   assert(prompt.includes('Pending text'));
 });
+
+Deno.test('BR-ROTA-009 item 2 (#1336): a version written in the asked language is voiced as written, with no model call', async () => {
+  userRoute('active');
+  (scenario.tables.custom_route_revisions as Record<string, unknown>).text_language = 'EN-US';
+  (scenario.tables.custom_routes as Record<string, unknown>).name = 'Seafront route';
+  (scenario.tables.custom_routes as Record<string, unknown>).description = 'Along the beach.';
+  scriptProviders({ name: 'must not be asked' });
+  const response = await handler(request(BODY));
+  const body = await response.json();
+  reset();
+
+  assertEquals(response.status, 200, JSON.stringify(body));
+  assertEquals([body.data.name, body.data.description], ['Seafront route', 'Along the beach.']);
+  assertEquals(fetchCalls.filter((u) => u.includes('generativelanguage')), []);
+  assertEquals(fetchCalls.filter((u) => u.includes('texttospeech')).length, 2, 'route audio and annotation audio');
+});
+
+Deno.test('#1336: a version in another language, or sent before text_language existed, is translated', async () => {
+  for (const textLanguage of ['pt-br', null]) {
+    userRoute('active');
+    (scenario.tables.custom_route_revisions as Record<string, unknown>).text_language = textLanguage;
+    scriptProviders({ name: 'Seafront route', description: 'Along the beach.', stops: [{ ref: ANNOTATION, title: 'Lookout', description: 'View.' }] });
+    const response = await handler(request(BODY));
+    await response.json();
+    reset();
+    assertEquals(response.status, 200);
+    assertEquals(fetchCalls.filter((u) => u.includes('generativelanguage')).length, 1, String(textLanguage));
+  }
+});

@@ -373,3 +373,140 @@ Deno.test('BR-EVENTO-009 item 4 (#1088): a translation written before the hash e
     reset();
   }
 });
+
+// ---------------------------------------------------------------------------------------------
+// #1336, BR-ROTA-010 item 4.a and BR-ROTA-009 item 2: an approved suggestion makes the author's text
+// the original of its language; the generator only voices it, and translates the others from it.
+
+const POI_ID = '55555555-5555-4555-8555-555555555555';
+const AUTHOR_TEXT = 'O mirante fica no fim da trilha do Pontal, dez minutos a pé desde a praia.';
+const OLD_PT_TEXT = 'Do alto do morro dá para ver a baía inteira e as ilhas em fila.';
+const ORIGINAL_EN = {
+  id: 'original-en',
+  updated_at: '2026-01-01T00:00:00Z', // older than 30 days: an author's original is never stale by age
+  facts_pack_json: null,
+  description: 'The lookout sits at the end of the Pontal trail, ten minutes on foot from the beach.',
+  audio_url: null as string | null,
+  generation_meta: { kind: 'author_text', suggestion_id: 'x', corrected: false },
+  name: 'Mirante do Pontal',
+  verification_status: 'approved',
+  is_original: true,
+  generation_kind: 'author_text',
+};
+/** The pt-br row the approval outdated in place: same id, no audio, `updated_at` null. */
+const OUTDATED_PT = {
+  description: OLD_PT_TEXT, facts_pack_json: [{ f: 1 }], language: 'pt-br', is_original: false,
+  generation_kind: 'master_2step', generation_meta: { kind: 'master_2step', outdated_by_suggestion: 'x' },
+};
+
+function authorScenario(asked: Record<string, unknown> | null, candidates: unknown[]) {
+  scenario.user = PERMANENT;
+  scenario.entitlement = { data: [{ state: 'metered' }], error: null };
+  scenario.tables = {
+    attractions: { name: 'Mirante do Pontal', city: 'Paraty', state: 'RJ', country: 'Brazil', entity_kind: 'poi' },
+    attraction_descriptions: (chain: string[]) => {
+      if (isImportedRead(chain)) return [];
+      if (chain.includes('upsert') && chain.includes('single')) return { id: 'written-row' };
+      if (chain.includes('maybeSingle')) return asked;
+      if (chain.includes('neq')) return candidates;
+      return null;
+    },
+  };
+}
+
+const ttsAndGemini = (translation: string) => {
+  network.reply = (url) =>
+    url.includes('texttospeech.googleapis.com')
+      ? new Response(JSON.stringify({ audioContent: btoa('mp3') }), { status: 200 })
+      : geminiText(translation);
+};
+const writtenText = () =>
+  scenario.writes.find((w) =>
+    w.table === 'attraction_descriptions' && w.op === 'upsert' &&
+    (w.values as Record<string, unknown>).description !== '[PROCESSING]'
+  );
+const metaWrite = () =>
+  scenario.writes.find((w) => w.op === 'update' && 'generation_meta' in (w.values as Record<string, unknown>));
+
+Deno.test('BR-ROTA-009 item 2 (#1336): an author original with its voice is a hit, even with no facts and months old', async () => {
+  authorScenario({ ...ORIGINAL_EN, audio_url: 'https://voice.mp3' }, []);
+  ttsAndGemini('must not be asked');
+  try {
+    const response = await handler(request({ poi_id: POI_ID, language: 'en-us', gender: 'male' }));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals(answer.data.description, ORIGINAL_EN.description);
+    assertEquals(answer.data.status, 'hit');
+    assert(!('is_original' in answer.data) && !('generation_kind' in answer.data), JSON.stringify(answer.data));
+    assertEquals(fetchCalls, []);
+    assertEquals(scenario.writes.filter((w) => w.table === 'attraction_descriptions'), []);
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-ROTA-009 item 2 (#1336): an author original without voice, even with force, gets only the TTS of its own text', async () => {
+  authorScenario({ ...ORIGINAL_EN }, [OUTDATED_PT]);
+  ttsAndGemini('A rewritten text the model made up.');
+  try {
+    const response = await handler(request({ poi_id: POI_ID, language: 'en-us', gender: 'male', force: true }));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals((writtenText()?.values as Record<string, unknown>).description, ORIGINAL_EN.description);
+    assert(fetchCalls.some((u) => u.includes('texttospeech.googleapis.com')), JSON.stringify(fetchCalls));
+    const meta = (metaWrite()?.values as { generation_meta: Record<string, unknown> }).generation_meta;
+    assertEquals([meta.kind, meta.source_kind], ['tts_only', 'author_text']);
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-ROTA-010 item 4.a (#1336): an outdated language is translated from the original, never from the outdated pt-br', async () => {
+  const outdatedFr = {
+    id: 'fr-row', updated_at: null, facts_pack_json: [{ f: 1 }], description: 'Du haut de la colline...',
+    audio_url: null, generation_meta: { kind: 'translation', outdated_by_suggestion: 'x' }, name: 'Belvédère',
+    verification_status: 'approved', is_original: false, generation_kind: 'translation',
+  };
+  const originalPt = {
+    description: AUTHOR_TEXT, facts_pack_json: null, language: 'pt-br', is_original: true,
+    generation_kind: 'author_text', generation_meta: { kind: 'tts_only' },
+  };
+  const outdatedDe = {
+    description: 'Vom Hügel aus...', facts_pack_json: [{ f: 1 }], language: 'de-de', is_original: false,
+    generation_kind: 'translation', generation_meta: { outdated_by_suggestion: 'x' },
+  };
+  authorScenario(outdatedFr, [outdatedDe, originalPt]);
+  ttsAndGemini('Le belvédère est au bout du sentier du Pontal.');
+  try {
+    const response = await handler(request({ poi_id: POI_ID, language: 'fr-fr', gender: 'male', generate_audio: false }));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals((writtenText()?.values as Record<string, unknown>).description, 'Le belvédère est au bout du sentier du Pontal.');
+    const sent = fetchBodies.filter((b): b is string => typeof b === 'string');
+    assert(sent.some((b) => b.includes('trilha do Pontal')), 'the original was not the source');
+    assert(sent.every((b) => !b.includes('Vom Hügel') && !b.includes('Du haut de la colline')), 'an outdated row was the source');
+    const meta = (metaWrite()?.values as { generation_meta: Record<string, unknown> }).generation_meta;
+    assertEquals([meta.kind, meta.source_language, meta.source_kind], ['translation', 'pt-br', 'author_text']);
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('#1336: a translation of an author text with its voice is a hit next time, though it has no facts', async () => {
+  const translatedFr = {
+    id: 'fr-row', updated_at: new Date().toISOString(), facts_pack_json: null, description: 'Le belvédère...',
+    audio_url: 'https://fr.mp3', generation_meta: { kind: 'translation', source_kind: 'author_text' }, name: 'Belvédère',
+    verification_status: 'approved', is_original: false, generation_kind: 'translation',
+  };
+  authorScenario(translatedFr, []);
+  ttsAndGemini('must not be asked');
+  try {
+    const response = await handler(request({ poi_id: POI_ID, language: 'fr-fr', gender: 'male' }));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals(answer.data.status, 'hit');
+    assertEquals(fetchCalls, []);
+  } finally {
+    reset();
+  }
+});

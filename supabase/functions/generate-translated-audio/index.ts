@@ -17,8 +17,10 @@ import {
   createProductionRefusedResponse,
 } from '../_shared/content-production-gate.ts';
 import { rebuildReadModel } from '../_shared/read-model.ts';
+import { pickSourceDescription, type TranslationCandidate } from '../_shared/venueComposition.ts';
 import {
   isUserRoute,
+  isSameLanguage,
   annotationTexts,
   annotationNarration,
   translateUserRoute,
@@ -77,22 +79,26 @@ interface GeneratedAudio {
 
 
 
-// Fetch the MOST RECENT description to use as source for translation
+/**
+ * The description every other language is translated from (#1336, BR-ROTA-010 item 4.a): the
+ * original (`is_original`), whatever its language; without one, the most recently updated row that
+ * an approved suggestion did not outdate. Before #1336 it was the most recent row of any kind, and
+ * an approval leaves the outdated rows with `updated_at` null, which a descending order puts first.
+ */
 const getOriginalDescription = async (attractionId: string): Promise<{ description: string, language: string }> => {
-  // Get the most recently updated description for this attraction, regardless of language
   const { data } = await supabaseAdmin
     .schema('core')
     .from('attraction_descriptions')
-    .select('description, language, updated_at')
+    .select('description, language, updated_at, is_original, generation_meta')
     .eq('attraction_id', attractionId)
     // Filter out [PROCESSING] content to avoid getting a lock placeholder
     .neq('description', '[PROCESSING]')
-    .order('updated_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .order('updated_at', { ascending: false, nullsFirst: false })
+    .limit(20);
 
-  if (data?.description) {
-    return { description: data.description, language: data.language };
+  const source = pickSourceDescription(Array.isArray(data) ? (data as TranslationCandidate[]) : []);
+  if (source?.description && source.language) {
+    return { description: source.description, language: source.language };
   }
 
   throw new Error(`No description found for attraction ${attractionId}.`);
@@ -299,16 +305,25 @@ const getRouteData = async (routeId: string): Promise<RouteData> => {
   };
 };
 
-/** The stops of one version (`core.custom_route_revisions.stops`), service role. Throws on a read error. */
-const getRevisionStops = async (revisionId: string): Promise<unknown[]> => {
-  const { data, error } = await supabaseAdmin
+/**
+ * The stops of one version and the language its text was written in (`core.custom_route_revisions`,
+ * `text_language` since #1334; null for a version sent before), service role. Throws on a read error.
+ */
+const getRevisionText = async (revisionId: string): Promise<{ stops: unknown[]; textLanguage: string | null }> => {
+  const read = (columns: string) => supabaseAdmin
     .schema('core')
     .from('custom_route_revisions')
-    .select('stops')
+    .select(columns)
     .eq('id', revisionId)
     .maybeSingle();
+  let { data, error } = await read('stops, text_language');
+  if (error?.code === '42703') ({ data, error } = await read('stops'));
   if (error) throw new Error(`custom_route_revisions read failed: ${error.code}`);
-  return Array.isArray(data?.stops) ? data.stops : [];
+  const row = data as { stops?: unknown; text_language?: unknown } | null;
+  return {
+    stops: Array.isArray(row?.stops) ? row.stops : [],
+    textLanguage: typeof row?.text_language === 'string' && row.text_language ? row.text_language : null,
+  };
 };
 
 /** Upload route audio with a route-specific storage path (includes gender, mirrors POI pattern) */
@@ -511,17 +526,22 @@ const produceRouteTranslation = async (
       // #1106, BR-ROTA-006 item 3 and BR-ROTA-008 item 5: the stored text of the version on the air,
       // never a body override (nobody approves one text and publishes another). No description:
       // the name alone is translated (BR-ROTA-006, edge case "rota sem descrição").
+      const live = routeData.liveRevisionId ? await getRevisionText(routeData.liveRevisionId) : null;
       const source = {
         name: routeData.name,
         description: routeData.description,
-        stops: routeData.liveRevisionId ? annotationTexts(await getRevisionStops(routeData.liveRevisionId)) : [],
+        stops: live ? annotationTexts(live.stops) : [],
       };
-      const translated = await translateUserRoute(
-        source,
-        getLanguageName(targetLanguage),
-        targetLanguage,
-        async (prompt) => (await runGeminiPromptWithUsage(prompt, GEMINI_API_KEY, 8192, 0.2)).text,
-      );
+      // #1334, #1336 (BR-ROTA-009 item 2, BR-ROTA-008 item 5): the version records the language the
+      // author wrote in. That language is the text itself, voiced as written: no model call.
+      const translated = isSameLanguage(live?.textLanguage ?? null, targetLanguage)
+        ? source
+        : await translateUserRoute(
+          source,
+          getLanguageName(targetLanguage),
+          targetLanguage,
+          async (prompt) => (await runGeminiPromptWithUsage(prompt, GEMINI_API_KEY, 8192, 0.2)).text,
+        );
       translatedName = translated.name;
       translatedText = translated.description;
       stops = translated.stops;

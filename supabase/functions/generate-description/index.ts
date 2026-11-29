@@ -42,6 +42,8 @@ import {
     createProductionRefusedResponse,
 } from "../_shared/content-production-gate.ts";
 import {
+    AUTHOR_TEXT_KIND,
+    isAuthorOriginal,
     isComposedWithVenue,
     linkedVenueId,
     resolveVenueContext,
@@ -344,6 +346,14 @@ async function processPOIItem(
      * estado, e o texto que o curador aprovou para de ser trocado por um novo pelas costas.
      */
     let cachedForAudioOnly: { description: string; facts_pack_json: any } | null = null;
+    /**
+     * #1336, BR-ROTA-009 item 2 and BR-ROTA-010 item 4.a: the stored text is an author's original,
+     * or a translation of one. The original is only voiced, even with `force`, and never goes stale
+     * by age; `storedFromAuthor` keeps the mark on the trail of a TTS-only pass, so a translation
+     * of an author's text (no facts to count) is still a cache hit the next time.
+     */
+    let keepStoredText = false;
+    let storedFromAuthor = false;
 
     /**
      * A LINHA COMO ELA ESTAVA ANTES DO LOCK — para devolvê-la se a geração falhar.
@@ -383,7 +393,7 @@ async function processPOIItem(
             // `generation_meta` entra na mesma query (custo zero) porque é a única
             // coisa que distingue uma descrição de evento composta com o anfitrião
             // de uma escrita quando ele ainda não estava vinculado — BR-EVENTO-002.
-            .select("updated_at, facts_pack_json, description, audio_url, id, generation_meta, name, verification_status")
+            .select("updated_at, facts_pack_json, description, audio_url, id, generation_meta, name, verification_status, is_original, generation_kind")
             .eq("attraction_id", poi_id)
             .eq("language", language)
             .eq("gender", gender)
@@ -398,8 +408,13 @@ async function processPOIItem(
             if (
                 existing.description && existing.description !== "[PROCESSING]"
             ) {
+                // #1336: an author's original is the text itself, never stale by age. A row an approved
+                // suggestion outdated has `updated_at` null, so it reads stale here and is redone.
+                const authorOriginal = isAuthorOriginal(existing);
+                storedFromAuthor = authorOriginal ||
+                    (existing.generation_meta as { source_kind?: unknown } | null)?.source_kind === AUTHOR_TEXT_KIND;
                 // Check staleness (30 days)
-                const isStale = new Date().getTime() -
+                const isStale = !authorOriginal && new Date().getTime() -
                         new Date(existing.updated_at).getTime() >
                     1000 * 60 * 60 * 24 * 30;
                 // ✅ FIX: Cache hit is only valid if audio_url ALSO exists.
@@ -429,7 +444,7 @@ async function processPOIItem(
                         console.log(`${LOG_PREFIX} The source changed the imported text (#1088). Translating again.`);
                     } else if (!force && hasAudio) {
                         console.log(`${LOG_PREFIX} Translation of the current imported text (#1088). Returning.`);
-                        const { generation_meta: _trail, ...hit } = existing;
+                        const { generation_meta: _trail, is_original: _o, generation_kind: _k, ...hit } = existing;
                         mark("lookup");
                         logTiming("hit");
                         return { ...hit, status: "hit" };
@@ -439,12 +454,30 @@ async function processPOIItem(
                             facts_pack_json: existing.facts_pack_json,
                         };
                     }
-                } else if (!force && !isStale && (existing.facts_pack_json?.length > 0) && hasAudio && composedWithVenue) {
+                } else if (authorOriginal) {
+                    // #1336, BR-ROTA-009 item 2: the curation corrects an author's text, nothing
+                    // rewrites it. With its voice it is a hit; without, or with `force`, only the TTS.
+                    if (!force && hasAudio) {
+                        console.log(`${LOG_PREFIX} Author's original with its voice (BR-ROTA-009 item 2). Returning.`);
+                        const { generation_meta: _trail, is_original: _o, generation_kind: _k, ...hit } = existing;
+                        mark("lookup");
+                        logTiming("hit");
+                        return { ...hit, status: "hit" };
+                    }
+                    keepStoredText = true;
+                    cachedForAudioOnly = {
+                        description: existing.description,
+                        facts_pack_json: existing.facts_pack_json,
+                    };
+                } else if (
+                    !force && !isStale && (existing.facts_pack_json?.length > 0 || storedFromAuthor) && hasAudio &&
+                    composedWithVenue
+                ) {
                     console.log(`${LOG_PREFIX} Cache Hit (Fresh). Returning.`);
                     // `generation_meta` é trilha interna e entrou na query só para a
                     // decisão acima: fica fora da resposta, que continua byte a byte
                     // a de antes.
-                    const { generation_meta: _trail, ...hit } = existing;
+                    const { generation_meta: _trail, is_original: _o, generation_kind: _k, ...hit } = existing;
                     mark("lookup");
                     logTiming("hit");
                     return { ...hit, status: "hit" };
@@ -555,13 +588,13 @@ async function processPOIItem(
         // 3.0 O texto que já estava lá, quando a única coisa que falta é a voz. Vem antes da
         // tradução e antes da geração porque é mais barato que as duas e mais fiel que ambas: é
         // exatamente o texto que o curador aprovou.
-        if (!force && cachedForAudioOnly) {
+        if ((!force || keepStoredText) && cachedForAudioOnly) {
             console.log(`${LOG_PREFIX} Reusing the stored ${language} text — TTS only, no LLM call.`);
             result = cachedForAudioOnly;
             // #1088: the voice of a translation of an imported event keeps the hash its text was translated from.
             generationMeta = imported
                 ? { kind: "tts_only", grounded: null, source_description_hash: imported.description_hash }
-                : { kind: "tts_only", grounded: null };
+                : { kind: "tts_only", grounded: null, ...(storedFromAuthor ? { source_kind: AUTHOR_TEXT_KIND } : {}) };
         }
 
         // 3.1 Check existing descriptions for potential translation source
@@ -589,14 +622,14 @@ async function processPOIItem(
         } else if (!force && !result) {
             const { data: candidates } = await supabaseAdmin.schema("core")
                 .from("attraction_descriptions")
-                .select("description, facts_pack_json, language, generation_meta")
+                .select("description, facts_pack_json, language, generation_meta, is_original, generation_kind")
                 .eq("attraction_id", poi_id)
                 .neq("description", "[PROCESSING]") // Ignore locks
                 .limit(10);
 
             if (candidates && candidates.length > 0) {
-                // Find a source that is different from our target language,
-                // prioritizing pt-br. Para evento vinculado, a fonte precisa ter sido
+                // Find a source that is different from our target language: the original
+                // first (#1336, an approved suggestion), then pt-br. Para evento vinculado, a fonte precisa ter sido
                 // composta com o MESMO anfitrião (BR-EVENTO-002 item 2) — a escolha
                 // inteira mora em _shared/venueComposition.ts, com os testes.
                 // Sem fonte utilizável, cai na geração fresca abaixo, que compõe.
@@ -627,6 +660,9 @@ async function processPOIItem(
                         kind: "translation",
                         source_language: source.language,
                         grounded: null,
+                        // #1336: a translation of an author's text has no facts; this mark is what
+                        // makes it a cache hit next time instead of a paid translation per play.
+                        ...(source.generation_kind === AUTHOR_TEXT_KIND ? { source_kind: AUTHOR_TEXT_KIND } : {}),
                         ...(venueId
                             ? venueCompositionMeta(
                                 venueId,
