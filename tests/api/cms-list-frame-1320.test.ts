@@ -33,6 +33,8 @@ const GROUPS = [
   'app/[locale]/events/layout.tsx',
   'app/[locale]/places/layout.tsx',
   'app/[locale]/routes/layout.tsx',
+  // #1320 lote 5: every admin page sits in this group.
+  'app/[locale]/admin/layout.tsx',
 ]
 
 test('the rail and the content stack below lg: full width, the 18/82 split only from lg', () => {
