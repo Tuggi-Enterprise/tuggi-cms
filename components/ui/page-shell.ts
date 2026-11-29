@@ -120,6 +120,8 @@ export const STATUS_PILL = {
   pending: 'border-orange-500/20 bg-orange-500/10 text-orange-700 dark:text-orange-400',
   scheduled: 'border-tuggi-blue/20 bg-tuggi-blue/10 text-primary-800 dark:text-tuggi-blue',
   off: 'border-gray-200 bg-gray-100 text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300',
+  /** A send that failed (marketing history, #1320 lote 9): the error ink of `ERROR_PANEL`. */
+  failed: 'border-red-500/20 bg-red-500/10 text-red-700 dark:text-red-400',
 } as const
 
 /** A card of a list or a queue (`events/page.tsx` `renderCard`); the caller adds the padding. */

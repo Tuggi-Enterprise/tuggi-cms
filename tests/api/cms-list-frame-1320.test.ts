@@ -1086,3 +1086,29 @@ test('poi-processing: cards, labelled filters and the dense table of results, th
   assert.doesNotMatch(source, /bg-gradient|bg-clip-text|text-3xl|container mx-auto|max-w-6xl/, 'the legacy frame')
   assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
 })
+
+/**
+ * #1320 lote 9: the two marketing histories leave the legacy `Card`. The queue is a section card,
+ * the history a panel of one row per campaign (a row opens its numbers or carries chips, which no
+ * column holds), the state a pill of page-shell. The cancel writes a status, as before.
+ */
+test('marketing histories: the queue in a section card, the history in a panel, pills and errors of page-shell', () => {
+  for (const file of ['components/marketing/newsletter/NewsletterHistory.tsx', 'components/marketing/notifications/NotificationHistory.tsx']) {
+    const source = read(file)
+    assert.match(source, /<section className=\{SECTION_CARD\}>\s*<h2 className=\{SECTION_TITLE\}>/, `${file}: the queue is not a section`)
+    assert.match(source, /<section className=\{cn\(PANEL, 'overflow-hidden'\)\}>/, `${file}: the history is not a panel`)
+    assert.match(source, /STATUS_PILL\.base/, `${file}: a state without the pill`)
+    assert.match(source, /role="alert" className=\{(?:cn\()?(?:ERROR_PANEL|FIELD_WARNING)/, `${file}: a failure outside the pattern`)
+    assert.doesNotMatch(source, /components\/ui\/card'|<Card\b|tuggi-purple|tuggi-green|text-tuggi-orange/, `${file}: the legacy card or a dead colour`)
+    assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, `${file}: bare text-gray-400`)
+  }
+  const newsletter = read('components/marketing/newsletter/NewsletterHistory.tsx')
+  assert.match(newsletter, /aria-expanded=\{open\}/)
+  assert.match(newsletter, /await NewsletterService\.cancelCampaign\(id\)/)
+  const push = read('components/marketing/notifications/NotificationHistory.tsx')
+  assert.match(push, /className=\{SEARCH_INPUT\}/)
+  assert.equal(push.match(/className=\{PAGER_BUTTON\}/g)?.length, 2)
+  assert.match(push, /aria-label=\{t\('history\.next'\)\}/)
+  assert.match(push, /await NotificationService\.cancelScheduled\(item\.id\)/)
+  assert.match(push, /NotificationService\.getLogs\(\{\s+limit: PAGE_SIZE,\s+offset: page \* PAGE_SIZE,\s+search,/)
+})
