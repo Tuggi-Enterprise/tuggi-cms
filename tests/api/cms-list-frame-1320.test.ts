@@ -582,6 +582,23 @@ test('places and events: the drawer is RecordShell with RecordTabs, Esc by useDi
   assert.doesNotMatch(drawer, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
 })
 
+/**
+ * #1320 lote 8: the POI drawer is the record drawer of section 2, the last hand-written header of
+ * the CMS gone. The state and the active switch go to the header controls; the confirmation it
+ * asks before a destructive act answers "no" on Escape instead of closing the drawer under it.
+ */
+test('POIs: the drawer is RecordShell with RecordTabs, Esc by useDialogShell, state in the header controls', () => {
+  const drawer = read('components/poi-management/POIDetailsModal.tsx')
+  assert.match(drawer, /cn\(DRAWER_OVERLAY, /)
+  assert.match(drawer, /className=\{cn\(DRAWER_PANEL, /)
+  assert.match(drawer, /<RecordShell\b[\s\S]*?role="dialog"[\s\S]*?aria-modal="true"[\s\S]*?aria-labelledby="poi-drawer-title"/)
+  assert.match(drawer, /useDialogShell\(isOpen, requestClose\)/)
+  assert.match(drawer, /if \(confirmState\) resolveConfirm\(false\)/)
+  assert.match(drawer, /<RecordTabs\b/)
+  assert.match(drawer, /cn\(STATUS_PILL\.base, currentPoi\.approved \? STATUS_PILL\.on : STATUS_PILL\.pending\)/)
+  assert.doesNotMatch(drawer, /<header\b|<aside\b|text-2xl font-extrabold|animate-pulse/, 'the old hand-written header and rail')
+})
+
 test('audit logs: the filters in the rail, the dense table, named pagers, the entry in a record drawer', () => {
   const source = read('components/admin/AdminAuditLogsPageContent.tsx')
   assert.doesNotMatch(source, OLD_FRAMES)

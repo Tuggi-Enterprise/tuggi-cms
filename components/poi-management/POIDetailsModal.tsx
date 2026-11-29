@@ -9,7 +9,10 @@ import {
   Plus, AlertTriangle, AlertCircle, Layers, Zap, Navigation, XCircle, ArrowRight 
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { DRAWER_PANEL } from '@/components/ui/page-shell'
+import { DRAWER_OVERLAY, DRAWER_PANEL, STATUS_PILL } from '@/components/ui/page-shell'
+import { RecordShell } from '@/components/admin/clients/shared/RecordShell'
+import { RecordTabs, type RecordTab } from '@/components/admin/clients/shared/RecordTabs'
+import { useDialogShell } from '@/lib/hooks/use-dialog-shell'
 import { getScoreDescription, getScoreColor, getScoreBackgroundColor } from '@/lib/score/compute'
 import { normalizeLocation } from '@/lib/shared/location-normalize'
 import { formatDate } from '@/lib/utils'
@@ -2145,11 +2148,114 @@ export function POIDetailsModal({ poi, isOpen, onClose, onUpdate, onPOIUpdated, 
   }, [handleBoundaryPolygonComplete])
 
 
+  /**
+   * Escape, the veil and the `X` close the drawer; with the confirmation open, Escape answers it
+   * "no" first, the way its Cancel does, instead of closing the drawer under the question.
+   */
+  const requestClose = useCallback(() => {
+    if (confirmState) resolveConfirm(false)
+    else onClose()
+  }, [confirmState, resolveConfirm, onClose])
+  const closeRef = useDialogShell(isOpen, requestClose) as React.RefObject<HTMLButtonElement | null>
+
   if (!shouldRender) return null
 
+  const tabs: RecordTab<POIDetailsTab>[] =
+    mode === 'create'
+      ? [{ id: 'create', label: t('tabs.create'), icon: Plus }]
+      : mode === 'view'
+        ? [
+            { id: 'details', label: t('tabs.details'), icon: MapPin },
+            // Unified Boundary + Trigger Points workspace (mode toggle lives inside the tab).
+            // Always shown: geofence POIs need boundary editing and are locked to Boundary mode.
+            { id: 'trigger-points', label: t('tabs.boundary_and_triggers'), icon: Target },
+            { id: 'group-pois', label: t('tabs.group_pois'), icon: Layers },
+            { id: 'description', label: t('tabs.description'), icon: FileText },
+            { id: 'narration-audio', label: t('tabs.audio'), icon: Volume2 },
+            { id: 'review', label: t('tabs.review'), icon: CheckCircle },
+          ]
+        : []
+
+  const isActive = currentPoi?.is_active ?? true
+
   return (
-    <div className={`fixed inset-0 z-[100] flex justify-end bg-black/50 backdrop-blur-sm transition-opacity duration-300 ${animateClosing ? 'opacity-0' : 'opacity-100'}`} onClick={onClose}>
-      <div className={cn(DRAWER_PANEL, 'bg-white dark:bg-gray-900 h-full flex flex-col', animateClosing && 'animate-out slide-out-to-right ease-in')} onClick={(e) => e.stopPropagation()}>
+    <div
+      className={cn(DRAWER_OVERLAY, 'transition-opacity duration-300', animateClosing ? 'opacity-0' : 'opacity-100')}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <RecordShell
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="poi-drawer-title"
+        className={cn(DRAWER_PANEL, animateClosing && 'animate-out slide-out-to-right ease-in')}
+        icon={<MapPin className="h-5 w-5 text-tuggi-blue" />}
+        title={mode === 'create' ? t('actions.create_poi') : (currentPoi?.name || 'POI Details')}
+        titleId="poi-drawer-title"
+        subtitle={mode === 'create' ? 'NOVO REGISTRO' : (currentPoi?.city || 'LATITUDE / LONGITUDE')}
+        controls={
+          currentPoi?.approved !== undefined || (currentPoi?.id && mode !== 'create') ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {currentPoi?.approved !== undefined && (
+                <span className={cn(STATUS_PILL.base, currentPoi.approved ? STATUS_PILL.on : STATUS_PILL.pending)}>
+                  {currentPoi.approved ? 'HOMOLOGADO' : 'EM ANÁLISE'}
+                </span>
+              )}
+
+              {/* Status Toggle (Active/Inactive) */}
+              {currentPoi?.id && mode !== 'create' && (
+                <div className="flex items-center gap-2 px-2 py-1 bg-gray-50 dark:bg-gray-800/55 rounded-xl border border-gray-100 dark:border-gray-700 shadow-sm">
+                  <button
+                    type="button"
+                    onClick={() => handleTogglePoiActive()}
+                    disabled={isSaving}
+                    className={cn(
+                      "relative inline-flex h-4 w-8 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-all duration-300 ease-in-out focus:outline-none ring-offset-2 focus:ring-2 focus:ring-tuggi-blue",
+                      isActive ? "bg-green-500" : "bg-gray-300 dark:bg-gray-600",
+                      isSaving && "opacity-50 cursor-not-allowed"
+                    )}
+                    title={isActive ? t('labels.active') : t('labels.inactive')}
+                  >
+                    <span
+                      className={cn(
+                        "pointer-events-none inline-block h-3 w-3 transform rounded-full bg-white shadow-md ring-0 transition duration-300 ease-in-out",
+                        isActive ? "translate-x-4" : "translate-x-0"
+                      )}
+                    />
+                  </button>
+                  <span className={cn(
+                    "text-[9px] font-extrabold uppercase tracking-[0.1em] transition-colors",
+                    isActive ? "text-green-700 dark:text-green-400" : "text-gray-500 dark:text-gray-400"
+                  )}>
+                    {isActive ? t('labels.active') : t('labels.inactive')}
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : undefined
+        }
+        closeLabel={tCommon('actions.cancel')}
+        onClose={onClose}
+        closeRef={closeRef}
+      >
+        <RecordTabs
+          tabs={tabs}
+          active={activeTab}
+          onSelect={setActiveTab}
+          heading={t('sidebar.navigation')}
+          footer={
+            <div className="p-4 bg-gradient-to-br from-tuggi-blue/10 to-transparent rounded-2xl border border-tuggi-blue/5">
+              <div className="flex items-center gap-2 mb-2">
+                <Zap className="h-4 w-4 text-tuggi-blue" />
+                <span className="text-[10px] font-bold text-primary-800 dark:text-tuggi-blue uppercase tracking-widest">Tuggi Engine</span>
+              </div>
+              <p className="text-[10px] text-gray-500 dark:text-gray-400 font-medium">{t('sidebar.engine_description')}</p>
+            </div>
+          }
+        />
+
+        <div className="flex min-w-0 flex-1 flex-col">
           {/* Feedback Messages */}
           {showSuccessMessage && (
             <div className="bg-green-50 dark:bg-green-900/20 border-l-4 border-green-400 p-4">
@@ -2230,191 +2336,8 @@ export function POIDetailsModal({ poi, isOpen, onClose, onUpdate, onPOIUpdated, 
               </div>
             </div>
           )}
-            {/* Modal Header - Fixed */}
-            <header className="px-8 py-5 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between bg-white/80 dark:bg-gray-900/80 backdrop-blur-md z-30">
-              <div className="flex items-center gap-4">
-                <div className="p-3 bg-tuggi-blue/10 rounded-2xl">
-                  <MapPin className="h-6 w-6 text-tuggi-blue" />
-                </div>
-                <div>
-                  <h2 className="text-2xl font-extrabold text-gray-900 dark:text-white tracking-tight leading-none mb-1">
-                    {mode === 'create' ? t('actions.create_poi') : (currentPoi?.name || 'POI Details')}
-                  </h2>
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs font-semibold text-gray-400 uppercase tracking-widest leading-none">
-                      {mode === 'create' ? 'NOVO REGISTRO' : (currentPoi?.city || 'LATITUDE / LONGITUDE')}
-                    </span>
-                    {currentPoi?.approved !== undefined && (
-                      <div className={cn(
-                        "px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase tracking-widest border",
-                        currentPoi.approved 
-                          ? "bg-green-500/10 text-green-500 border-green-500/20" 
-                          : "bg-orange-500/10 text-orange-500 border-orange-500/20"
-                      )}>
-                        {currentPoi.approved ? 'HOMOLOGADO' : 'EM ANÁLISE'}
-                      </div>
-                    )}
-
-                    {/* Status Toggle (Active/Inactive) */}
-                    {currentPoi?.id && mode !== 'create' && (
-                      <div className="flex items-center gap-2 px-2 py-1 bg-gray-50 dark:bg-gray-800/55 rounded-xl border border-gray-100 dark:border-gray-700 shadow-sm ml-2">
-                        <button
-                          type="button"
-                          onClick={() => handleTogglePoiActive()}
-                          disabled={isSaving}
-                          className={cn(
-                            "relative inline-flex h-4 w-8 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-all duration-300 ease-in-out focus:outline-none ring-offset-2 focus:ring-2 focus:ring-tuggi-blue",
-                            (currentPoi.is_active ?? true) ? "bg-green-500" : "bg-gray-300 dark:bg-gray-600",
-                            isSaving && "opacity-50 cursor-not-allowed"
-                          )}
-                          title={(currentPoi.is_active ?? true) ? t('labels.active') : t('labels.inactive')}
-                        >
-                          <span
-                            className={cn(
-                              "pointer-events-none inline-block h-3 w-3 transform rounded-full bg-white shadow-md ring-0 transition duration-300 ease-in-out",
-                              (currentPoi.is_active ?? true) ? "translate-x-4" : "translate-x-0"
-                            )}
-                          />
-                        </button>
-                        <span className={cn(
-                          "text-[9px] font-extrabold uppercase tracking-[0.1em] transition-colors",
-                          (currentPoi.is_active ?? true) ? "text-green-600 dark:text-green-400" : "text-gray-400"
-                        )}>
-                          {(currentPoi.is_active ?? true) ? t('labels.active') : t('labels.inactive')}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-              <button
-                onClick={onClose}
-                className="p-3 text-gray-400 hover:text-tuggi-blue hover:bg-tuggi-blue/5 rounded-2xl transition-all"
-              >
-                <X className="h-6 w-6" />
-              </button>
-            </header>
-
-            <div className="flex-1 flex overflow-hidden">
-              {/* Lateral Menu (Sidebar) */}
-              <aside className="w-72 bg-white dark:bg-gray-900 border-r border-gray-100/50 dark:border-gray-800 p-6 flex flex-col gap-2 z-20">
-                <div className="mb-4">
-                  <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest px-3">{t('sidebar.navigation')}</span>
-                </div>
-                
-                {mode === 'create' && (
-                  <button
-                    onClick={() => setActiveTab('create')}
-                    className={cn(
-                      'flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-sm transition-all duration-300 text-left w-full',
-                      activeTab === 'create' 
-                        ? 'bg-tuggi-blue text-white' 
-                        : 'text-gray-500 dark:text-gray-400 hover:text-tuggi-blue hover:bg-tuggi-blue/5'
-                    )}
-                  >
-                    <Plus className={cn("h-5 w-5", activeTab === 'create' && "animate-pulse")} />
-                    {t('tabs.create')}
-                  </button>
-                )}
-
-                {mode === 'view' && (
-                  <>
-                    <button
-                      onClick={() => setActiveTab('details')}
-                      className={cn(
-                        'flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-sm transition-all duration-300 text-left w-full',
-                        activeTab === 'details' 
-                          ? 'bg-tuggi-blue text-white' 
-                          : 'text-gray-500 dark:text-gray-400 hover:text-tuggi-blue hover:bg-tuggi-blue/5'
-                      )}
-                    >
-                      <MapPin className={cn("h-5 w-5", activeTab === 'details' && "animate-pulse")} />
-                      {t('tabs.details')}
-                    </button>
-                    
-                    {/* Unified Boundary + Trigger Points workspace (mode toggle lives inside the tab).
-                        Always shown — geofence POIs need boundary editing and are locked to Boundary mode. */}
-                    <button
-                      onClick={() => setActiveTab('trigger-points')}
-                      className={cn(
-                        'flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-sm transition-all duration-300 text-left w-full',
-                        activeTab === 'trigger-points'
-                          ? 'bg-tuggi-blue text-white'
-                          : 'text-gray-500 dark:text-gray-400 hover:text-tuggi-blue hover:bg-tuggi-blue/5'
-                      )}
-                    >
-                      <Target className={cn("h-5 w-5", activeTab === 'trigger-points' && "animate-pulse")} />
-                      {t('tabs.boundary_and_triggers')}
-                    </button>
-
-                    <button
-                      onClick={() => setActiveTab('group-pois')}
-                      className={cn(
-                        'flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-sm transition-all duration-300 text-left w-full',
-                        activeTab === 'group-pois' 
-                          ? 'bg-tuggi-blue text-white' 
-                          : 'text-gray-500 dark:text-gray-400 hover:text-tuggi-blue hover:bg-tuggi-blue/5'
-                      )}
-                    >
-                      <Layers className={cn("h-5 w-5", activeTab === 'group-pois' && "animate-pulse")} />
-                      {t('tabs.group_pois')}
-                    </button>
-
-                    <button
-                      onClick={() => setActiveTab('description')}
-                      className={cn(
-                        'flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-sm transition-all duration-300 text-left w-full',
-                        activeTab === 'description' 
-                          ? 'bg-tuggi-blue text-white' 
-                          : 'text-gray-500 dark:text-gray-400 hover:text-tuggi-blue hover:bg-tuggi-blue/5'
-                      )}
-                    >
-                      <FileText className={cn("h-5 w-5", activeTab === 'description' && "animate-pulse")} />
-                      {t('tabs.description')}
-                    </button>
-                    
-                    <button
-                      onClick={() => setActiveTab('narration-audio')}
-                      className={cn(
-                        'flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-sm transition-all duration-300 text-left w-full',
-                        activeTab === 'narration-audio' 
-                          ? 'bg-tuggi-blue text-white' 
-                          : 'text-gray-500 dark:text-gray-400 hover:text-tuggi-blue hover:bg-tuggi-blue/5'
-                      )}
-                    >
-                      <Volume2 className={cn("h-5 w-5", activeTab === 'narration-audio' && "animate-pulse")} />
-                      {t('tabs.audio')}
-                    </button>
-                    
-                    <div className="my-4 border-t border-gray-100 dark:border-gray-800" />
-                    
-                    <button
-                      onClick={() => setActiveTab('review')}
-                      className={cn(
-                        'flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-sm transition-all duration-300 text-left w-full',
-                        activeTab === 'review' 
-                          ? 'bg-tuggi-blue text-white' 
-                          : 'text-gray-500 dark:text-gray-400 hover:text-tuggi-blue hover:bg-tuggi-blue/5'
-                      )}
-                    >
-                      <CheckCircle className={cn("h-5 w-5", activeTab === 'review' && "animate-pulse")} />
-                      {t('tabs.review')}
-                    </button>
-                  </>
-                )}
-                
-                {/* Visual Accent */}
-                <div className="mt-auto p-4 bg-gradient-to-br from-tuggi-blue/10 to-transparent rounded-2xl border border-tuggi-blue/5">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Zap className="h-4 w-4 text-tuggi-blue" />
-                    <span className="text-[10px] font-bold text-tuggi-blue uppercase tracking-widest">Tuggi Engine</span>
-                  </div>
-                  <p className="text-[10px] text-gray-500 dark:text-gray-400 font-medium">{t('sidebar.engine_description')}</p>
-                </div>
-              </aside>
-
               {/* Main Content Area */}
-              <main className="flex-1 bg-white dark:bg-gray-900 overflow-y-auto custom-scrollbar">
+              <main className="flex-1 overflow-y-auto custom-scrollbar">
             <POIModalProvider value={{
               getPoi,
               // Coordenador é read-only em POI: todos os controles de edição abaixo
@@ -2576,8 +2499,8 @@ export function POIDetailsModal({ poi, isOpen, onClose, onUpdate, onPOIUpdated, 
                 )}
             </POIModalProvider>
               </main>
-            </div>
-      </div>
+        </div>
+      </RecordShell>
     </div>
   )
 }
