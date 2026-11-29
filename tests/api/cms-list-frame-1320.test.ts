@@ -43,6 +43,8 @@ const GROUPS = [
   'app/[locale]/admin/layout.tsx',
   // #1320 lote 7a: the users group (`users/app`, `users/cms`).
   'app/[locale]/users/layout.tsx',
+  // #1320 lote 7a: the client group (`clients/dashboard`, `coordinator`, `my-pois`).
+  'app/[locale]/clients/layout.tsx',
 ]
 
 test('the rail and the content stack below lg: full width, the 18/82 split only from lg', () => {
@@ -134,6 +136,8 @@ const DASHBOARDS = [
   'app/[locale]/dashboard/page.tsx',
   'components/clients/coordinator/CoordinatorOverview.tsx',
   'app/[locale]/dashboard/realtime/page.tsx',
+  // #1320 lote 7a: the client's panel of POIs.
+  'app/[locale]/clients/dashboard/page.tsx',
 ]
 /** The classes section 0 and section 6 name as losers: the old ground, the dead purple, the list spacing. */
 const LOSERS = /bg-\[#F0F2F5\]|text-tuggi-purple|text-tuggi-green|TUGGI_COLORS|p-6 lg:p-8 space-y-6/
@@ -824,4 +828,23 @@ test('users/cms: the numbers in the bar, one search, the dense table, the invite
   assert.doesNotMatch(source, /<main\b/, 'a second main inside the group main')
   assert.doesNotMatch(source, /text-3xl|from-tuggi-blue to-purple-500|zoom-in-95|max-w-md mx-4/, 'the old header, avatar or centered modal')
   assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
+})
+
+/**
+ * #1320 lote 7a. The client's panel (line 1): the dashboard frame, the numbers in compact
+ * `StatCard`, the distribution in a `WidgetCard`. Loading, empty and failure stay in the frame,
+ * and the failure has a retry.
+ */
+test('clients/dashboard: numbers in StatCard, the distribution in WidgetCard, a failure with a retry', () => {
+  const source = read('app/[locale]/clients/dashboard/page.tsx')
+  assert.equal(source.match(/<StatCard size="compact"/g)?.length, 3)
+  assert.match(source, /<WidgetCard>/)
+  assert.match(source, /<SectionHeader as="h2"/)
+  assert.match(source, /<h1 className=\{REPORT_TITLE\}>/)
+  assert.match(source, /role="alert" className=\{ERROR_PANEL\}/)
+  assert.match(source, /onClick=\{load\} className=\{`\$\{SECONDARY_ACTION\}/)
+  assert.ok((source.match(/<div className=\{DASHBOARD_PAGE\}>/g)?.length ?? 0) >= 3, 'a state outside the frame')
+  assert.match(source, /fetch\('\/api\/clients\/dashboard'\)/)
+  assert.match(source, /router\.replace\('\/clients\/coordinator'\)/)
+  assert.doesNotMatch(source, /tuggi-card|bg-blue-600|text-indigo-600|className="p-6"|animate-pulse/)
 })
