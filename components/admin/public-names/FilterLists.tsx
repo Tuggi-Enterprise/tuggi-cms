@@ -31,6 +31,8 @@ import {
   type ReservedNameInput,
 } from '@/lib/public-identity/moderation'
 import type { QueueNotice } from './ReportsQueue'
+import { ERROR_PANEL, PANEL, SECONDARY_ACTION } from '@/components/ui/page-shell'
+import { cn } from '@/lib/utils'
 
 export interface FilterListsViewProps {
   lists: FilterLists | null
@@ -222,7 +224,7 @@ export function FilterListsView({
   return (
     <section
       aria-labelledby="filter-lists-title"
-      className="rounded-3xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900"
+      className={cn(PANEL, 'p-4 lg:p-6')}
     >
       <h2 id="filter-lists-title" className="text-sm font-semibold text-gray-900 dark:text-white">{t('title')}</h2>
       <p className="mt-1 text-xs text-gray-800 dark:text-gray-300">{t('body')}</p>
@@ -242,12 +244,12 @@ export function FilterListsView({
 
       {status === 'loading' && <p className="mt-3 text-sm text-gray-700 dark:text-gray-300">{t('loading')}</p>}
       {status === 'failed' && (
-        <p role="alert" className="mt-3 text-sm text-red-800 dark:text-red-300">
-          {t('failed')}{' '}
-          <button type="button" onClick={onRetry} className="font-semibold text-primary-800 underline-offset-4 hover:underline">
+        <div role="alert" className={cn(ERROR_PANEL, 'mt-3')}>
+          <p className="text-sm text-red-800 dark:text-red-300">{t('failed')}</p>
+          <button type="button" onClick={onRetry} className={cn(SECONDARY_ACTION, 'mt-4')}>
             {t('retry')}
           </button>
-        </p>
+        </div>
       )}
 
       {status === 'ready' && lists && (

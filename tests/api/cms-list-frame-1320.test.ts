@@ -574,3 +574,29 @@ test('place changes: a full-width queue, pending total in the bar, cards and fie
   assert.doesNotMatch(source, /\bSIDEBAR\b|\bPAGE_ROW\b|text-tuggi-orange|rounded-md/)
   assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
 })
+
+/**
+ * Public names, a queue (line 7): the select of the lists picks a list inside its block and does
+ * not filter the page (§9), so full width, the open reports in the total of the bar.
+ */
+test('public names: a full-width queue, open reports in the bar, the blocks in the panel, a dense table', () => {
+  const page = read('components/admin/public-names/PublicNamesPageContent.tsx')
+  assert.match(page, /className=\{PAGE\}/)
+  assert.match(page, /className=\{PAGE_COLUMN\}/)
+  assert.match(page, /className=\{TOOLBAR\}/)
+  assert.match(page, /<h1 className=\{TOOLBAR_LABEL\}>/)
+  assert.match(page, /<div className=\{ICON_BOX\}>/)
+  assert.match(page, /<IdentityReportsBand onTotal=\{setOpen\} \/>/)
+  assert.doesNotMatch(page, OLD_FRAMES)
+  assert.doesNotMatch(page, /\bSIDEBAR\b|\bPAGE_ROW\b|text-tuggi-orange/)
+
+  const queue = read('components/admin/public-names/ReportsQueue.tsx')
+  assert.match(queue, /className=\{cn\(PANEL, /)
+  assert.match(queue, /<DenseTableScroller>/)
+  assert.equal(queue.match(/className=\{HEAD_SOLO\}/g)?.length, 6)
+  assert.match(queue, /role="alert" className=\{cn\(ERROR_PANEL/)
+  const lists = read('components/admin/public-names/FilterLists.tsx')
+  assert.match(lists, /className=\{cn\(PANEL, /)
+  assert.match(lists, /role="alert" className=\{cn\(ERROR_PANEL/)
+  for (const source of [queue, lists]) assert.doesNotMatch(source, /rounded-3xl border border-gray-200 bg-white p-4/, 'the hand-written block')
+})
