@@ -2,8 +2,8 @@
  * Redemptions list — card #787, spec `docs/design/spec-cms-resgates-de-cupom-2026-09.md`.
  *
  * BR-MONETIZACAO-047: a redemption grants hours OR days, and the page never adds the two into one
- * number. Each row prints its own unit; the hours card and the days card total apart; the days
- * card is absent when the filter holds no redemption in days.
+ * number. Each row prints its own unit; the hours fact and the days fact of the bar total apart; the days
+ * fact is absent when the filter holds no redemption in days.
  *
  * Run with: npx playwright test -c playwright-ct.config.ts coupon-redemptions
  */
@@ -41,19 +41,19 @@ test('BR-MONETIZACAO-047: each row prints its own unit, hours as `N h` and days 
   await expect(c.getByTestId('granted')).toHaveText(['10 h', '3 h', '7 dias', '1 dia'])
 })
 
-test('BR-MONETIZACAO-047: hours and days total in separate cards, never in one number', async ({ mount }) => {
+test('BR-MONETIZACAO-047: hours and days total in separate facts of the bar, never in one number', async ({ mount }) => {
   const c = await mount(<RedemptionsHarness rows={MIXED} />)
-  await expect(c.getByTestId('card-redemptions')).toContainText('4')
-  await expect(c.getByTestId('card-hours')).toContainText('13 h')
-  await expect(c.getByTestId('card-hours')).not.toContainText('dia')
-  await expect(c.getByTestId('card-days')).toContainText('8 dias')
-  await expect(c.getByTestId('card-days')).not.toContainText(' h')
+  await expect(c.getByTestId('total-redemptions')).toContainText('4')
+  await expect(c.getByTestId('total-hours')).toContainText('13 h')
+  await expect(c.getByTestId('total-hours')).not.toContainText('dia')
+  await expect(c.getByTestId('total-days')).toContainText('8 dias')
+  await expect(c.getByTestId('total-days')).not.toContainText(' h')
 })
 
-test('BR-MONETIZACAO-047: the days card is absent when no redemption of the filter is in days', async ({ mount }) => {
+test('BR-MONETIZACAO-047: the days fact is absent when no redemption of the filter is in days', async ({ mount }) => {
   const c = await mount(<RedemptionsHarness rows={[row({ minutes_granted: 600 })]} />)
-  await expect(c.getByTestId('card-hours')).toContainText('10 h')
-  await expect(c.getByTestId('card-days')).toHaveCount(0)
+  await expect(c.getByTestId('total-hours')).toContainText('10 h')
+  await expect(c.getByTestId('total-days')).toHaveCount(0)
 })
 
 test('the function not deployed yet shows a friendly empty state, in es too', async ({ mount }) => {
