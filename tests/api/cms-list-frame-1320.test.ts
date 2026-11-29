@@ -279,3 +279,106 @@ test('system audio draws its sections in SECTION_CARD, never the legacy Card', (
   assert.doesNotMatch(source, /<Card\b|<CardContent\b|<CardTitle\b/)
   assert.equal(read('app/[locale]/dashboard/system-audio/page.tsx').includes('cms-width'), false)
 })
+
+/**
+ * #1320 lote 4b. The tools (importers, map of points, visualizers) sit in the tool frame of
+ * section 3: the report frame and `h1`, the tool's own content. The ones with a map at
+ * `height="100%"` put it in `TOOL_CANVAS` / `TOOL_MAP`, which write the height down: without
+ * it the map collapses to nothing. The contract and the proposal conference are records
+ * (section 2): `RecordShell` from the first paint, loading and errors inside its body.
+ */
+const TOOLS = [
+  'app/[locale]/admin/poi-trigger-map/page.tsx',
+  'app/[locale]/poi-importer/page.tsx',
+  'components/osm-importer/OSMImporterOptimized.tsx',
+  'app/[locale]/trail-visualization/page.tsx',
+  'app/[locale]/trigger-points-single/page.tsx',
+]
+const TOOL_GROUPS = [
+  'app/[locale]/poi-importer/layout.tsx',
+  'app/[locale]/osm-importer/layout.tsx',
+  'app/[locale]/trail-visualization/layout.tsx',
+  'app/[locale]/trigger-points-single/layout.tsx',
+]
+/** The legacy frames the tools leave: the old grounds, the 3xl title, the container, the legacy card. */
+const TOOL_LOSERS =
+  /bg-\[#fafafa\]|bg-tuggi-background|text-3xl|container mx-auto|tuggi-card|className=["'{`][^\n]*cms-width|<Header\b[^>]*\/>\s*<main/
+
+test('the tool canvas writes the map height down: 460 px below lg, the 620 px row on a monitor', () => {
+  assert.match(shell.TOOL_CANVAS, /(^| )lg:h-\[620px\]( |$)/)
+  assert.match(shell.TOOL_CANVAS, /(^| )overflow-hidden( |$)/)
+  assert.match(shell.TOOL_MAP, /(^| )h-\[460px\]( |$)/)
+  assert.match(shell.TOOL_MAP, /(^| )lg:flex-1( |$)/)
+  assert.match(shell.TOOL_MAP, /(^| )relative( |$)/)
+})
+
+for (const file of TOOLS) {
+  test(`${file}: tool frame, h1 in the report drawing with the loose blue icon`, () => {
+    const source = read(file)
+    assert.match(source, /className=\{(cn\()?REPORT_PAGE[,}]/, 'REPORT_PAGE not on the root')
+    assert.equal(source.match(/<h1 className=\{REPORT_TITLE\}>/g)?.length, 1)
+    assert.match(source, /<h1 className=\{REPORT_TITLE\}>\s*<\w+ className=\{REPORT_ICON\} aria-hidden="true" \/>/)
+    assert.match(source, /className=\{REPORT_SUBTITLE\}/)
+    assert.doesNotMatch(source, TOOL_LOSERS)
+    assert.doesNotMatch(source, LOSERS)
+  })
+}
+
+test('the tools whose map fills its box have a height written for it', () => {
+  for (const file of ['app/[locale]/admin/poi-trigger-map/page.tsx', 'components/osm-importer/OSMImporterOptimized.tsx']) {
+    const source = read(file)
+    assert.match(source, /<WidgetCard padded=\{false\} className=\{(cn\()?TOOL_CANVAS/, `${file}: no tool canvas`)
+    assert.match(source, /className=\{(cn\()?TOOL_MAP/, `${file}: the map has no height of its own below lg`)
+  }
+  assert.match(read('app/[locale]/poi-importer/page.tsx'), /<WidgetCard padded=\{false\} className=\{TOOL_CANVAS\}>/)
+  assert.match(read('components/poi-importer/POIImporter.tsx'), /className=\{cn\(TOOL_MAP,/)
+  // The two with a fixed map height keep it: TrailMap at 600 px, TriggerPointsMap in its own h-96.
+  assert.match(read('app/[locale]/trail-visualization/page.tsx'), /height="600px"/)
+  assert.match(read('components/trigger-points/TriggerPointsMap.tsx'), /className="h-96 /)
+})
+
+for (const file of TOOL_GROUPS) {
+  test(`${file}: the tool group scrolls in main under a full-width Header`, () => {
+    const source = read(file)
+    assert.match(source, /className=\{GROUP_FRAME\}/)
+    assert.match(source, /<main className=\{GROUP_MAIN\}>/)
+    assert.doesNotMatch(source, /min-h-screen|pt-16/)
+  })
+}
+
+test('the POI importer page no longer mounts the Header inside its own width', () => {
+  const source = read('app/[locale]/poi-importer/page.tsx')
+  assert.doesNotMatch(source, /ui\/Header'/)
+  assert.doesNotMatch(source, /cms-width/)
+})
+
+const RECORDS = [
+  'components/admin/contract/ContractManager.tsx',
+  'components/admin/partner-proposals/ProposalReview.tsx',
+]
+
+for (const file of RECORDS) {
+  test(`${file}: the record frame from the first paint, h1 in RecordShell, no bare page around it`, () => {
+    const source = read(file)
+    assert.match(source, /import \{ RecordShell \} from '@\/components\/admin\/clients\/shared\/RecordShell'/)
+    assert.match(source, /titleAs: 'h1'/)
+    // Loading, not found and failure render the shell too: every return of the screen is one.
+    assert.ok((source.match(/<RecordShell \{\.\.\.frame\}/g)?.length ?? 0) >= 2, 'a state outside the shell')
+    assert.doesNotMatch(source, /min-h-screen|bg-gray-50 p-8/, 'the bare page of the old states')
+    assert.doesNotMatch(source, /<h1\b/, 'an h1 of its own next to the shell title')
+    assert.doesNotMatch(source, /<main\b/, 'a second main inside the layout main')
+    assert.doesNotMatch(source, OLD_FRAMES)
+  })
+}
+
+test('the proposal reads its failure in the error panel with a retry, not a bare line', () => {
+  const source = read('components/admin/partner-proposals/ProposalReview.tsx')
+  assert.match(source, /<div role="alert" className=\{ERROR_PANEL\}>/)
+  assert.match(source, /className=\{`mt-3 \$\{SECONDARY_ACTION\}`\} onClick=\{load\}/)
+})
+
+test('the contract keeps the named way back inside the frame (DS-LAYOUT-006, point 2)', () => {
+  const source = read('components/admin/contract/ContractManager.tsx')
+  assert.match(source, /closeHref: returnTo \?\? /)
+  assert.match(source, /\{returnTo \? \(\s*<a\s+href=\{returnTo\}/)
+})
