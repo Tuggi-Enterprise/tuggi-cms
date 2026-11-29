@@ -19,13 +19,19 @@ const LISTS = [
   'app/[locale]/pois/page.tsx',
   'app/[locale]/events/page.tsx',
   'app/[locale]/places/page.tsx',
+  'app/[locale]/routes/page.tsx',
 ]
 const FULL_WIDTH = [
   'components/admin/push-campaigns/PushCampaignListContent.tsx',
   'components/admin/materials/MaterialBoard.tsx',
   'components/admin/UsersListAdmin.tsx',
 ]
-const GROUPS = ['app/[locale]/pois/layout.tsx', 'app/[locale]/events/layout.tsx', 'app/[locale]/places/layout.tsx']
+const GROUPS = [
+  'app/[locale]/pois/layout.tsx',
+  'app/[locale]/events/layout.tsx',
+  'app/[locale]/places/layout.tsx',
+  'app/[locale]/routes/layout.tsx',
+]
 
 test('the rail and the content stack below lg: full width, the 18/82 split only from lg', () => {
   assert.match(shell.SIDEBAR, /(^| )w-full( |$)/)
@@ -112,7 +118,11 @@ const REPORTS = [
   'app/[locale]/dashboard/reports/route-progress/page.tsx',
   'components/admin/social/SocialPageContent.tsx',
 ]
-const DASHBOARDS = ['app/[locale]/dashboard/page.tsx', 'components/clients/coordinator/CoordinatorOverview.tsx']
+const DASHBOARDS = [
+  'app/[locale]/dashboard/page.tsx',
+  'components/clients/coordinator/CoordinatorOverview.tsx',
+  'app/[locale]/dashboard/realtime/page.tsx',
+]
 /** The classes section 0 and section 6 name as losers: the old ground, the dead purple, the list spacing. */
 const LOSERS = /bg-\[#F0F2F5\]|text-tuggi-purple|text-tuggi-green|TUGGI_COLORS|p-6 lg:p-8 space-y-6/
 
@@ -175,4 +185,97 @@ test('report and dashboard text is gray-500 on the light ground, never the bare 
   for (const file of [...REPORTS, ...DASHBOARDS, 'components/dashboard/reports/GeoDemand.tsx']) {
     assert.doesNotMatch(read(file), /(?<![\w:/-])text-gray-400(?![\w/-])/, `${file}: bare text-gray-400`)
   }
+})
+
+/**
+ * #1320 lote 4a. Routes leaves the flat full-screen frame for the list frame (section 1) and its
+ * hand-written table for the dense table. The radar is a dashboard: its map and feed are
+ * `WidgetCard`s. Partner brand and the trip reminder are pages of several sections (section 5):
+ * title and section navigation in the rail. Earned hours and system audio configure one thing
+ * (section 5.1): full width, title in the bar, no rail.
+ */
+const SECTION_RAIL = [
+  'components/finance/FinancePageContent.tsx',
+  'components/admin/partner-brand/PartnerBrandPageContent.tsx',
+  'components/admin/trip-reminder/TripReminderPageContent.tsx',
+]
+const ONE_THING = ['components/admin/rewards/RewardSettingsPageContent.tsx', 'components/system-audio/SystemAudioManager.tsx']
+/** The frames that leave: the admin container (P3), the flat full screen (P4) and the legacy card. */
+const OLD_FRAMES = /<Container\b|ui\/Container'|h-\[calc\(100vh|components\/ui\/card'|className=["'{`][^\n]*cms-width/
+
+test('routes: the dense table of DS-COMPONENTE-081 in its panel, no table classes of its own', () => {
+  const source = read('app/[locale]/routes/page.tsx')
+  assert.match(source, /from '@\/components\/ui\/dense-table'/)
+  assert.match(source, /<DenseTableScroller>/)
+  assert.match(source, /className=\{`\$\{PANEL\} overflow-hidden`\}/)
+  assert.match(source, /<th scope="row" className=\{cn\(ROW_HEAD,/)
+  assert.doesNotMatch(source, /px-6 py-(3\.5|4)/, 'a cell of the old hand-written table')
+  assert.doesNotMatch(source, OLD_FRAMES)
+  assert.doesNotMatch(source, /aside className="w-72/, 'the flat rail glued to the edge')
+})
+
+test('routes: the scenic profile is a native box the keyboard reaches, and the pager buttons are named', () => {
+  const source = read('app/[locale]/routes/page.tsx')
+  assert.match(source, /<input type="checkbox" checked=\{filters\.scenic\.includes\(id\)\}[^\n]*className=\{CHECKBOX\}/)
+  const pagers = source.match(/<button\b(?:(?!<button)[\s\S])*?className=\{PAGER_BUTTON\}/g) ?? []
+  assert.equal(pagers.length, 2)
+  for (const pager of pagers) assert.match(pager, /aria-label=/)
+})
+
+test('the radar puts its map and its feed in WidgetCard, the h1 in the report drawing', () => {
+  const source = read('app/[locale]/dashboard/realtime/page.tsx')
+  assert.equal(source.match(/<WidgetCard\b/g)?.length, 2)
+  assert.equal(source.match(/<SectionHeader\b[^>]*\n?\s*as="h2"/g)?.length, 2, 'the cards under the h1 need an h2')
+  assert.match(source, /<h1 className=\{REPORT_TITLE\}>\s*<Activity className=\{REPORT_ICON\} aria-hidden="true" \/>/)
+  assert.doesNotMatch(source, OLD_FRAMES)
+  assert.doesNotMatch(source, /opacity-(20|30)\b/)
+})
+
+for (const file of SECTION_RAIL) {
+  test(`${file}: sections in the rail, h1 in the rail, the active entry filled`, () => {
+    const source = read(file)
+    for (const name of ['PAGE', 'PAGE_ROW', 'SIDEBAR', 'SIDEBAR_PANEL', 'MAIN', 'ICON_BOX']) {
+      assert.match(source, new RegExp(`className=\\{${name}\\}`), `${name} not used`)
+    }
+    assert.match(source, /<h1 className=\{PAGE_TITLE\}>/)
+    assert.match(source, /className=\{PAGE_SUBTITLE\}/)
+    assert.match(source, /cn\(NAV_ITEM, \w+ === \w+ \? NAV_ITEM_ACTIVE : NAV_ITEM_IDLE\)/)
+    assert.doesNotMatch(source, OLD_FRAMES)
+  })
+}
+
+test('the trip reminder tabs stay a tablist in the rail, vertical, and the arrows up and down move', () => {
+  const source = read('components/admin/trip-reminder/TripReminderPageContent.tsx')
+  assert.match(source, /role="tablist"[^>]*aria-orientation="vertical"/)
+  assert.match(source, /ArrowDown/)
+  assert.match(source, /ArrowUp/)
+})
+
+for (const file of ONE_THING) {
+  test(`${file}: one thing to configure, full width with the title in the bar, no rail`, () => {
+    const source = read(file)
+    assert.match(source, /className=\{PAGE\}/)
+    assert.match(source, /className=\{PAGE_COLUMN\}/)
+    assert.match(source, /className=\{TOOLBAR\}/)
+    assert.match(source, /<h1 className=\{PAGE_TITLE\}>/)
+    assert.match(source, /<div className=\{ICON_BOX\}>/)
+    assert.doesNotMatch(source, /\bSIDEBAR\b|\bSIDEBAR_PANEL\b|\bPAGE_ROW\b|\bMAIN\b/, 'a rail in a page of one thing')
+    assert.doesNotMatch(source, OLD_FRAMES)
+  })
+}
+
+test('the earned hours table and the gift packages sit in the panel of a dense table', () => {
+  for (const file of ['components/admin/rewards/RewardSettingsTable.tsx', 'components/admin/partner-brand/PartnerBrandPageContent.tsx']) {
+    const source = read(file)
+    assert.match(source, /className=\{`\$\{PANEL\} overflow-x-auto`\}/, `${file}: no dense table panel`)
+    assert.match(source, /HEAD_SOLO/)
+    assert.doesNotMatch(source, /rounded-lg border border-gray-200 bg-white/, `${file}: the old hand-written card`)
+  }
+})
+
+test('system audio draws its sections in SECTION_CARD, never the legacy Card', () => {
+  const source = read('components/system-audio/SystemAudioManager.tsx')
+  assert.ok((source.match(/SECTION_CARD/g)?.length ?? 0) >= 4)
+  assert.doesNotMatch(source, /<Card\b|<CardContent\b|<CardTitle\b/)
+  assert.equal(read('app/[locale]/dashboard/system-audio/page.tsx').includes('cms-width'), false)
 })
