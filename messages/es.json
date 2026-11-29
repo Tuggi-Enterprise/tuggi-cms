@@ -2858,6 +2858,36 @@
         "no_name": "Socio sin nombre",
         "what_changes": "Autor socio. Aprobada y pública, la ruta aparece firmada por él para quien llegó por su QR o enlace. Recházala con motivo si el texto vende: precio, cupón, invitación a reservar o ir al lugar, horario, teléfono, sitio web, redes sociales o comparación con la competencia.",
         "told_by": "En la app, el punto sale con el crédito \"Contado por @{handle}\"."
+      },
+      "place_details": {
+        "title": "Qué hay en el lugar",
+        "minutes": "{n} min",
+        "keys": {
+          "pet_friendly": "Acepta mascotas",
+          "activities": "Actividades",
+          "tips": "Consejos",
+          "good_for": "Ideal para",
+          "entrance_fee": "Entrada",
+          "suggested_minutes": "Tiempo sugerido",
+          "crowd_level": "Afluencia"
+        },
+        "values": {
+          "activities": {
+            "sunset": "Atardecer",
+            "photo": "Foto",
+            "swim": "Baño",
+            "dive": "Buceo"
+          },
+          "entrance_fee": {
+            "free": "Gratuita",
+            "paid": "De pago"
+          },
+          "crowd_level": {
+            "low": "Tranquilo",
+            "medium": "Moderada",
+            "high": "Concurrido"
+          }
+        }
       }
     },
     "PublicNames": {

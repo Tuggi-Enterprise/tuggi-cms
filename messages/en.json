@@ -2871,6 +2871,36 @@
         "no_name": "Partner without a name",
         "what_changes": "Partner author. Once approved and public, the route shows signed by them to the people who came through their QR code or link. Refuse with a reason if the text sells: price, coupon, an invitation to book or visit the place, opening hours, phone, website, social media or a comparison with competitors.",
         "told_by": "In the app, the point shows the credit \"Told by @{handle}\"."
+      },
+      "place_details": {
+        "title": "What the place has",
+        "minutes": "{n} min",
+        "keys": {
+          "pet_friendly": "Pet friendly",
+          "activities": "Activities",
+          "tips": "Tips",
+          "good_for": "Good for",
+          "entrance_fee": "Entrance",
+          "suggested_minutes": "Suggested time",
+          "crowd_level": "Crowds"
+        },
+        "values": {
+          "activities": {
+            "sunset": "Sunset",
+            "photo": "Photo",
+            "swim": "Swim",
+            "dive": "Dive"
+          },
+          "entrance_fee": {
+            "free": "Free",
+            "paid": "Paid"
+          },
+          "crowd_level": {
+            "low": "Quiet",
+            "medium": "Moderate",
+            "high": "Busy"
+          }
+        }
       }
     },
     "PublicNames": {

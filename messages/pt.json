@@ -3219,6 +3219,36 @@
         "no_name": "Parceiro sem nome",
         "what_changes": "Autor parceiro. Aprovado e público, o roteiro aparece assinado por ele para quem chegou pelo QR ou link dele. Recuse com motivo se o texto vender: preço, cupom, convite para reservar ou ir ao local, horário, telefone, site, rede social ou comparação com concorrente.",
         "told_by": "No app, o ponto sai com o crédito \"Contado por @{handle}\"."
+      },
+      "place_details": {
+        "title": "O que tem no local",
+        "minutes": "{n} min",
+        "keys": {
+          "pet_friendly": "Aceita pet",
+          "activities": "Atividades",
+          "tips": "Dicas",
+          "good_for": "Bom para quem",
+          "entrance_fee": "Entrada",
+          "suggested_minutes": "Tempo sugerido",
+          "crowd_level": "Movimento"
+        },
+        "values": {
+          "activities": {
+            "sunset": "Pôr do sol",
+            "photo": "Foto",
+            "swim": "Banho",
+            "dive": "Mergulho"
+          },
+          "entrance_fee": {
+            "free": "Gratuita",
+            "paid": "Paga"
+          },
+          "crowd_level": {
+            "low": "Tranquilo",
+            "medium": "Médio",
+            "high": "Cheio"
+          }
+        }
       }
     },
     "PublicNames": {

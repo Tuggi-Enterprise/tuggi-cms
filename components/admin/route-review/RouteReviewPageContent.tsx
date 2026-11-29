@@ -5,7 +5,8 @@
  *
  * BR-ROTA-006 item 3: every version is approved by a person, and the curator sees everything the
  * reader will get: name, description, the line with the uncovered stretches (BR-ROTA-008 item 7),
- * each annotation with text and photos, the Tuggi stories in the sequence and, on an edit, the
+ * each annotation with text, photos and "o que tem no local" (BR-ROTA-008 item 4.a, #1327), the "bom
+ * para quem" of the route, the Tuggi stories in the sequence and, on an edit, the
  * difference from the version on the air. Approving goes through `core.approve_route_revision`
  * only; refusing needs the reason the author reads. The photo filter only signals.
  *
@@ -30,6 +31,7 @@ import type { RevisionDetail } from '@/lib/services/route-revision-service'
 import { RejectForm } from './RejectForm'
 import { PromoteForm, type PromoteValues } from './PromoteForm'
 import { RevisionMap } from './RevisionMap'
+import { PlaceDetailsList, RouteGoodFor } from './PlaceDetails'
 
 export interface PhotoVerdict {
   key: string
@@ -131,6 +133,7 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
         ) : (
           <p className="mt-2 text-sm italic text-gray-500">{t('no_description')}</p>
         )}
+        <RouteGoodFor values={revision.good_for} />
         {(revision.filter_flag_reason || item.report_count > 0) && (
           <p className="mt-2 flex flex-wrap gap-2 text-xs">
             {revision.filter_flag_reason && (
@@ -192,6 +195,7 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
                       {!diff.first && change !== 'same' && <span className={`rounded px-1.5 text-[10px] font-bold ${CHANGE_CLASS[change]}`}>{t(`changes.${change}`)}</span>}
                     </p>
                     {s.description && <p className="mt-1 whitespace-pre-line text-sm text-gray-700">{s.description}</p>}
+                    <PlaceDetailsList details={s.place_details} stop={i + 1} />
                     {s.photo_keys.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-2">
                         {s.photo_keys.map((key, n) => (
