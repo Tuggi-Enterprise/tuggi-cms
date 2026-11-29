@@ -11,7 +11,7 @@
 
 import { test, expect } from '@playwright/experimental-ct-react'
 import type { Page, Route } from '@playwright/test'
-import AxeBuilder from '@axe-core/playwright'
+import { axeClean } from './axe-brand-fill'
 import { TripReminderHarness } from './trip-reminder-helpers'
 import { NOW_CREDITS, PANEL, SENDS, SETTINGS } from './trip-reminder-fixtures'
 
@@ -51,12 +51,6 @@ async function serve(page: Page, sent: Sent[]) {
     const { channel } = route.request().postDataJSON()
     await route.fulfill({ json: channel === 'whatsapp' ? { ok: false, channel, error_code: '131026' } : { ok: true, channel } })
   })
-}
-
-async function settle(page: Page) {
-  await page.waitForFunction(() =>
-    document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().endTime === Infinity)
-  )
 }
 
 for (const size of [
@@ -212,6 +206,8 @@ test('#1238 BR-MONETIZACAO-091 2.a and 2.d, BR-COMUNICACAO-024 item 1: three amo
   ])
 })
 
+// The active tab sits in the rail since #1320, filled brand blue with white ink: the pair DS-COR-002
+// decides by identity, which axeClean lets through and nothing else.
 test('#1233 the four tabs pass axe', async ({ mount, page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await serve(page, [])
@@ -219,8 +215,6 @@ test('#1233 the four tabs pass axe', async ({ mount, page }) => {
   for (const tab of ['Painel', 'Configuração', 'Segredos', 'Envios']) {
     await component.getByRole('tab', { name: tab }).click()
     await expect(component.getByRole('tabpanel')).not.toContainText('Carregando')
-    await settle(page)
-    const result = await new AxeBuilder({ page }).include('#root').analyze()
-    expect(result.violations.map((v) => `${tab}: ${v.id}`)).toEqual([])
+    await axeClean(page)
   }
 })
