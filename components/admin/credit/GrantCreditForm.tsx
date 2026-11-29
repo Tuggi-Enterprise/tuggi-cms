@@ -52,10 +52,13 @@ interface Props {
    * same day next year, the last one the route accepts (`maxPeriodDate`).
    */
   maxUntil: string
+  /** The licence read: `null` while it loads, `true` when it failed (#1323). */
+  tiersFailed?: boolean | null
+  onRetryTiers?: () => void
   disabled?: boolean
 }
 
-export function GrantCreditForm({ draft, onChange, tiers, maxUntil, disabled }: Props) {
+export function GrantCreditForm({ draft, onChange, tiers, tiersFailed, onRetryTiers, maxUntil, disabled }: Props) {
   const t = useTranslations('Pages.AppUsers.credit')
   const locale = useLocale()
   const ids = useId()
@@ -202,6 +205,16 @@ export function GrantCreditForm({ draft, onChange, tiers, maxUntil, disabled }: 
                 </option>
               ))}
             </select>
+            {tiersFailed ? (
+              <p role="alert" className="mt-1 flex flex-wrap items-center gap-2 text-xs text-red-700 dark:text-red-400">
+                {t('form.license_load_error')}
+                <Button type="button" size="sm" variant="outline" onClick={onRetryTiers}>
+                  {t('panel.retry')}
+                </Button>
+              </p>
+            ) : tiersFailed === false && tiers.length === 0 ? (
+              <p className="mt-1 text-xs text-gray-700 dark:text-gray-400">{t('form.license_empty')}</p>
+            ) : null}
           </div>
         </fieldset>
       )}

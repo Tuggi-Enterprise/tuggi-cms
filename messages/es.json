@@ -1923,7 +1923,9 @@
           "ref": "Referencia (opcional)",
           "ref_help": "Número del ticket o del contrato. No escribas datos personales aquí.",
           "cancel": "Cancelar",
-          "review": "Revisar"
+          "review": "Revisar",
+          "license_load_error": "No pudimos cargar las licencias.",
+          "license_empty": "No hay ninguna licencia paga activa. Sin ella no se puede conceder un plazo."
         },
         "confirm": {
           "title": "Confirmar concesión",
@@ -1933,7 +1935,9 @@
           "inert_warning": "Este usuario tiene acceso ilimitado hasta el {date}. Los minutos entran en el saldo ahora y solo se consumen cuando termine el plazo.",
           "until_stacks_warning": "Este usuario ya tiene acceso hasta el {date}. El nuevo plazo se suma a partir de esa fecha — la fecha final será posterior a la que elegiste.",
           "cta_minutes": "Conceder {minutes} minutos",
-          "cta_until": "Conceder acceso hasta el {date}"
+          "cta_until": "Conceder acceso hasta el {date}",
+          "checking": "Verificando el acceso actual…",
+          "snapshot_error": "No pudimos verificar el acceso actual de {who}. Si ya hay un plazo vigente, el nuevo se sumará a él."
         },
         "result": {
           "granted": "Concedido. Saldo ahora: {duration}.",
@@ -2043,7 +2047,9 @@
           "passport": "Pasaporte",
           "access": "Acceso y saldo",
           "admin_only": "Disponible solo para administradores"
-        }
+        },
+        "load_error": "No pudimos cargar la ficha de este turista.",
+        "refresh_error": "No pudimos actualizar la ficha. Lo que ves aquí puede estar desactualizado."
       },
       "passport": {
         "stamps": "Sellos",
@@ -2064,7 +2070,9 @@
         "select_trip": "Elige un viaje de la lista para ver el mapa.",
         "exploration_loading": "Calculando puntos en el radio…",
         "exploration_summary": "En este viaje el usuario escuchó {heard, plural, one {# punto} other {# puntos}}. Con un desvío de hasta {radius} km, podría haber escuchado {total}.",
-        "map_key_missing": "El mapa no cargó: falta la clave de Google Maps en el entorno."
+        "map_key_missing": "El mapa no cargó: falta la clave de Google Maps en el entorno.",
+        "load_error": "No pudimos cargar el Pasaporte. Eso no significa que el turista no tenga viajes.",
+        "retry": "Intentar de nuevo"
       },
       "history": {
         "subscription": "Historial de suscripción",

@@ -1935,7 +1935,9 @@
           "ref": "Reference (optional)",
           "ref_help": "Ticket or contract number. Do not write personal data here.",
           "cancel": "Cancel",
-          "review": "Review"
+          "review": "Review",
+          "license_load_error": "We couldn't load the licences.",
+          "license_empty": "No paid licence is active. Without one, a period can't be granted."
         },
         "confirm": {
           "title": "Confirm grant",
@@ -1945,7 +1947,9 @@
           "inert_warning": "This user has unlimited access until {date}. The minutes are added to the balance now and are only consumed once the period ends.",
           "until_stacks_warning": "This user already has access until {date}. The new period is added on top of that date — the final date will be later than the one you picked.",
           "cta_minutes": "Grant {minutes} minutes",
-          "cta_until": "Grant access until {date}"
+          "cta_until": "Grant access until {date}",
+          "checking": "Checking the current access…",
+          "snapshot_error": "We couldn't check the current access of {who}. If a period is already running, the new one will be added to it."
         },
         "result": {
           "granted": "Granted. Balance is now {duration}.",
@@ -2055,7 +2059,9 @@
           "passport": "Passport",
           "access": "Access and balance",
           "admin_only": "Available to admins only"
-        }
+        },
+        "load_error": "We couldn't load this tourist's record.",
+        "refresh_error": "We couldn't refresh the record. What you see here may be out of date."
       },
       "passport": {
         "stamps": "Stamps",
@@ -2076,7 +2082,9 @@
         "select_trip": "Pick a trip from the list to see the map.",
         "exploration_loading": "Calculating points in the radius…",
         "exploration_summary": "On this trip the user heard {heard, plural, one {# point} other {# points}}. With a detour of up to {radius} km, they could have heard {total}.",
-        "map_key_missing": "The map did not load: the Google Maps key is missing from the environment."
+        "map_key_missing": "The map did not load: the Google Maps key is missing from the environment.",
+        "load_error": "We couldn't load the Passport. This does not mean the tourist has no trips.",
+        "retry": "Try again"
       },
       "history": {
         "subscription": "Subscription history",

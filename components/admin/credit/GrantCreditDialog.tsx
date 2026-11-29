@@ -87,6 +87,11 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
   const [queue, setQueue] = useState<GrantTarget[]>(targets)
   const [snapshots, setSnapshots] = useState<Record<string, TargetSnapshot>>({})
   const [tiers, setTiers] = useState<TierOption[]>([])
+  // #1323: a failed licence read used to leave the select with "—" alone and "Revisar" disabled
+  // with no reason given. `null` while it loads; `attempt` is what the retry bumps.
+  const [tiersFailed, setTiersFailed] = useState<boolean | null>(null)
+  const [tiersAttempt, setTiersAttempt] = useState(0)
+  const [snapshotsReady, setSnapshotsReady] = useState(false)
   const [typed, setTyped] = useState('')
   const [done, setDone] = useState(0)
   const [results, setResults] = useState<RunResult[]>([])
@@ -107,11 +112,18 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
     if (draft.grantType !== 'until' || tiers.length > 0) return
     let cancelled = false
     void (async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .schema('drive')
         .from('subscription_tiers')
         .select('id, display_name, name')
         .eq('is_active', true)
+      if (cancelled) return
+      if (error) {
+        console.error('[credit] licence list failed:', error.code ?? error.message)
+        setTiersFailed(true)
+        return
+      }
+      setTiersFailed(false)
       // Free is active in `drive.subscription_tiers` and must never be offered here: a
       // period on it writes a paid end date onto a profile the published app still reads
       // as free, so the operator would see success and the tourist would get nothing. The
@@ -123,9 +135,10 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
     return () => {
       cancelled = true
     }
-  }, [draft.grantType, tiers.length, supabase])
+  }, [draft.grantType, tiers.length, supabase, tiersAttempt])
 
   const loadSnapshots = useCallback(async (people: GrantTarget[]) => {
+    setSnapshotsReady(false)
     const entries = await Promise.all(
       people.map(async (target): Promise<[string, TargetSnapshot]> => {
         try {
@@ -152,6 +165,7 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
       })
     )
     setSnapshots(Object.fromEntries(entries))
+    setSnapshotsReady(true)
   }, [])
 
   const goToReview = () => {
@@ -342,7 +356,17 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
       footer={renderFooter()}
     >
       {step === 'compose' ? (
-        <GrantCreditForm draft={draft} onChange={setDraft} tiers={tiers} maxUntil={maxUntil} />
+        <GrantCreditForm
+          draft={draft}
+          onChange={setDraft}
+          tiers={tiers}
+          tiersFailed={tiersFailed}
+          onRetryTiers={() => {
+            setTiersFailed(null)
+            setTiersAttempt((n) => n + 1)
+          }}
+          maxUntil={maxUntil}
+        />
       ) : null}
 
       {step === 'review' && !isBatch && singleTarget ? (
@@ -360,6 +384,17 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
                 })}
           </p>
           <p className="text-gray-700 dark:text-gray-300">{t('confirm.permanence')}</p>
+          {!snapshotsReady ? (
+            <p role="status" className="text-gray-700 dark:text-gray-300">{t('confirm.checking')}</p>
+          ) : singleSnapshot?.unknown ? (
+            // The read failed: the operator is told the period may stack, and can read it again.
+            <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400">
+              <span className="flex-1">{t('confirm.snapshot_error', { who: personLabel(singleTarget) })}</span>
+              <Button size="sm" variant="outline" onClick={() => void loadSnapshots(queue)}>
+                {t('panel.retry')}
+              </Button>
+            </div>
+          ) : null}
           {singleSnapshot?.state === 'unlimited' ? (
             <p className="flex gap-2 text-gray-900 dark:text-white">
               <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -494,7 +529,9 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
           <Button ref={cancelRef} variant="outline" onClick={onClose}>
             {t('form.cancel')}
           </Button>
-          <Button disabled={!typedConfirmed} onClick={() => void run()}>
+          {/* Not before the current access is read: the stacking warning (BR-MONETIZACAO-065)
+              exists to be read before this click, and it can only appear once the read is back. */}
+          <Button disabled={!typedConfirmed || !snapshotsReady} onClick={() => void run()}>
             {isBatch
               ? t('batch.cta_confirm', { count: queue.length })
               : draft.grantType === 'minutes'
