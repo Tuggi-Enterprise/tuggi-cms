@@ -116,8 +116,10 @@ export function CmsUserRecordPage({ userId }: { userId?: string }) {
         />
       ) : (
         <UserFormAdmin
-          onSubmit={(created) => {
-            window.location.href = `/admin/users/${created.id}`
+          // Back to the team list, as the edit does. `/admin/users/<id>` is the app user record:
+          // with the id of a CMS user it redirected to an empty drawer (#1320).
+          onSubmit={() => {
+            router.push('/admin/users')
           }}
           onCancel={() => {
             window.history.back()

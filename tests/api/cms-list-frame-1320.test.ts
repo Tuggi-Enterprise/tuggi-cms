@@ -761,6 +761,15 @@ test('CMS user record: closes to the team list, the localized new and edit route
   assert.match(read('app/[locale]/admin/users/[userId]/edit/page.tsx'), /<CmsUserRecordPage userId=\{userId\} \/>/)
 })
 
+test('CMS user record: after creating, the page goes to the team list, never to /admin/users/<id>', () => {
+  // `/admin/users/<id>` is the app user record: with the id of a CMS user it opened an empty drawer.
+  const source = read('components/admin/CmsUserRecordPage.tsx')
+  assert.doesNotMatch(source, /window\.location\.href|`\/admin\/users\/\$\{/, 'a destination built from the new id')
+  const pushes = source.match(/onSubmit=\{\(\) => \{\s*router\.push\('([^']+)'\)/g) ?? []
+  assert.equal(pushes.length, 2, 'create and edit both close with router.push')
+  for (const push of pushes) assert.match(push, /router\.push\('\/admin\/users'\)/)
+})
+
 test('CMS user form: page-shell fields with a label each, sections, the footer with Cancel and Save', () => {
   const source = read('components/admin/UserFormAdmin.tsx')
   for (const id of ['email', 'full_name', 'password', 'role', 'client_id']) {
