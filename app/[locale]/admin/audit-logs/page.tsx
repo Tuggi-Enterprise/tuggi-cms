@@ -1,7 +1,7 @@
 'use client'
 
-import AdminAuditLogsPage from '@/app/admin/audit-logs/page'
+import { AdminAuditLogsPageContent } from '@/components/admin/AdminAuditLogsPageContent'
 
 export default function LocalizedAdminAuditLogsPage() {
-  return <AdminAuditLogsPage />
+  return <AdminAuditLogsPageContent />
 }

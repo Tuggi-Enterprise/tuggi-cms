@@ -23,7 +23,7 @@ const LISTS = [
   // #1323: four filters and a search over the whole base, the rail frame of section 1.
   'app/[locale]/users/app/page.tsx',
   // #1320 lote 5: five filters over a base that only grows, a page of 20.
-  'app/admin/audit-logs/page.tsx',
+  'components/admin/AdminAuditLogsPageContent.tsx',
 ]
 const FULL_WIDTH = [
   'components/admin/push-campaigns/PushCampaignListContent.tsx',
@@ -515,7 +515,7 @@ test('app campaigns: the record is RecordShell in the drawer strings, Esc and fo
 })
 
 test('audit logs: the filters in the rail, the dense table, named pagers, the entry in a record drawer', () => {
-  const source = read('app/admin/audit-logs/page.tsx')
+  const source = read('components/admin/AdminAuditLogsPageContent.tsx')
   assert.doesNotMatch(source, OLD_FRAMES)
   assert.doesNotMatch(source, /ChevronRight className="w-4 h-4|text-blue-600/, 'the breadcrumb of the old container')
   assert.match(source, /className=\{`\$\{PANEL\} overflow-hidden`\}/)
@@ -599,4 +599,11 @@ test('public names: a full-width queue, open reports in the bar, the blocks in t
   assert.match(lists, /className=\{cn\(PANEL, /)
   assert.match(lists, /role="alert" className=\{cn\(ERROR_PANEL/)
   for (const source of [queue, lists]) assert.doesNotMatch(source, /rounded-3xl border border-gray-200 bg-white p-4/, 'the hand-written block')
+})
+
+test('the bare /admin/audit-logs only redirects: no intl tree prerendered without its provider', () => {
+  const source = read('app/admin/audit-logs/page.tsx')
+  assert.match(source, /redirect\('\/en\/admin\/audit-logs'\)/)
+  assert.doesNotMatch(source, /from 'next-intl'|^'use client'/m)
+  assert.match(read('app/[locale]/admin/audit-logs/page.tsx'), /from '@\/components\/admin\/AdminAuditLogsPageContent'/)
 })
