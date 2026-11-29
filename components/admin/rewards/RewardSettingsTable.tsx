@@ -17,6 +17,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { CELL, DIM, HEAD_SOLO, HEAD_SOLO_NUM, NUM } from '@/components/ui/dense-table'
+import { PANEL } from '@/components/ui/page-shell'
 import { DialogShell } from '@/components/admin/credit/DialogShell'
 import {
   PROBLEM_TEXT,
@@ -116,7 +117,8 @@ export function RewardSettingsTable({
 
   return (
     <>
-      <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
+      {/* The panel of a dense table (padrao-paginas-cms 5.1, #1320); it scrolls sideways at 390. */}
+      <div className={`${PANEL} overflow-x-auto`}>
         <table className="w-full border-collapse">
           <thead>
             <tr>
