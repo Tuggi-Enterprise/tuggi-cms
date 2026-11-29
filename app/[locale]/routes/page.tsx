@@ -5,11 +5,17 @@ import { useTranslations } from 'next-intl'
 import { useSearchParams, useRouter, usePathname } from 'next/navigation'
 import {
   Plus, Search, Route as RouteIcon, Edit, Trash2,
-  Map as MapIcon, Activity, Clock, CheckCircle, XCircle,
+  Map as MapIcon, CheckCircle, XCircle, ChevronLeft, ChevronRight, Filter,
   History, RefreshCw, X, RotateCcw, Mountain, Building2,
   Trees, Wheat, Car, Accessibility, Globe, Link2, Check, Inbox,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { CELL, DIM, DenseTableScroller, HEAD_SOLO, HEAD_SOLO_NUM, NUM, ROW_HEAD } from '@/components/ui/dense-table'
+import {
+  CHECKBOX, CLEAR_FILTERS, ERROR_PANEL, ICON_BOX, MAIN, PAGE, PAGE_ROW, PAGER_BUTTON, PANEL, PRIMARY_ACTION,
+  SEARCH_INPUT, SECONDARY_ACTION, SIDEBAR, SIDEBAR_HEADING, SIDEBAR_PANEL, SIDEBAR_SELECT, SIDEBAR_TITLE,
+  SPINNER, STATE_PANEL, TAG, TOOLBAR, TOOLBAR_COUNT, TOOLBAR_LABEL, TOOLBAR_ROW,
+} from '@/components/ui/page-shell'
 import { RouteEditorModal } from '@/components/routes/RouteEditorModal'
 import { useCmsUser } from '@/lib/hooks/useCmsUser'
 import { useRouter as useLocalizedRouter } from '@/navigation'
@@ -57,6 +63,9 @@ const AVAILABILITY_BADGE: Record<RouteAvailability, { key: string; className: st
   removed_by_author:     { key: 'state_removed_author',     className: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300' },
   removed_by_moderation: { key: 'state_removed_moderation', className: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' },
 }
+
+/** A clickable row of the dense table (`PushCampaignListContent`). */
+const ROW = 'group cursor-pointer border-t border-gray-100 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/50'
 
 // ─── Filter types ─────────────────────────────────────────────────────────────
 
@@ -307,261 +316,241 @@ export default function RoutesPage() {
   const totalPages = Math.ceil(total / PAGE_SIZE)
 
   // ─────────────────────────────────────────────────────────────────────────
+  const segment = (active: boolean) => cn('py-1.5 px-2 rounded-lg text-xs font-semibold transition-all',
+    active ? 'bg-tuggi-blue text-white' : 'bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700')
+
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] overflow-hidden bg-white dark:bg-gray-900">
+    <div className={PAGE}>
+      <div className={PAGE_ROW}>
 
-      {/* ── Left sidebar: Filters ──────────────────────────────────────────── */}
-      <aside className="w-72 shrink-0 bg-white dark:bg-gray-900 border-r border-gray-100 dark:border-gray-800 p-6 flex flex-col gap-5 overflow-y-auto">
+        {/* ── Rail: filters (padrao-paginas-cms 1, #1320) ─────────────────────── */}
+        <aside className={SIDEBAR}>
+          <div className={SIDEBAR_PANEL}>
+            <div className="p-6 flex flex-col gap-5">
 
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 bg-tuggi-blue/10 rounded-lg">
-              <RouteIcon className="h-4 w-4 text-tuggi-blue" />
-            </div>
-            <span className="font-bold text-gray-900 dark:text-white text-sm">Filtros</span>
-          </div>
-          {hasActiveFilters && (
-            <button
-              onClick={clearFilters}
-              className="flex items-center gap-1 text-[10px] text-red-500 hover:text-red-600 font-semibold transition-all"
-            >
-              <RotateCcw className="h-3 w-3" /> Limpar
-            </button>
-          )}
-        </div>
-
-        {/* Review queue (#945, spec 8.1): admin only, after the migration */}
-        {reviewCount !== null && (
-          <button
-            type="button"
-            onClick={toggleQueue}
-            disabled={reviewCount === 0 && !queueOnly}
-            aria-pressed={queueOnly}
-            className={cn('w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed',
-              queueOnly ? 'bg-tuggi-blue text-white' : 'bg-blue-50 text-blue-800 dark:bg-blue-900/30 dark:text-blue-200 hover:bg-blue-100'
-            )}
-          >
-            <Inbox className="h-4 w-4" />
-            {reviewCount === 0 && !queueOnly ? tp('review_queue_empty') : tp('review_queue', { count: reviewCount })}
-          </button>
-        )}
-
-        {/* Search */}
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-          <input
-            type="text"
-            value={filters.search}
-            onChange={e => applyFilter('search', e.target.value)}
-            placeholder="Buscar por nome..."
-            className="w-full pl-9 pr-4 py-2.5 bg-gray-50 dark:bg-gray-800 border-none rounded-xl text-sm focus:ring-2 focus:ring-tuggi-blue transition-all"
-          />
-          {filters.search && (
-            <button onClick={() => applyFilter('search', '')} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-
-        {/* Status */}
-        <div className="space-y-2">
-          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Status</p>
-          <div className="grid grid-cols-3 gap-1.5">
-            {[{ v: '', l: 'Todas' }, { v: 'active', l: 'Ativas' }, { v: 'inactive', l: 'Inativas' }].map(({ v, l }) => (
-              <button key={v} onClick={() => applyFilter('status', v)}
-                className={cn('py-1.5 px-2 rounded-lg text-xs font-semibold transition-all',
-                  filters.status === v ? 'bg-tuggi-blue text-white' : 'bg-gray-50 dark:bg-gray-800 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700'
-                )}>{l}</button>
-            ))}
-          </div>
-        </div>
-
-        {/* Origin (#945) */}
-        {publication && (
-          <div className="space-y-2">
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">{tp('origin_label')}</p>
-            <div className="grid grid-cols-3 gap-1.5">
-              {([['', 'origin_all'], ['cms', 'origin_cms'], ['users', 'origin_users']] as const).map(([v, key]) => (
-                <button key={v} onClick={() => applyOrigin(v)} aria-pressed={origin === v}
-                  className={cn('py-1.5 px-2 rounded-lg text-xs font-semibold transition-all',
-                    origin === v ? 'bg-tuggi-blue text-white' : 'bg-gray-50 dark:bg-gray-800 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700'
-                  )}>{tp(key)}</button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Country */}
-        {countries.length > 0 && (
-          <div className="space-y-2">
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest flex items-center gap-1">
-              <Globe className="h-3 w-3" /> País
-            </p>
-            <select
-              value={filters.country}
-              onChange={e => applyFilter('country', e.target.value)}
-              className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-800 border-none rounded-xl text-xs focus:ring-2 focus:ring-tuggi-blue transition-all"
-            >
-              <option value="">Todos</option>
-              {countries.map(c => <option key={c} value={c}>{c}</option>)}
-            </select>
-          </div>
-        )}
-
-        {/* Scenic Profile */}
-        <div className="space-y-2">
-          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Perfil Cênico</p>
-          <div className="space-y-1.5">
-            {SCENIC_OPTIONS.map(({ id, label, icon: Icon }) => (
-              <label key={id} className="flex items-center gap-2.5 cursor-pointer group">
-                <div className={cn(
-                  'w-4 h-4 rounded border-2 flex items-center justify-center transition-all shrink-0',
-                  filters.scenic.includes(id) ? 'bg-tuggi-blue border-tuggi-blue' : 'border-gray-300 dark:border-gray-600 group-hover:border-tuggi-blue/50'
-                )} onClick={() => toggleScenic(id)}>
-                  {filters.scenic.includes(id) && (
-                    <CheckCircle className="h-2.5 w-2.5 text-white" />
-                  )}
+              {/* Header */}
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className={ICON_BOX}><Filter className="h-5 w-5 text-tuggi-blue" aria-hidden="true" /></div>
+                  <h2 className={SIDEBAR_TITLE}>Filtros</h2>
                 </div>
-                <span className="text-xs text-gray-600 dark:text-gray-400 group-hover:text-gray-900 dark:group-hover:text-white transition-colors">
-                  {label}
-                </span>
-              </label>
-            ))}
-          </div>
-        </div>
-
-        {/* Drivability */}
-        <div className="space-y-2">
-          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest flex items-center gap-1">
-            <Car className="h-3 w-3" /> Dificuldade
-          </p>
-          <div className="grid grid-cols-2 gap-1.5">
-            {[{ v: '', l: 'Todas' }, { v: 'easy', l: 'Fácil' }, { v: 'moderate', l: 'Moderada' }, { v: 'demanding', l: 'Exigente' }].map(({ v, l }) => (
-              <button key={v} onClick={() => applyFilter('drivability', v)}
-                className={cn('py-1.5 px-2 rounded-lg text-[10px] font-semibold transition-all',
-                  filters.drivability === v ? 'bg-tuggi-blue text-white' : 'bg-gray-50 dark:bg-gray-800 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700'
-                )}>{l}</button>
-            ))}
-          </div>
-        </div>
-
-        {/* Accessibility */}
-        <div className="space-y-2">
-          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest flex items-center gap-1">
-            <Accessibility className="h-3 w-3" /> Acessibilidade
-          </p>
-          <div className="space-y-1.5">
-            {[{ v: '', l: 'Todas' }, { v: 'accessible', l: 'Acessível' }, { v: 'partial', l: 'Parcial' }, { v: 'not_accessible', l: 'Não acessível' }].map(({ v, l }) => (
-              <button key={v} onClick={() => applyFilter('accessibility', v)}
-                className={cn('w-full text-left py-1.5 px-3 rounded-lg text-xs transition-all',
-                  filters.accessibility === v ? 'bg-tuggi-blue/10 text-tuggi-blue font-semibold' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'
-                )}>{l}</button>
-            ))}
-          </div>
-        </div>
-
-        {/* Stats box */}
-        <div className="mt-auto p-3 bg-gray-50 dark:bg-gray-800 rounded-2xl">
-          <p className="text-[10px] text-gray-400 font-medium">
-            {isLoading ? 'Carregando...' : (
-              <>
-                <span className="text-base font-bold text-gray-900 dark:text-white block leading-tight">{total}</span>
-                rota{total !== 1 ? 's' : ''} encontrada{total !== 1 ? 's' : ''}
-              </>
-            )}
-          </p>
-        </div>
-      </aside>
-
-      {/* ── Right content area ─────────────────────────────────────────────── */}
-      <div className="flex-1 flex flex-col overflow-hidden">
-
-        {/* Stats bar */}
-        <div className="h-16 flex items-center justify-between px-8 border-b border-gray-100 dark:border-gray-800 shrink-0">
-          <div className="flex items-center gap-3">
-            <h1 className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-              <RouteIcon className="h-5 w-5 text-tuggi-blue" />
-              {t('title')}
-            </h1>
-            {!isLoading && (
-              <div className="flex items-center gap-1.5 px-2.5 py-1 bg-tuggi-blue/10 rounded-full">
-                <div className="w-1.5 h-1.5 bg-tuggi-blue rounded-full animate-pulse" />
-                <span className="text-xs font-bold text-tuggi-blue">{total}</span>
+                {hasActiveFilters && (
+                  <button type="button" onClick={clearFilters} title="Limpar filtros" aria-label="Limpar filtros" className={CLEAR_FILTERS}>
+                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                )}
               </div>
-            )}
-          </div>
-          <button
-            onClick={openCreate}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-tuggi-blue text-white font-semibold rounded-xl hover:bg-tuggi-blue/90 transition-all shadow-lg shadow-tuggi-blue/20 hover:scale-[1.02] active:scale-[0.98] text-sm"
-          >
-            <Plus className="h-4 w-4" />
-            {t('create_new')}
-          </button>
-        </div>
 
-        {/* Routes table */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar">
+              {/* Review queue (#945, spec 8.1): admin only, after the migration */}
+              {reviewCount !== null && (
+                <button
+                  type="button"
+                  onClick={toggleQueue}
+                  disabled={reviewCount === 0 && !queueOnly}
+                  aria-pressed={queueOnly}
+                  className={cn('w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed',
+                    queueOnly ? 'bg-tuggi-blue text-white' : 'bg-blue-50 text-blue-800 dark:bg-blue-900/30 dark:text-blue-200 hover:bg-blue-100'
+                  )}
+                >
+                  <Inbox className="h-4 w-4" aria-hidden="true" />
+                  {reviewCount === 0 && !queueOnly ? tp('review_queue_empty') : tp('review_queue', { count: reviewCount })}
+                </button>
+              )}
+
+              {/* Search */}
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" aria-hidden="true" />
+                <input
+                  type="text"
+                  value={filters.search}
+                  onChange={e => applyFilter('search', e.target.value)}
+                  placeholder="Buscar por nome..."
+                  className={SEARCH_INPUT}
+                />
+                {filters.search && (
+                  <button type="button" onClick={() => applyFilter('search', '')} aria-label="Limpar" className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
+              {/* Status */}
+              <div>
+                <h3 className={SIDEBAR_HEADING}>Status</h3>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[{ v: '', l: 'Todas' }, { v: 'active', l: 'Ativas' }, { v: 'inactive', l: 'Inativas' }].map(({ v, l }) => (
+                    <button key={v} type="button" onClick={() => applyFilter('status', v)} aria-pressed={filters.status === v}
+                      className={segment(filters.status === v)}>{l}</button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Origin (#945) */}
+              {publication && (
+                <div>
+                  <h3 className={SIDEBAR_HEADING}>{tp('origin_label')}</h3>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {([['', 'origin_all'], ['cms', 'origin_cms'], ['users', 'origin_users']] as const).map(([v, key]) => (
+                      <button key={v} type="button" onClick={() => applyOrigin(v)} aria-pressed={origin === v}
+                        className={segment(origin === v)}>{tp(key)}</button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Country */}
+              {countries.length > 0 && (
+                <div>
+                  <h3 className={cn(SIDEBAR_HEADING, 'flex items-center gap-1')}>
+                    <Globe className="h-3 w-3" aria-hidden="true" /> <label htmlFor="routes-country">País</label>
+                  </h3>
+                  <select
+                    id="routes-country"
+                    value={filters.country}
+                    onChange={e => applyFilter('country', e.target.value)}
+                    className={SIDEBAR_SELECT}
+                  >
+                    <option value="">Todos</option>
+                    {countries.map(c => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </div>
+              )}
+
+              {/* Scenic Profile: native boxes, so the keyboard reaches them */}
+              <div>
+                <h3 className={SIDEBAR_HEADING}>Perfil Cênico</h3>
+                <div className="space-y-1.5 px-1">
+                  {SCENIC_OPTIONS.map(({ id, label }) => (
+                    <label key={id} className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
+                      <input type="checkbox" checked={filters.scenic.includes(id)} onChange={() => toggleScenic(id)} className={CHECKBOX} />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              {/* Drivability */}
+              <div>
+                <h3 className={cn(SIDEBAR_HEADING, 'flex items-center gap-1')}>
+                  <Car className="h-3 w-3" aria-hidden="true" /> Dificuldade
+                </h3>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[{ v: '', l: 'Todas' }, { v: 'easy', l: 'Fácil' }, { v: 'moderate', l: 'Moderada' }, { v: 'demanding', l: 'Exigente' }].map(({ v, l }) => (
+                    <button key={v} type="button" onClick={() => applyFilter('drivability', v)} aria-pressed={filters.drivability === v}
+                      className={segment(filters.drivability === v)}>{l}</button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Accessibility */}
+              <div>
+                <h3 className={cn(SIDEBAR_HEADING, 'flex items-center gap-1')}>
+                  <Accessibility className="h-3 w-3" aria-hidden="true" /> Acessibilidade
+                </h3>
+                <div className="space-y-1.5">
+                  {[{ v: '', l: 'Todas' }, { v: 'accessible', l: 'Acessível' }, { v: 'partial', l: 'Parcial' }, { v: 'not_accessible', l: 'Não acessível' }].map(({ v, l }) => (
+                    <button key={v} type="button" onClick={() => applyFilter('accessibility', v)} aria-pressed={filters.accessibility === v}
+                      className={cn('w-full text-left py-1.5 px-3 rounded-lg text-xs transition-all',
+                        filters.accessibility === v ? 'bg-tuggi-blue/10 text-primary-800 dark:text-tuggi-blue font-semibold' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'
+                      )}>{l}</button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        {/* ── Content ───────────────────────────────────────────────────────── */}
+        <div className={MAIN}>
+
+          {/* Summary bar: the h1, the total and the main action */}
+          <div className={TOOLBAR}>
+            <div className={TOOLBAR_ROW}>
+              <div className="flex items-center gap-3 pl-2">
+                <div className={ICON_BOX}><RouteIcon className="h-5 w-5 text-tuggi-blue" aria-hidden="true" /></div>
+                <div className="flex flex-col">
+                  <h1 className={TOOLBAR_LABEL}>{t('title')}</h1>
+                  <span className={TOOLBAR_COUNT} aria-live="polite">{isLoading ? ' ' : total}</span>
+                </div>
+              </div>
+              <div className="pr-2">
+                <button type="button" onClick={openCreate} className={PRIMARY_ACTION}>
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  {t('create_new')}
+                </button>
+              </div>
+            </div>
+          </div>
+
           {isLoading ? (
-            <div className="py-24 flex flex-col items-center justify-center gap-4">
-              <div className="w-12 h-12 border-4 border-tuggi-blue/20 border-t-tuggi-blue rounded-full animate-spin" />
-              <p className="text-gray-500 font-medium animate-pulse">Carregando rotas...</p>
+            <div role="status" className={`${STATE_PANEL} flex flex-col items-center`}>
+              <div className={SPINNER} />
+              <p className="mt-4 text-xs font-semibold uppercase tracking-widest text-gray-500">Carregando rotas...</p>
             </div>
           ) : loadError ? (
-            <div className="py-24 flex flex-col items-center justify-center text-center px-4">
-              <XCircle className="h-10 w-10 text-red-400 mb-3" />
-              <p className="text-gray-700 dark:text-gray-300 font-semibold mb-3">Não deu para carregar as rotas.</p>
-              <button onClick={() => fetchRoutes()} className="text-tuggi-blue font-semibold hover:underline text-sm">
-                <RefreshCw className="inline h-3.5 w-3.5 mr-1" /> Tentar de novo
+            <div role="alert" className={ERROR_PANEL}>
+              <p className="text-sm text-red-800 dark:text-red-300">Não deu para carregar as rotas.</p>
+              <button type="button" onClick={() => fetchRoutes()} className={`${SECONDARY_ACTION} mt-4 inline-flex items-center gap-2`}>
+                <RefreshCw className="h-4 w-4" aria-hidden="true" /> Tentar de novo
               </button>
             </div>
           ) : routes.length === 0 && queueOnly ? (
-            <div className="py-24 flex flex-col items-center justify-center text-center px-4">
-              <Inbox className="h-12 w-12 text-gray-300 dark:text-gray-600 mb-4" />
+            <div className={STATE_PANEL}>
+              <div className="inline-flex p-4 bg-gray-100 dark:bg-gray-800 rounded-2xl mb-4">
+                <Inbox className="h-8 w-8 text-gray-500 dark:text-gray-400" aria-hidden="true" />
+              </div>
               <h3 className="text-xl font-bold text-gray-900 dark:text-white">{tp('review_empty_title')}</h3>
             </div>
           ) : routes.length === 0 ? (
-            <div className="py-24 flex flex-col items-center justify-center text-center px-4">
-              <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-full mb-4">
-                <MapIcon className="h-12 w-12 text-gray-300 dark:text-gray-600" />
+            <div className={STATE_PANEL}>
+              <div className="inline-flex p-4 bg-gray-100 dark:bg-gray-800 rounded-2xl mb-4">
+                <MapIcon className="h-8 w-8 text-gray-500 dark:text-gray-400" aria-hidden="true" />
               </div>
               <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Nenhuma rota encontrada</h3>
-              <p className="text-gray-500 dark:text-gray-400 max-w-sm mb-4">
+              <p className="text-gray-500 dark:text-gray-400">
                 {hasActiveFilters ? 'Os filtros aplicados não retornaram resultados.' : 'Você ainda não criou nenhuma rota customizada.'}
               </p>
-              {hasActiveFilters && (
-                <button onClick={clearFilters} className="text-tuggi-blue font-semibold hover:underline text-sm">
+              {hasActiveFilters ? (
+                <button type="button" onClick={clearFilters} className={`${SECONDARY_ACTION} mt-6`}>
                   Limpar filtros
+                </button>
+              ) : (
+                <button type="button" onClick={openCreate} className={`${PRIMARY_ACTION} mt-6 inline-flex`}>
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  {t('create_new')}
                 </button>
               )}
             </div>
           ) : (
             <>
-              <table className="w-full text-left border-collapse">
+              {/* The dense table (DS-COMPONENTE-081): rows carry buttons, so the scroller needs no label */}
+              <section className={`${PANEL} overflow-hidden`}>
+              <DenseTableScroller>
+              <table className="w-full border-collapse">
                 <thead>
-                  <tr className="border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50">
-                    <th className="px-6 py-3.5 text-xs font-bold text-gray-400 uppercase tracking-wider">Nome</th>
-                    <th className="px-6 py-3.5 text-xs font-bold text-gray-400 uppercase tracking-wider">Distância</th>
-                    <th className="px-6 py-3.5 text-xs font-bold text-gray-400 uppercase tracking-wider">Duração</th>
-                    <th className="px-6 py-3.5 text-xs font-bold text-gray-400 uppercase tracking-wider">País / Região</th>
-                    <th className="px-6 py-3.5 text-xs font-bold text-gray-400 uppercase tracking-wider">Status</th>
-                    <th className="px-6 py-3.5 text-xs font-bold text-gray-400 uppercase tracking-wider text-right">Ações</th>
+                  <tr>
+                    <th scope="col" className={cn(HEAD_SOLO, 'left-0 z-20')}>Nome</th>
+                    <th scope="col" className={HEAD_SOLO_NUM}>Distância</th>
+                    <th scope="col" className={HEAD_SOLO_NUM}>Duração</th>
+                    <th scope="col" className={HEAD_SOLO}>País / Região</th>
+                    <th scope="col" className={HEAD_SOLO}>Status</th>
+                    <th scope="col" className={cn(HEAD_SOLO, 'text-right')}>Ações</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-50 dark:divide-gray-700/50">
+                <tbody>
                   {routes.map(route => (
                     <tr
                       key={route.id}
-                      className="group hover:bg-gray-50/50 dark:hover:bg-gray-700/30 transition-all cursor-pointer"
+                      className={ROW}
                       onClick={() => openEdit(route.id)}
                     >
-                      <td className="px-6 py-4">
+                      <th scope="row" className={cn(ROW_HEAD, 'max-w-[220px] font-normal sm:max-w-[480px] group-hover:bg-gray-50 dark:group-hover:bg-gray-800/50')}>
                         <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 bg-tuggi-blue/5 rounded-xl flex items-center justify-center group-hover:bg-tuggi-blue/10 transition-colors shrink-0">
-                            <MapIcon className="h-4 w-4 text-tuggi-blue" />
+                          <div className="hidden w-9 h-9 bg-tuggi-blue/5 rounded-xl items-center justify-center group-hover:bg-tuggi-blue/10 transition-colors shrink-0 sm:flex">
+                            <MapIcon className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
                           </div>
                           <div className="min-w-0">
-                            <p className="font-bold text-gray-900 dark:text-white leading-tight truncate max-w-[480px]">
+                            <p className="text-sm font-bold text-gray-900 dark:text-white leading-tight truncate">
                               {route.name}
                             </p>
                             {isUserRoute(route) && (
@@ -583,7 +572,7 @@ export default function RoutesPage() {
                             {route.scenic_profile && route.scenic_profile.length > 0 && (
                               <div className="flex gap-1 mt-1">
                                 {route.scenic_profile.slice(0, 3).map(p => (
-                                  <span key={p} className="px-1.5 py-0.5 bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-400 rounded text-[9px] font-semibold uppercase tracking-wide">
+                                  <span key={p} className={cn(TAG, 'px-1.5 py-0.5 text-[9px]')}>
                                     {p}
                                   </span>
                                 ))}
@@ -591,30 +580,20 @@ export default function RoutesPage() {
                             )}
                           </div>
                         </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-                          <Activity className="h-3.5 w-3.5 text-gray-400" />
-                          {fmtDist(route.metadata?.distance)}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-                          <Clock className="h-3.5 w-3.5 text-gray-400" />
-                          {fmtDur(route.metadata?.duration)}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
+                      </th>
+                      <td className={NUM}>{fmtDist(route.metadata?.distance)}</td>
+                      <td className={NUM}>{fmtDur(route.metadata?.duration)}</td>
+                      <td className={CELL}>
                         {(route.country || route.region) ? (
-                          <div className="text-sm text-gray-600 dark:text-gray-300">
+                          <>
                             <span className="font-medium">{route.country}</span>
-                            {route.region && <span className="text-gray-400 text-xs"> · {route.region}</span>}
-                          </div>
+                            {route.region && <span className={cn(DIM, 'text-xs')}> · {route.region}</span>}
+                          </>
                         ) : (
-                          <span className="text-xs text-gray-400">—</span>
+                          <span className={DIM}>—</span>
                         )}
                       </td>
-                      <td className="px-6 py-4">
+                      <td className={cn(CELL, 'whitespace-nowrap')}>
                         {publication && route.status && (isUserRoute(route) || route.status !== 'active' || routeAvailability(route) === 'expired') ? (
                           <span className={cn('inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold',
                             AVAILABILITY_BADGE[routeAvailability(route)].className)}>
@@ -640,7 +619,7 @@ export default function RoutesPage() {
                           </span>
                         )}
                       </td>
-                      <td className="px-6 py-4 text-right">
+                      <td className={cn(CELL, 'text-right')}>
                         <div className="flex items-center justify-end gap-1">
                           {route.in_review_queue && (
                             <>
@@ -672,7 +651,7 @@ export default function RoutesPage() {
                           {route.slug && (
                             <button
                               onClick={e => { e.stopPropagation(); copyLink(route) }}
-                              className="p-2 text-gray-400 hover:text-tuggi-blue hover:bg-tuggi-blue/10 rounded-lg transition-all"
+                              className="p-2 text-gray-500 hover:text-tuggi-blue hover:bg-tuggi-blue/10 rounded-lg transition-all"
                               title={copiedId === route.id ? tp('copied') : tp('copy_link')}
                               aria-label={copiedId === route.id ? tp('copied') : tp('copy_link')}
                             >
@@ -681,15 +660,17 @@ export default function RoutesPage() {
                           )}
                           <button
                             onClick={e => { e.stopPropagation(); openAudit(route) }}
-                            className="p-2 text-gray-400 hover:text-tuggi-blue hover:bg-tuggi-blue/10 rounded-lg transition-all"
+                            className="p-2 text-gray-500 hover:text-tuggi-blue hover:bg-tuggi-blue/10 rounded-lg transition-all"
                             title="Histórico"
+                            aria-label="Histórico"
                           >
                             <History className="h-4 w-4" />
                           </button>
                           <button
                             onClick={e => { e.stopPropagation(); openEdit(route.id) }}
-                            className="p-2 text-gray-400 hover:text-tuggi-blue hover:bg-tuggi-blue/10 rounded-lg transition-all"
+                            className="p-2 text-gray-500 hover:text-tuggi-blue hover:bg-tuggi-blue/10 rounded-lg transition-all"
                             title="Editar"
+                            aria-label="Editar"
                           >
                             <Edit className="h-4 w-4" />
                           </button>
@@ -697,8 +678,9 @@ export default function RoutesPage() {
                               would read as "removed by the author" (core.custom_route_availability). */}
                           {!isUserRoute(route) && (
                           <button
-                            className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all"
+                            className="p-2 text-gray-500 hover:text-red-700 hover:bg-red-50 rounded-lg transition-all"
                             title="Desativar"
+                            aria-label="Desativar"
                             onClick={e => {
                               e.stopPropagation()
                               if (confirm('Desativar esta rota?')) toggleStatus(route.id, true)
@@ -713,26 +695,32 @@ export default function RoutesPage() {
                   ))}
                 </tbody>
               </table>
+              </DenseTableScroller>
+              </section>
 
               {/* Pagination */}
               {totalPages > 1 && (
-                <div className="flex items-center justify-center gap-3 py-6 border-t border-gray-100 dark:border-gray-800">
+                <div className="flex items-center justify-center gap-3 mt-8">
                   <button
+                    type="button"
                     onClick={() => { const p = page - 1; setPage(p); fetchRoutes(filters, p) }}
                     disabled={page === 1}
-                    className="px-4 py-2 bg-gray-50 dark:bg-gray-800 rounded-xl text-sm font-semibold text-gray-600 disabled:opacity-30 hover:bg-gray-100 transition-all"
+                    aria-label="Anterior"
+                    className={PAGER_BUTTON}
                   >
-                    ← Anterior
+                    <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                   </button>
-                  <span className="text-sm text-gray-500">
+                  <span className="text-sm font-medium text-gray-500 dark:text-gray-400">
                     Página <strong>{page}</strong> de <strong>{totalPages}</strong>
                   </span>
                   <button
+                    type="button"
                     onClick={() => { const p = page + 1; setPage(p); fetchRoutes(filters, p) }}
                     disabled={page === totalPages}
-                    className="px-4 py-2 bg-gray-50 dark:bg-gray-800 rounded-xl text-sm font-semibold text-gray-600 disabled:opacity-30 hover:bg-gray-100 transition-all"
+                    aria-label="Próxima"
+                    className={PAGER_BUTTON}
                   >
-                    Próxima →
+                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
               )}

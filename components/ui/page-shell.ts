@@ -110,6 +110,10 @@ export const SAVE_ACTION =
 export const SECONDARY_ACTION =
   'px-4 py-2 border border-gray-300 dark:border-gray-600 text-sm font-medium rounded-xl text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors'
 
+/** A pager button of a list, chevron only, so it needs an `aria-label` (`events/page.tsx` `pagerBtn`). */
+export const PAGER_BUTTON =
+  'p-3 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-gray-600 dark:text-gray-300 enabled:hover:bg-tuggi-blue enabled:hover:text-white enabled:hover:border-tuggi-blue disabled:opacity-40 transition-all'
+
 /** Empty and loading in a list (`pois/page.tsx`), and the spinner inside it. */
 export const STATE_PANEL =
   'bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl rounded-3xl border border-gray-200 dark:border-gray-800 p-16 text-center'
