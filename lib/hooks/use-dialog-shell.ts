@@ -18,13 +18,39 @@
  * focus returned. Two implementations of one decision is the defect CLAUDE.md §6 names, and here
  * the second one was simply missing.
  *
+ * ONE `Escape` CLOSES ONE DIALOG, the one on top (#1320). A drawer can open over another: the
+ * coupon over the client record. Every open shell joins a stack kept in this module, and a single
+ * listener on the `document` closes only the last one that joined. Before, each shell listened on
+ * its own and one key closed the whole stack. When the top one closes, focus goes back to the
+ * control that opened it, which lives in the shell underneath, so the second `Escape` closes that
+ * one. The stack follows the order the effects ran in: a dialog opened later sits on top. Two
+ * shells that open in the same commit would join child first; no screen does that today.
+ *
  * WHAT IT DOES NOT DO: it does not trap `Tab`. `aria-modal="true"` on the panel is what tells
  * assistive technology to treat everything outside as inert, and a hand-rolled trap that gets a
  * corner wrong locks the keyboard inside a dialog with no way out — worse than the honest
  * version. The caller sets that attribute; this hook cannot, because it does not render.
  */
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type MutableRefObject } from 'react'
+
+/** The open shells, bottom first. Each entry is the `close` ref of one hook. */
+const openShells: MutableRefObject<() => void>[] = []
+
+function closeTopShell(event: KeyboardEvent) {
+  if (event.key === 'Escape') openShells[openShells.length - 1]?.current()
+}
+
+function joinStack(close: MutableRefObject<() => void>) {
+  if (openShells.length === 0) document.addEventListener('keydown', closeTopShell)
+  openShells.push(close)
+}
+
+function leaveStack(close: MutableRefObject<() => void>) {
+  const index = openShells.lastIndexOf(close)
+  if (index !== -1) openShells.splice(index, 1)
+  if (openShells.length === 0) document.removeEventListener('keydown', closeTopShell)
+}
 
 /**
  * Returns the ref to put on whatever should hold focus when the dialog opens.
@@ -56,14 +82,11 @@ export function useDialogShell(open: boolean, onClose: () => void) {
     document.body.style.overflow = 'hidden'
     initialFocusRef.current?.focus()
 
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close.current()
-    }
-    document.addEventListener('keydown', onKey)
+    joinStack(close)
 
     return () => {
       document.body.style.overflow = previousOverflow
-      document.removeEventListener('keydown', onKey)
+      leaveStack(close)
       // `isConnected` because the opener may be gone: an act on a card can remove the row while
       // its record is open, and focusing a detached node silently drops focus on `<body>`.
       if (opener?.isConnected) opener.focus()
