@@ -841,7 +841,8 @@ export function POIDetailsModal({ poi, isOpen, onClose, onUpdate, onPOIUpdated, 
       const { data: imagesData } = await supabase
         .schema('core')
         .from('attraction_image')
-        .select('*')
+        // Column list, not '*': contributed_by_user_id is not granted to the curator (db 20261130123000, #1335).
+        .select('id, attraction_id, image_url, alt_text, created_at, storage_path, thumbnail_url, image_optimization_data, image_processing_status, image_processed_at, image_width, image_height, image_file_size_bytes, image_format, image_quality_score, image_source')
         .eq('attraction_id', activePoiId)
         .order('created_at', { ascending: false })
 
