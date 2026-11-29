@@ -1168,3 +1168,11 @@ test('the rail sticks at top-0 like the summary bar, so both start on the same l
   assert.match(finance, /hasModule\(MODULES\.FINANCE\)/, 'the gate of the module is still there')
   assert.match(finance, /router\.replace\('\/dashboard'\)/)
 })
+
+test('app users: the eight numbers are compact StatCards, two to a row at 390 and four from md', () => {
+  const source = read('app/[locale]/users/app/page.tsx')
+  const row = source.match(/<StatCardRow columns=\{4\} className="mb-6">([\s\S]*?)<\/StatCardRow>/)?.[1] ?? ''
+  assert.equal(row.match(/<StatCard\b/g)?.length, 8)
+  assert.equal(row.match(/size="compact"/g)?.length, 8, 'a StatCard of the normal size is left')
+  assert.match(read('components/ui/StatCard.tsx'), /4: 'grid-cols-2 md:grid-cols-4'/)
+})

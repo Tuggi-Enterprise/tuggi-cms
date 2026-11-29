@@ -428,9 +428,11 @@ export default function AppUsersPage() {
               </button>
             </div>
           ) : (
-            // Four to a row: eight beside a rail cut every label at 1440 px.
+            // Four to a row, compact: eight beside a rail cut every label at 1440 px, and the
+            // normal size spent 280 px above the table and cut "CONVIDADOS" at 390 (#1320).
             <StatCardRow columns={4} className="mb-6">
               <StatCard
+                size="compact"
                 label={t('stats.total')}
                 value={stats?.total_users ?? 0}
                 subtitle={stats ? t('stats.total_detail', { ios: stats.ios_users, android: stats.android_users }) : undefined}
@@ -439,6 +441,7 @@ export default function AppUsersPage() {
                 isLoading={!stats}
               />
               <StatCard
+                size="compact"
                 label={t('stats.guests')}
                 value={stats?.total_guests ?? 0}
                 subtitle={stats ? t('stats.guests_detail', {
@@ -449,10 +452,11 @@ export default function AppUsersPage() {
                 color="#64748B"
                 isLoading={!stats}
               />
-              <StatCard label={t('stats.new_7d')} value={stats?.new_users_7d ?? 0} icon={UserPlus} color="#10B981" isLoading={!stats} />
-              <StatCard label={t('stats.active_7d')} value={stats?.active_users_7d ?? 0} icon={Activity} color="#6366F1" isLoading={!stats} />
-              <StatCard label={t('stats.free_only')} value={stats?.free_users ?? 0} icon={User} color="#6B7280" isLoading={!stats} />
+              <StatCard size="compact" label={t('stats.new_7d')} value={stats?.new_users_7d ?? 0} icon={UserPlus} color="#10B981" isLoading={!stats} />
+              <StatCard size="compact" label={t('stats.active_7d')} value={stats?.active_users_7d ?? 0} icon={Activity} color="#6366F1" isLoading={!stats} />
+              <StatCard size="compact" label={t('stats.free_only')} value={stats?.free_users ?? 0} icon={User} color="#6B7280" isLoading={!stats} />
               <StatCard
+                size="compact"
                 label={t('stats.purchased')}
                 value={stats?.purchased_users ?? 0}
                 subtitle={stats ? t('stats.purchased_detail', {
@@ -464,8 +468,8 @@ export default function AppUsersPage() {
                 color="#059669"
                 isLoading={!stats}
               />
-              <StatCard label={t('stats.until')} value={stats?.until_users ?? 0} icon={CalendarClock} color="#F59E0B" isLoading={!stats} />
-              <StatCard label={t('stats.consumed')} value={stats?.consumed_users ?? 0} icon={Headphones} color="#8B5CF6" isLoading={!stats} />
+              <StatCard size="compact" label={t('stats.until')} value={stats?.until_users ?? 0} icon={CalendarClock} color="#F59E0B" isLoading={!stats} />
+              <StatCard size="compact" label={t('stats.consumed')} value={stats?.consumed_users ?? 0} icon={Headphones} color="#8B5CF6" isLoading={!stats} />
             </StatCardRow>
           )}
 
