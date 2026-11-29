@@ -599,6 +599,34 @@ test('POIs: the drawer is RecordShell with RecordTabs, Esc by useDialogShell, st
   assert.doesNotMatch(drawer, /<header\b|<aside\b|text-2xl font-extrabold|animate-pulse/, 'the old hand-written header and rail')
 })
 
+/**
+ * #1320 lote 9: the route editor is the record drawer of section 2, the third hand-written header
+ * of section 2 ("Casca") gone. Opened over the client record (coupons), it joins the stack of
+ * `useDialogShell` and Escape closes only it. Map, stops, order and save are the ones they were.
+ */
+test('routes: the editor is RecordShell with RecordTabs, Esc by useDialogShell, save at the foot of the rail', () => {
+  const drawer = read('components/routes/RouteEditorModal.tsx')
+  assert.match(drawer, /className=\{cn\(DRAWER_OVERLAY, /)
+  assert.match(drawer, /className=\{cn\(DRAWER_PANEL, /)
+  assert.match(drawer, /<RecordShell\b[\s\S]*?role="dialog"[\s\S]*?aria-modal="true"[\s\S]*?aria-labelledby="route-drawer-title"/)
+  assert.match(drawer, /useDialogShell\(true, handleClose\)/)
+  assert.match(drawer, /closeRef=\{closeRef\}/)
+  assert.match(drawer, /if \(event\.target === event\.currentTarget\) handleClose\(\)/, 'a click inside the panel closes it')
+  assert.match(drawer, /<RecordTabs\b[\s\S]*?footer=\{isDesktop \? railFooter : null\}/)
+  assert.match(drawer, /\{!isDesktop && \(\s*<footer\b[\s\S]*?\{railFooter\}<\/footer>/, 'save lost below lg')
+  assert.match(drawer, /className=\{cn\(SAVE_ACTION, 'w-full justify-center/)
+  assert.match(drawer, /aria-pressed=\{isActive\}/)
+  // The loading and failure of the maps loader are drawers too, full width at 390 px.
+  assert.equal(drawer.match(/className=\{cn\(DRAWER_PANEL, 'bg-white dark:bg-gray-900 h-full/g)?.length, 2)
+  assert.doesNotMatch(drawer, /<aside\b|w-\[85vw\]|fixed inset-0|animate-pulse|Iniciando Editor|Erro ao carregar mapas|parada\{/, 'the old hand-written frame')
+  assert.doesNotMatch(drawer, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
+  // What the frame did not touch: the reads and the writes of the editor.
+  assert.match(drawer, /fetch\('\/api\/routes\/partners', \{\s+method: 'POST'/)
+  assert.match(drawer, /\/api\/pois\/map-bbox/)
+  assert.match(drawer, /\/api\/attractions\/coordinates/)
+  assert.match(drawer, /waypoints, snap_to_roads: snapToRoads, is_active: isActive,/)
+})
+
 test('audit logs: the filters in the rail, the dense table, named pagers, the entry in a record drawer', () => {
   const source = read('components/admin/AdminAuditLogsPageContent.tsx')
   assert.doesNotMatch(source, OLD_FRAMES)

@@ -3,8 +3,8 @@
 /**
  * RouteEditorModal
  *
- * Drawer lateral direito (85vw) com tabs verticais à esquerda —
- * padrão idêntico ao POIDetailsModal.
+ * Record drawer of padrao-paginas-cms §2 (#1320 lote 9): `RecordShell`, `RecordTabs` and
+ * `useDialogShell`, the same frame as `POIDetailsModal` and `EntityManagementDrawer`.
  *
  * Tabs:
  *   Rota        — mapa + waypoints + info básica (split view)
@@ -20,10 +20,15 @@ import {
   Plus, RefreshCw, Route, PenTool, CheckCircle, XCircle, Edit, Link2,
   ExternalLink, Accessibility, Car, Mountain, Sun, Moon, Sunrise,
   Camera, Trees, Building2, Wheat, ParkingCircle, ChevronDown, MapPin, Globe,
-  FileText, Languages, AlertTriangle, GripVertical, Footprints, Bike, Handshake,
+  FileText, Languages, AlertTriangle, GripVertical, Footprints, Bike, Handshake, Loader2,
 } from 'lucide-react'
 import { useTranslations, useLocale } from 'next-intl'
 import { cn } from '@/lib/utils'
+import { DRAWER_OVERLAY, DRAWER_PANEL, FIELD_WARNING, SAVE_ACTION } from '@/components/ui/page-shell'
+import { RecordShell } from '@/components/admin/clients/shared/RecordShell'
+import { RecordTabs, type RecordTab } from '@/components/admin/clients/shared/RecordTabs'
+import { useDialogShell } from '@/lib/hooks/use-dialog-shell'
+import { useIsDesktop } from '@/lib/hooks/use-media-query'
 import { GOOGLE_MAPS_LIBRARIES, GOOGLE_MAPS_VERSION } from '@/lib/maps-config'
 import { useCmsUser } from '@/lib/hooks/useCmsUser'
 import { ROUTE_LANGUAGES, localeToLangCode } from '@/lib/constants/route-languages'
@@ -288,9 +293,14 @@ function RouteEditorModalInner({
 
   // ── Close with animation ───────────────────────────────────────────────────
   const handleClose = () => {
+    if (animateClosing) return
     setAnimateClosing(true)
     setTimeout(onClose, 200)
   }
+  // Escape, focus on the X and the page behind locked (#1320). Over the client record, the editor
+  // sits on top of the stack and Escape closes only it.
+  const closeRef = useDialogShell(true, handleClose) as React.RefObject<HTMLButtonElement | null>
+  const isDesktop = useIsDesktop()
 
   // ── Initialize Map ─────────────────────────────────────────────────────────
   useEffect(() => {
@@ -799,11 +809,11 @@ function RouteEditorModalInner({
   // ── Tab definitions ─────────────────────────────────────────────────────────
   // Ordem segue a jornada: Criar rota → Descrever experiência → Nomear/descrever → Traduzir
   const contentLangMeta = CONTENT_LANGUAGES.find(l => l.code === contentLanguage)
-  const tabs: { id: RouteTab; icon: any; label: string; badge?: string }[] = [
+  const tabs: RecordTab<RouteTab>[] = [
     { id: 'route',      icon: Navigation, label: t('tabs.route')      },
     { id: 'experience', icon: Camera,     label: t('tabs.experience') },
     // Content tab shows form + translations side-by-side — no separate Languages tab needed
-    { id: 'content',    icon: FileText,   label: t('tabs.content'),   badge: contentLangMeta?.flag },
+    { id: 'content',    icon: FileText,   label: t('tabs.content'),   badge: contentLangMeta?.flag ? <span className="text-base leading-none">{contentLangMeta.flag}</span> : undefined },
   ]
 
   // ── Save validation ──────────────────────────────────────────────────────────
@@ -819,182 +829,149 @@ function RouteEditorModalInner({
   // NOTE: We never early-return during isLoadingRoute — that would unmount the
   // map div and break mapInstanceRef. Instead we render the full modal always
   // and show a loading overlay on top of the content area.
-  return (
-    <div
-      className={cn(
-        'fixed inset-0 z-[100] flex justify-end bg-black/50 backdrop-blur-sm transition-opacity duration-300',
-        animateClosing ? 'opacity-0' : 'opacity-100'
-      )}
-      onClick={handleClose}
-    >
-      <div
-        className={cn(
-          'w-[85vw] bg-white dark:bg-gray-900 h-full flex flex-col shadow-2xl',
-          animateClosing
-            ? 'animate-out slide-out-to-right ease-in duration-200'
-            : 'animate-in slide-in-from-right duration-300'
-        )}
-        onClick={e => e.stopPropagation()}
-      >
-        {/* ── Header ──────────────────────────────────────────────────────── */}
-        <div className="h-16 flex items-center justify-between px-6 border-b border-gray-100 dark:border-gray-800 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2 bg-tuggi-blue/10 rounded-xl shrink-0">
-              {isEditing
-                ? <Edit className="h-5 w-5 text-tuggi-blue" />
-                : <Plus className="h-5 w-5 text-tuggi-blue" />
-              }
-            </div>
-            <div className="min-w-0">
-              <h2 className="font-bold text-gray-900 dark:text-white truncate text-base leading-tight">
-                {name || (isEditing ? t('edit_title') : t('create_title'))}
-              </h2>
-              {(stopsCount > 0 || distance) && (
-                <p className="text-[10px] text-gray-400 font-medium truncate">
-                  {stopsCount} parada{stopsCount !== 1 ? 's' : ''}
-                  {distance ? ` · ${fmt.distance(distance)}` : ''}
-                  {duration ? ` · ${fmt.duration(duration)}` : ''}
-                  {country ? ` · ${region || country}` : ''}
-                </p>
-              )}
-            </div>
-          </div>
-          <div className="flex items-center gap-3 shrink-0">
-            {/* Status toggle — igual ao POI management */}
-            <button
-              onClick={() => setIsActive(v => !v)}
-              disabled={!canEdit || isViewer}
-              className={cn(
-                'flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border',
-                isActive
-                  ? 'bg-green-50 border-green-200 text-green-700 dark:bg-green-900/30 dark:border-green-800 dark:text-green-400 hover:bg-green-100'
-                  : 'bg-gray-50 border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700 hover:bg-gray-100'
-              )}
-            >
-              <div className={cn(
-                'w-7 h-4 rounded-full relative transition-all duration-300',
-                isActive ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'
-              )}>
-                <div className={cn(
-                  'absolute top-0.5 left-0.5 w-3 h-3 bg-white rounded-full transition-all duration-300 shadow-sm',
-                  isActive ? 'translate-x-3' : 'translate-x-0'
-                )} />
-              </div>
-              {isActive ? t('status_active') : t('status_inactive')}
-            </button>
-            <button
-              onClick={handleClose}
-              className="p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-all text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-        </div>
+  const subtitle = stopsCount > 0 || distance
+    ? [
+        `${t('stops')}: ${stopsCount}`,
+        distance ? fmt.distance(distance) : null,
+        duration ? fmt.duration(duration) : null,
+        country ? region || country : null,
+      ].filter(Boolean).join(' · ')
+    : undefined
 
-        {/* ── Main flex row ────────────────────────────────────────────────── */}
-        <div className="flex-1 flex overflow-hidden relative">
-          {/* Loading overlay — sits over content without unmounting map div */}
-          {isLoadingRoute && (
-            <div className="absolute inset-0 z-30 bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm flex items-center justify-center">
-              <div className="flex flex-col items-center gap-3">
-                <div className="w-10 h-10 border-4 border-tuggi-blue/20 border-t-tuggi-blue rounded-full animate-spin" />
-                <p className="text-sm text-gray-500 font-medium animate-pulse">{t('loading')}</p>
-              </div>
+  /**
+   * Stops, distance, what is missing and Save: at the foot of the tab rail on a monitor. Below
+   * `lg` the rail is a strip with no footer, so the same block goes under the open tab, rendered
+   * once (`EntityManagementDrawer` `railFooter`).
+   */
+  const railFooter = (
+    <>
+      {(stopsCount > 0 || distance || isGenerating) && (
+        <div className="p-3 bg-gray-50 dark:bg-gray-800 rounded-2xl space-y-2">
+          {stopsCount > 0 && (
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5" /> {t('stops')}
+              </span>
+              <span className="font-bold text-gray-700 dark:text-gray-300">{stopsCount}</span>
             </div>
           )}
-
-          {/* ── Left tab nav sidebar ───────────────────────────────────────── */}
-          <aside className="w-72 bg-white dark:bg-gray-900 border-r border-gray-100/50 dark:border-gray-800 p-6 flex flex-col gap-2 z-20 shrink-0">
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest px-3 mb-2">
-              {t('configuration')}
-            </p>
-
-            {tabs.map(tab => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={cn(
-                  'flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-sm transition-all duration-300 text-left w-full',
-                  activeTab === tab.id
-                    ? 'bg-tuggi-blue text-white'
-                    : 'text-gray-500 dark:text-gray-400 hover:text-tuggi-blue hover:bg-tuggi-blue/5'
-                )}
-              >
-                <tab.icon className={cn('h-5 w-5 shrink-0', activeTab === tab.id && 'animate-pulse')} />
-                <span className="flex-1">{tab.label}</span>
-                {tab.badge && (
-                  <span className="text-base leading-none">{tab.badge}</span>
-                )}
-              </button>
-            ))}
-
-            {/* Divider */}
-            <div className="my-2 border-t border-gray-100 dark:border-gray-800" />
-
-            {/* Stats + Save — bottom of sidebar */}
-            <div className="mt-auto space-y-3">
-              {/* Stats */}
-              {(stopsCount > 0 || distance || isGenerating) && (
-                <div className="p-3 bg-gray-50 dark:bg-gray-800 rounded-2xl space-y-2">
-                  {stopsCount > 0 && (
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-gray-400 flex items-center gap-1.5">
-                        <MapPin className="h-3.5 w-3.5" /> {t('stops')}
-                      </span>
-                      <span className="font-bold text-gray-700 dark:text-gray-300">{stopsCount}</span>
-                    </div>
-                  )}
-                  {(distance || isGenerating) && (
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-gray-400 flex items-center gap-1.5">
-                        <Activity className="h-3.5 w-3.5" /> {t('distance')}
-                      </span>
-                      <span className="font-bold text-gray-700 dark:text-gray-300 font-mono">
-                        {isGenerating ? <RefreshCw className="h-3.5 w-3.5 animate-spin inline" /> : fmt.distance(distance)}
-                      </span>
-                    </div>
-                  )}
-                  {(duration || isGenerating) && (
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-gray-400 flex items-center gap-1.5">
-                        <Clock className="h-3.5 w-3.5" /> {t('duration')}
-                      </span>
-                      <span className="font-bold text-gray-700 dark:text-gray-300 font-mono">
-                        {isGenerating ? '…' : fmt.duration(duration)}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Missing required fields warning */}
-              {missingFields.length > 0 && (
-                <div className="p-3 bg-amber-50 dark:bg-amber-900/20 rounded-xl border border-amber-200 dark:border-amber-800/30">
-                  <p className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold mb-1">{t('save_required')}</p>
-                  <ul className="space-y-0.5">
-                    {missingFields.map(f => (
-                      <li key={f} className="text-[10px] text-amber-600 dark:text-amber-500 flex items-center gap-1">
-                        <span className="w-1 h-1 bg-amber-400 rounded-full shrink-0" /> {f}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-
-              {/* Save button */}
-              <button
-                onClick={handleSave}
-                disabled={!canSave}
-                className="w-full py-3.5 bg-tuggi-blue text-white font-bold rounded-2xl hover:bg-tuggi-blue/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-xl shadow-tuggi-blue/20 active:scale-[0.98] flex items-center justify-center gap-2 text-sm"
-              >
-                {isSaving ? <RefreshCw className="h-4.5 w-4.5 animate-spin" /> : <Save className="h-4 w-4" />}
-                {commonT('actions.save')}
-              </button>
+          {(distance || isGenerating) && (
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
+                <Activity className="h-3.5 w-3.5" /> {t('distance')}
+              </span>
+              <span className="font-bold text-gray-700 dark:text-gray-300 font-mono">
+                {isGenerating ? <RefreshCw className="h-3.5 w-3.5 animate-spin inline" /> : fmt.distance(distance)}
+              </span>
             </div>
-          </aside>
+          )}
+          {(duration || isGenerating) && (
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5" /> {t('duration')}
+              </span>
+              <span className="font-bold text-gray-700 dark:text-gray-300 font-mono">
+                {isGenerating ? '…' : fmt.duration(duration)}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
 
-          {/* ── Right content area ─────────────────────────────────────────── */}
+      {missingFields.length > 0 && (
+        <div className={cn(FIELD_WARNING, 'flex-col gap-1')}>
+          <p className="font-semibold">{t('save_required')}</p>
+          <ul className="space-y-0.5">
+            {missingFields.map(f => (
+              <li key={f} className="flex items-center gap-1">
+                <span className="w-1 h-1 bg-amber-500 rounded-full shrink-0" /> {f}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={handleSave}
+        disabled={!canSave}
+        className={cn(SAVE_ACTION, 'w-full justify-center disabled:cursor-not-allowed')}
+      >
+        {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+        {isSaving ? commonT('actions.saving') : commonT('actions.save')}
+      </button>
+    </>
+  )
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // NOTE: We never early-return during isLoadingRoute — that would unmount the
+  // map div and break mapInstanceRef. Instead we render the full drawer always
+  // and show a loading overlay on top of the content area.
+  return (
+    <div
+      className={cn(DRAWER_OVERLAY, 'transition-opacity duration-300', animateClosing ? 'opacity-0' : 'opacity-100')}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) handleClose()
+      }}
+    >
+      <RecordShell
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="route-drawer-title"
+        className={cn(DRAWER_PANEL, animateClosing && 'animate-out slide-out-to-right ease-in duration-200')}
+        icon={isEditing ? <Edit className="h-5 w-5 text-tuggi-blue" /> : <Plus className="h-5 w-5 text-tuggi-blue" />}
+        title={name || (isEditing ? t('edit_title') : t('create_title'))}
+        titleId="route-drawer-title"
+        subtitle={subtitle}
+        controls={
+          /* Status toggle, the publication of the record in the header (padrao-paginas-cms §2). */
+          <button
+            type="button"
+            onClick={() => setIsActive(v => !v)}
+            disabled={!canEdit || isViewer}
+            aria-pressed={isActive}
+            className={cn(
+              'flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border',
+              isActive
+                ? 'bg-green-50 border-green-200 text-green-700 dark:bg-green-900/30 dark:border-green-800 dark:text-green-400 hover:bg-green-100'
+                : 'bg-gray-50 border-gray-200 text-gray-600 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-300 hover:bg-gray-100'
+            )}
+          >
+            <div className={cn(
+              'w-7 h-4 rounded-full relative transition-all duration-300',
+              isActive ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'
+            )}>
+              <div className={cn(
+                'absolute top-0.5 left-0.5 w-3 h-3 bg-white rounded-full transition-all duration-300 shadow-sm',
+                isActive ? 'translate-x-3' : 'translate-x-0'
+              )} />
+            </div>
+            {isActive ? t('status_active') : t('status_inactive')}
+          </button>
+        }
+        closeLabel={commonT('actions.cancel')}
+        onClose={handleClose}
+        closeRef={closeRef}
+      >
+        {/* Loading overlay — sits over the body without unmounting the map div */}
+        {isLoadingRoute && (
+          <div role="status" className="absolute inset-0 z-30 bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm flex items-center justify-center">
+            <div className="flex flex-col items-center gap-3">
+              <Loader2 className="w-8 h-8 animate-spin text-tuggi-blue" />
+              <p className="text-sm text-gray-500 dark:text-gray-400 font-medium">{t('loading')}</p>
+            </div>
+          </div>
+        )}
+
+        <RecordTabs
+          tabs={tabs}
+          active={activeTab}
+          onSelect={setActiveTab}
+          heading={t('configuration')}
+          footer={isDesktop ? railFooter : null}
+        />
+
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <main className="flex-1 bg-white dark:bg-gray-900 overflow-hidden flex flex-col">
 
             {/* ══ TAB: ROTA — split view (form + map) ══ */}
@@ -1014,11 +991,11 @@ function RouteEditorModalInner({
                     >
                       {snapToRoads
                         ? <Route className="h-3.5 w-3.5 text-tuggi-blue shrink-0" />
-                        : <PenTool className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+                        : <PenTool className="h-3.5 w-3.5 text-gray-500 dark:text-gray-400 shrink-0" />
                       }
                       <span className={cn(
                         'text-xs transition-colors flex-1',
-                        snapToRoads ? 'text-tuggi-blue font-medium' : 'text-gray-400 group-hover:text-gray-600'
+                        snapToRoads ? 'text-tuggi-blue font-medium' : 'text-gray-500 dark:text-gray-400 group-hover:text-gray-600'
                       )}>
                         {snapToRoads ? t('snap_roads_on') : t('snap_roads_off')}
                       </span>
@@ -1029,7 +1006,7 @@ function RouteEditorModalInner({
 
                     {/* Waypoints header */}
                     <div className="flex items-center justify-between">
-                      <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
+                      <h3 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
                         <Navigation className="h-3.5 w-3.5" />
                         {t('waypoints_title')}
                         <span className="font-bold px-1.5 py-0.5 bg-gray-100 dark:bg-gray-800 text-gray-500 rounded-full text-[10px]">
@@ -1052,7 +1029,7 @@ function RouteEditorModalInner({
                     {showPoiSearch && (
                       <div className="relative">
                         <div className="flex items-center gap-2 px-3 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl">
-                          <MapPin className="h-4 w-4 text-gray-400 shrink-0" />
+                          <MapPin className="h-4 w-4 text-gray-500 dark:text-gray-400 shrink-0" />
                           <input
                             type="text"
                             autoFocus
@@ -1061,10 +1038,10 @@ function RouteEditorModalInner({
                             placeholder={t('search_placeholder')}
                             className="flex-1 text-xs bg-transparent outline-none text-gray-700 dark:text-gray-300 placeholder:text-gray-400"
                           />
-                          {isSearchingPoi && <RefreshCw className="h-3.5 w-3.5 text-gray-400 animate-spin shrink-0" />}
+                          {isSearchingPoi && <RefreshCw className="h-3.5 w-3.5 text-gray-500 dark:text-gray-400 animate-spin shrink-0" />}
                           {poiSearchQuery && !isSearchingPoi && (
                             <button onClick={() => { setPoiSearchQuery(''); setPoiSearchResults([]) }}>
-                              <X className="h-3.5 w-3.5 text-gray-400" />
+                              <X className="h-3.5 w-3.5 text-gray-500 dark:text-gray-400" />
                             </button>
                           )}
                         </div>
@@ -1082,7 +1059,7 @@ function RouteEditorModalInner({
                                 <div className="flex-1 min-w-0">
                                   <p className="text-xs font-medium text-gray-800 dark:text-gray-200 truncate">{poi.name}</p>
                                   {(poi.city || poi.country) && (
-                                    <p className="text-[10px] text-gray-400 truncate">{[poi.city, poi.country].filter(Boolean).join(', ')}</p>
+                                    <p className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{[poi.city, poi.country].filter(Boolean).join(', ')}</p>
                                   )}
                                 </div>
                                 {!poi.coordinates && <span className="text-[10px] text-orange-400 shrink-0">sem coords</span>}
@@ -1091,7 +1068,7 @@ function RouteEditorModalInner({
                           </div>
                         )}
                         {poiSearchQuery.length >= 2 && !isSearchingPoi && poiSearchResults.length === 0 && (
-                          <p className="text-[10px] text-gray-400 text-center mt-1">
+                          <p className="text-[10px] text-gray-500 dark:text-gray-400 text-center mt-1">
                             {t('no_poi_found')}
                           </p>
                         )}
@@ -1151,7 +1128,7 @@ function RouteEditorModalInner({
                                         {wp.metadata?.name || pointLabel}
                                       </p>
                                     </div>
-                                    <p className="text-[10px] text-gray-400 truncate pl-4">
+                                    <p className="text-[10px] text-gray-500 dark:text-gray-400 truncate pl-4">
                                       {pointLabel}
                                       {!wp.metadata?.name && (
                                         <span className="font-mono ml-1 opacity-60">{wp.lat.toFixed(4)}, {wp.lng.toFixed(4)}</span>
@@ -1161,18 +1138,18 @@ function RouteEditorModalInner({
                                   {/* Delete — available for ALL waypoints */}
                                   <button
                                     onClick={e => { e.stopPropagation(); removeWaypoint(wp.id) }}
-                                    className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg opacity-0 group-hover:opacity-100 transition-all shrink-0"
+                                    className="p-1.5 text-gray-500 dark:text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg opacity-0 group-hover:opacity-100 transition-all shrink-0"
                                   >
                                     <X className="h-3.5 w-3.5" />
                                   </button>
-                                  <ChevronDown className={cn('h-4 w-4 text-gray-400 transition-transform shrink-0', isExpanded && 'rotate-180')} />
+                                  <ChevronDown className={cn('h-4 w-4 text-gray-500 dark:text-gray-400 transition-transform shrink-0', isExpanded && 'rotate-180')} />
                                 </div>
 
                                 {/* Expanded metadata */}
                                 {isExpanded && (
                                   <div className="mt-2 ml-9 p-4 bg-white dark:bg-gray-800/80 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm space-y-4">
                                     <div>
-                                      <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-[0.2em] mb-1.5">{t('wp_name_label')}</label>
+                                      <label className="block text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-[0.2em] mb-1.5">{t('wp_name_label')}</label>
                                       <input
                                         type="text"
                                         value={wp.metadata?.name || ''}
@@ -1198,7 +1175,7 @@ function RouteEditorModalInner({
                                           </a>
                                         </div>
                                       ) : (
-                                        <p className="text-[10px] text-gray-400 mt-1 flex items-center gap-1">
+                                        <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1 flex items-center gap-1">
                                           <span className="w-3 h-3 rounded-full bg-gray-300 inline-block shrink-0" />
                                           {t('wp_generic')}
                                         </p>
@@ -1233,7 +1210,7 @@ function RouteEditorModalInner({
                                                 'px-2.5 py-1.5 rounded-lg text-[10px] font-bold transition-all',
                                                 (wp.metadata as any)?.[key] === val
                                                   ? 'bg-white dark:bg-gray-800 text-tuggi-blue shadow-sm ring-1 ring-black/5'
-                                                  : 'text-gray-400 hover:text-gray-600'
+                                                  : 'text-gray-500 dark:text-gray-400 hover:text-gray-600'
                                               )}
                                             >
                                               {labels[i]}
@@ -1250,7 +1227,7 @@ function RouteEditorModalInner({
                           {waypoints.length === 0 && (
                             <div className="text-center py-12 border-2 border-dashed border-gray-100 dark:border-gray-800 rounded-2xl">
                               <MapPin className="h-8 w-8 text-gray-200 dark:text-gray-700 mx-auto mb-2" />
-                              <p className="text-xs text-gray-400 px-4">{t('wp_empty')}</p>
+                              <p className="text-xs text-gray-500 dark:text-gray-400 px-4">{t('wp_empty')}</p>
                             </div>
                           )}
                     </div>
@@ -1318,7 +1295,7 @@ function RouteEditorModalInner({
 
                     {/* LOCATION */}
                     <section className="space-y-3">
-                      <h3 className="text-[10px] font-bold text-gray-400 uppercase tracking-widest flex items-center gap-1.5">
+                      <h3 className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest flex items-center gap-1.5">
                         <Globe className="h-3.5 w-3.5" /> {t('location_title')} <span className="text-red-400">*</span>
                       </h3>
                       <div className="grid grid-cols-2 gap-3">
@@ -1378,7 +1355,7 @@ function RouteEditorModalInner({
                         : null
                       return (
                     <section className="space-y-3 pt-1 border-t border-gray-100 dark:border-gray-800">
-                      <h3 className="text-[10px] font-bold text-gray-400 uppercase tracking-widest flex items-center gap-1.5">
+                      <h3 className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest flex items-center gap-1.5">
                         <Link2 className="h-3.5 w-3.5" /> {tp('section_title')}
                       </h3>
 
@@ -1477,7 +1454,7 @@ function RouteEditorModalInner({
 
                     {/* MODE AND PARTNER (#792) */}
                     <section className="space-y-3 pt-1 border-t border-gray-100 dark:border-gray-800">
-                      <h3 className="text-[10px] font-bold text-gray-400 uppercase tracking-widest flex items-center gap-1.5">
+                      <h3 className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest flex items-center gap-1.5">
                         <Handshake className="h-3.5 w-3.5" /> {t('mode_partner_title')}
                       </h3>
                       <div>
@@ -1550,11 +1527,11 @@ function RouteEditorModalInner({
                     {/* ROUTE TEXT */}
                     <section className="space-y-4 pt-1 border-t border-gray-100 dark:border-gray-800">
                       <div className="flex items-center justify-between">
-                        <h3 className="text-[10px] font-bold text-gray-400 uppercase tracking-widest flex items-center gap-1.5">
+                        <h3 className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest flex items-center gap-1.5">
                           <FileText className="h-3.5 w-3.5" /> {t('text_section')}
                         </h3>
                         <div className="flex items-center gap-1.5">
-                          <Languages className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+                          <Languages className="h-3.5 w-3.5 text-gray-500 dark:text-gray-400 shrink-0" />
                           <select
                             value={contentLanguage}
                             onChange={e => setContentLanguage(e.target.value)}
@@ -1588,7 +1565,7 @@ function RouteEditorModalInner({
                       <div>
                         <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
                           {t('description')}
-                          <span className="text-gray-400 font-normal ml-1 text-xs">(opcional)</span>
+                          <span className="text-gray-500 dark:text-gray-400 font-normal ml-1 text-xs">(opcional)</span>
                         </label>
                         <textarea
                           value={description}
@@ -1597,12 +1574,12 @@ function RouteEditorModalInner({
                           rows={8}
                           placeholder="Descreva a experiência da rota: pontos de destaque, duração estimada, melhor época para fazer..."
                         />
-                        <p className="text-[10px] text-gray-400 mt-1">
+                        <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-1">
                           {t('char_count', { count: description.length })}{description.length > 0 && description.length < 80 && ` · ${t('char_recommendation')}`}
                         </p>
                       </div>
 
-                      <p className="text-[10px] text-gray-400 flex items-center gap-1.5">
+                      <p className="text-[10px] text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
                         <AlertTriangle className="h-3 w-3 text-amber-400 shrink-0" />
                         {t('content_base_note')}
                       </p>
@@ -1628,7 +1605,7 @@ function RouteEditorModalInner({
                         <p className="text-sm font-bold text-gray-500 dark:text-gray-400">
                           {t('tabs.languages')}
                         </p>
-                        <p className="text-xs text-gray-400 mt-1 max-w-xs">
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-xs">
                           {t('content_base_note')}
                         </p>
                       </div>
@@ -1646,7 +1623,7 @@ function RouteEditorModalInner({
 
                   {/* A Experiência — Scenic, Best Time, Photogenic */}
                   <section className="space-y-5">
-                    <h3 className="text-sm font-bold text-gray-400 uppercase tracking-wider flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider flex items-center gap-2">
                       <Camera className="h-4 w-4" /> {t('section_experience')}
                     </h3>
 
@@ -1711,7 +1688,7 @@ function RouteEditorModalInner({
 
                   {/* A Direção — Drivability, Road Conditions */}
                   <section className="space-y-5 pt-4 border-t border-gray-100 dark:border-gray-800">
-                    <h3 className="text-sm font-bold text-gray-400 uppercase tracking-wider flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider flex items-center gap-2">
                       <Car className="h-4 w-4" /> {t('section_drive')}
                     </h3>
 
@@ -1745,7 +1722,7 @@ function RouteEditorModalInner({
 
                   {/* Acessibilidade */}
                   <section className="space-y-5 pt-4 border-t border-gray-100 dark:border-gray-800">
-                    <h3 className="text-sm font-bold text-gray-400 uppercase tracking-wider flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider flex items-center gap-2">
                       <Accessibility className="h-4 w-4" /> {t('section_accessibility')}
                     </h3>
                     <div>
@@ -1779,8 +1756,12 @@ function RouteEditorModalInner({
             )}
 
           </main>
+
+          {!isDesktop && (
+            <footer className="space-y-3 border-t border-gray-100 px-4 py-4 dark:border-gray-800">{railFooter}</footer>
+          )}
         </div>
-      </div>
+      </RecordShell>
     </div>
   )
 }
@@ -1788,6 +1769,7 @@ function RouteEditorModalInner({
 // ─── Public component (wraps Google Maps loader) ─────────────────────────────
 
 export function RouteEditorModal({ isOpen, ...props }: RouteEditorModalProps) {
+  const t = useTranslations('CustomRoutes.editor')
   if (!isOpen) return null
 
   return (
@@ -1798,11 +1780,11 @@ export function RouteEditorModal({ isOpen, ...props }: RouteEditorModalProps) {
       render={(status) => {
         if (status === Status.LOADING) {
           return (
-            <div className="fixed inset-0 z-[100] flex justify-end bg-black/50 backdrop-blur-sm">
-              <div className="w-[85vw] bg-white dark:bg-gray-900 h-full flex items-center justify-center shadow-2xl">
+            <div className={DRAWER_OVERLAY}>
+              <div role="status" className={cn(DRAWER_PANEL, 'bg-white dark:bg-gray-900 h-full flex items-center justify-center')}>
                 <div className="flex flex-col items-center gap-4">
-                  <div className="w-16 h-16 border-8 border-tuggi-blue/10 border-t-tuggi-blue rounded-full animate-spin" />
-                  <p className="text-gray-400 font-bold animate-pulse">Iniciando Editor...</p>
+                  <Loader2 className="w-8 h-8 animate-spin text-tuggi-blue" />
+                  <p className="text-gray-500 dark:text-gray-400 font-bold">{t('initializing')}</p>
                 </div>
               </div>
             </div>
@@ -1810,11 +1792,11 @@ export function RouteEditorModal({ isOpen, ...props }: RouteEditorModalProps) {
         }
         if (status === Status.FAILURE) {
           return (
-            <div className="fixed inset-0 z-[100] flex justify-end bg-black/50 backdrop-blur-sm">
-              <div className="w-[85vw] bg-white dark:bg-gray-900 h-full flex items-center justify-center shadow-2xl">
-                <div className="flex items-center gap-2 text-red-500">
+            <div className={DRAWER_OVERLAY}>
+              <div role="alert" className={cn(DRAWER_PANEL, 'bg-white dark:bg-gray-900 h-full flex items-center justify-center')}>
+                <div className="flex items-center gap-2 text-red-700 dark:text-red-400">
                   <AlertCircle className="h-6 w-6" />
-                  <span className="font-bold">Erro ao carregar mapas</span>
+                  <span className="font-bold">{t('maps_error')}</span>
                 </div>
               </div>
             </div>
