@@ -220,8 +220,9 @@ const SECTION_RAIL = [
   'components/finance/FinancePageContent.tsx',
   'components/admin/partner-brand/PartnerBrandPageContent.tsx',
   'components/admin/trip-reminder/TripReminderPageContent.tsx',
-  // #1320 lote 7b: write, preview and history.
+  // #1320 lote 7b: write, preview and history; broadcast, direct, templates, history and partner.
   'components/marketing/newsletter/NewsletterManager.tsx',
+  'components/marketing/notifications/NotificationManager.tsx',
 ]
 const ONE_THING = ['components/admin/rewards/RewardSettingsPageContent.tsx', 'components/system-audio/SystemAudioManager.tsx']
 /** The frames that leave: the admin container (P3), the flat full screen (P4) and the legacy card. */
@@ -921,7 +922,7 @@ test('dashboard/my-clients: the clients in cards, the client in a record drawer,
  */
 test('the section bar is one string: the summary bar without sticky, its title an h2', () => {
   assert.equal(shell.SECTION_BAR, shell.TOOLBAR.replace(' lg:sticky lg:top-0 lg:z-30', '').replace('mb-8', 'mb-6'))
-  for (const file of ['components/marketing/newsletter/NewsletterManager.tsx']) {
+  for (const file of ['components/marketing/newsletter/NewsletterManager.tsx', 'components/marketing/notifications/NotificationManager.tsx']) {
     const source = read(file)
     assert.match(source, /<div className=\{SECTION_BAR\}>\s*<div className=\{SECTION_BAR_ROW\}>/, `${file}: no section bar`)
     assert.match(source, /<h2 className=\{SECTION_BAR_TITLE\}>/, `${file}: the open section is not the h2 of the bar`)
@@ -948,4 +949,15 @@ test('newsletter: the send and the schedule still open the confirmation, the cal
   assert.match(source, /onConfirm=\{\(\) => \(confirm\?\.mode === 'schedule' \? handleSchedule\(\) : handleSend\(\)\)\}/)
   assert.equal(source.match(/<div className=\{SECTION_CARD\}>/g)?.length, 2)
   assert.match(source, /className=\{cn\(SAVE_ACTION, 'w-full justify-center'\)\}/)
+})
+
+test('push: the send still opens the confirmation under the same guard, the audience card is a section', () => {
+  const source = read('components/marketing/notifications/NotificationManager.tsx')
+  assert.match(source, /onClick=\{\(\) => setConfirmOpen\(true\)\}\s*disabled=\{!canOpenConfirm\}/)
+  assert.match(source, /onConfirm=\{handleSend\}/)
+  assert.ok((source.match(/<div className=\{SECTION_CARD\}>/g)?.length ?? 0) >= 5, 'a legacy card left in the composer')
+  assert.match(source, /<h2 className=\{SECTION_TITLE\}>\s*<Sparkles\b/, 'the content card lost its h2')
+  const audience = read('components/marketing/shared/AudienceFilter.tsx')
+  assert.match(audience, /<section className=\{SECTION_CARD\}>/)
+  assert.doesNotMatch(audience, /components\/ui\/card'|tuggi-purple/)
 })
