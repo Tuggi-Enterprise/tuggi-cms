@@ -14,6 +14,10 @@
  * and its `role="dialog"` (passed through `...rest`); the pages keep their columns, which go in
  * `children`, inside a row that is `flex-col` on a phone and `lg:flex-row` on a monitor.
  *
+ * Title in the scale of the POI drawer (`EntityManagementDrawer`, padrao-paginas-cms §6) from
+ * `lg:` up, and the bar grows to 80 px with it; on a phone it stays `text-base`, or a name of
+ * twenty letters would truncate beside the icon and the `X`.
+ *
  * Header layout — three children and `order`: on a phone `controls` wrap to their own line under
  * the title (`order-3 w-full`), on a monitor they sit inline (`lg:order-2`). Measured by
  * `tests/ct/client-board.mobile.spec.tsx`, which caught the title shrinking to 0 px when the
@@ -65,11 +69,11 @@ export function RecordShell({
 }: RecordShellProps) {
   return (
     <div {...rest} className={cn('h-full flex flex-col bg-white dark:bg-gray-900', className)}>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 lg:h-16 lg:flex-nowrap lg:px-6 lg:py-0 border-b border-gray-100 dark:border-gray-800 shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 lg:h-20 lg:flex-nowrap lg:px-6 lg:py-0 border-b border-gray-100 dark:border-gray-800 shrink-0">
         <div className="order-1 flex flex-1 items-center gap-3 min-w-0">
           <div className="p-2 bg-tuggi-blue/10 rounded-xl shrink-0">{icon}</div>
           <div className="min-w-0">
-            <Title id={titleId} className="font-bold text-gray-900 dark:text-white truncate text-base leading-tight">
+            <Title id={titleId} className="font-bold text-gray-900 dark:text-white truncate text-base leading-tight lg:text-2xl lg:font-extrabold lg:tracking-tight">
               {title}
             </Title>
             {/* `text-xs` gray-600, not the modal's old 10px gray-400 (2.5:1): the validation and the
