@@ -11,6 +11,13 @@
  * `dense-table.tsx` (DS-COMPONENTE-081) and the drawer frame in `RecordShell` and `RecordTabs`.
  */
 
+/**
+ * The layout of a page group (`pois/layout.tsx`): the window does not scroll, `main` does, so the
+ * `sticky top-0` summary bar sticks under the `Header` instead of sliding behind it.
+ */
+export const GROUP_FRAME = 'flex flex-col h-screen bg-tuggi-background dark:bg-gray-900'
+export const GROUP_MAIN = 'flex-1 overflow-auto'
+
 /** List frame: the page, the row of rail and content, the rail and the content (`pois/page.tsx`, `lg:` from `FinancePageContent`). */
 export const PAGE = 'cms-width flex min-h-screen flex-col bg-gray-50 p-6 dark:bg-gray-950 lg:p-8'
 export const PAGE_ROW = 'flex flex-1 flex-col gap-8 pt-6 lg:flex-row'
@@ -21,6 +28,26 @@ export const MAIN = 'w-full min-w-0 lg:w-[82%]'
 export const SIDEBAR_PANEL =
   'custom-scrollbar rounded-3xl border border-gray-200 bg-white/70 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/70 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto'
 
+/**
+ * Inside the rail card (`events/page.tsx`): the "Filtros" title, the icon-only reset that needs an
+ * `aria-label`, the search field, the heading of a filter block and its select.
+ */
+export const SIDEBAR_TITLE = 'text-xl font-semibold text-gray-900 dark:text-white tracking-tight'
+export const CLEAR_FILTERS = 'p-2 text-gray-500 hover:text-tuggi-blue hover:bg-tuggi-blue/5 rounded-lg transition-all'
+export const SEARCH_INPUT =
+  'w-full pl-10 pr-4 py-3 bg-gray-50/50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm focus:ring-2 focus:ring-tuggi-blue focus:border-transparent transition-all outline-none dark:text-white'
+export const SIDEBAR_HEADING = 'text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-3 px-1'
+export const SIDEBAR_SELECT =
+  'w-full px-3 py-2.5 bg-gray-50/50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-tuggi-blue transition-all dark:text-white'
+
+/**
+ * The side navigation of a page whose sections live in the rail (section 5), in the drawing of
+ * `RecordTabs`: the active item is filled, not tinted.
+ */
+export const NAV_ITEM = 'flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-bold transition-all duration-300'
+export const NAV_ITEM_ACTIVE = 'bg-tuggi-blue text-white'
+export const NAV_ITEM_IDLE = 'text-gray-500 hover:bg-tuggi-blue/5 hover:text-tuggi-blue dark:text-gray-400'
+
 /** The panel around a dense table (`ClientProfitabilityTable`); the caller adds `overflow-hidden`. */
 export const PANEL =
   'rounded-3xl border border-gray-200 bg-white/70 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/70'
@@ -30,6 +57,8 @@ export const TOOLBAR =
   'mb-8 rounded-3xl border border-gray-200 bg-white/80 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/80 lg:sticky lg:top-0 lg:z-30'
 export const TOOLBAR_LABEL = 'mb-1 block text-[10px] font-bold uppercase leading-none tracking-widest text-gray-500 dark:text-gray-400'
 export const TOOLBAR_COUNT = 'text-2xl font-bold leading-none text-gray-900 dark:text-white'
+/** The row inside the bar; it wraps at 390 instead of pushing the action off the screen. */
+export const TOOLBAR_ROW = 'p-4 flex flex-wrap items-center justify-between gap-3'
 
 /** The blue square around the menu icon of the page (`FinancePageContent`). */
 export const ICON_BOX = 'rounded-xl bg-tuggi-blue/10 p-2'
