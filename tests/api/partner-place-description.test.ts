@@ -251,3 +251,23 @@ test("BR-B2B-016 item 1 · describeDescriptionPolicy: the exception still lifts 
   assert.equal(describeDescriptionPolicy({ ...partner, exception, acceptedPlanChoice: 'map_only' }).reason, 'operator_exception')
   assert.equal(describeDescriptionPolicy({ ...partner, exception, acceptedPlanChoice: 'map_and_description' }).reason, 'paid_tier')
 })
+
+// ── #1337 · the place of a creator ───────────────────────────────────────────────────────────
+
+test('BR-ROTA-009 item 1.e (#1337) · a creator place with no partner is name only, and no story is written', async () => {
+  const w = freshDescWorld({ partnerClientId: null, attractionType: 'creator' })
+  const view = await svc.loadPlaceDescriptionPolicy(POI, createDescriptionOperator(w))
+  assert.deepEqual(
+    [view?.decision.policy, view?.decision.reason, view?.decision.mayGenerate, view?.decision.mayException],
+    ['name_only', 'creator_place', false, false]
+  )
+  assert.equal(view?.story, null)
+  await run(w, STORY, 'map_and_description')
+  assert.ok(w.writes.every((x) => x.values.description !== STORY), 'the story of the place was written for free')
+  assert.notEqual(w.row?.description, STORY)
+})
+
+test('#1337 · the type of a creator place that cannot be read throws, never reads as a catalogue POI', async () => {
+  const w = freshDescWorld({ partnerClientId: null, attractionType: 'creator', failAt: 'type' })
+  await assert.rejects(svc.loadPlaceDescriptionPolicy(POI, createDescriptionOperator(w)), /type failed/)
+})

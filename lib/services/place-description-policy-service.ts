@@ -180,6 +180,8 @@ export async function loadPlaceDescriptionPolicy(
     exception,
     // The approval's explicit argument wins; otherwise the acceptance the database recorded.
     acceptedPlanChoice: acceptedPlanChoice ?? acceptedPlanChoiceOf(row),
+    // Only a place with no partner may be a creator's (#1337); a partner's place never pays this read.
+    attractionType: row.partner_client_id ? null : await attractionTypeOf(attractionId, db),
   })
 
   const text = (row.base_description ?? '').trim()
@@ -201,6 +203,16 @@ export async function loadPlaceDescriptionPolicy(
     baseDescription,
     ...(await registrationOfPlace(attractionId, row, decision.policy === 'partner_story', db)),
   }
+}
+
+/**
+ * `core.attractions.type`, which `cms_place_description_facts` does not return. A failed read throws: reading it as
+ * `null` would make a creator's place `curation` and open the studio to a story nobody paid for (#1337).
+ */
+async function attractionTypeOf(attractionId: string, db: SupabaseClient): Promise<string | null> {
+  const { data, error } = await core(db).from('attractions').select('type').eq('id', attractionId).maybeSingle()
+  if (error) throw new Error(error.message)
+  return (data as { type: string | null } | null)?.type ?? null
 }
 
 /**

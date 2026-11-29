@@ -50,6 +50,7 @@ export type DescriptionPolicyReason =
   | 'free_tier'
   | 'paid_tier'
   | 'operator_exception'
+  | 'creator_place'
 
 /**
  * The exception, as the database holds it. All three or none — a blank reason is a decision
@@ -87,6 +88,11 @@ export interface DescriptionPolicyFacts {
    * `map_and_description` is paying — not requesting. #888.
    */
   acceptedPlanChoice?: PlanChoice | null
+  /**
+   * `core.attractions.type`. Only `'creator'` changes anything: the place a creator's establishment annotation
+   * became (#1337). Absent everywhere else.
+   */
+  attractionType?: string | null
 }
 
 export interface DescriptionPolicyDecision {
@@ -116,6 +122,19 @@ export interface DescriptionPolicyDecision {
 export function describeDescriptionPolicy(
   facts: DescriptionPolicyFacts
 ): DescriptionPolicyDecision {
+  // #1337, BR-ROTA-009 item 1.e and BR-B2B-016 item 10.b: the place of a creator says its name, and the story of
+  // the place is told only when the business pays, so until it is a partner the studio produces nothing for it.
+  // There is no exception to offer: the operator's exception breaks a partner's tier, and this place has none.
+  if (!facts.partnerClientId && facts.attractionType === 'creator') {
+    return {
+      policy: 'name_only',
+      reason: 'creator_place',
+      exception: null,
+      mayGenerate: false,
+      mayException: false,
+    }
+  }
+
   if (!facts.partnerClientId) {
     return {
       policy: 'curation',

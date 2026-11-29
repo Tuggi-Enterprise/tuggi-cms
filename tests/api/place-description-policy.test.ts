@@ -384,3 +384,17 @@ test('o símbolo é o padrão, e nenhuma tela precisa pedir por ele', () => {
     )
   }
 })
+
+test('BR-ROTA-009 item 1.e (#1337) · a creator place says its name until it is a partner, with no exception to open', () => {
+  const d = describeDescriptionPolicy({ partnerClientId: null, plan: null, exception: null, attractionType: 'creator' })
+  assert.deepEqual([d.policy, d.reason, d.mayGenerate, d.mayException], ['name_only', 'creator_place', false, false])
+  const partner = describeDescriptionPolicy({
+    partnerClientId: CLIENT,
+    plan: plan('paid'),
+    exception: null,
+    attractionType: 'creator',
+  })
+  assert.equal(partner.policy, 'partner_story', 'BR-B2B-016 item 10.b: once the business pays, its story is told')
+  const poi = describeDescriptionPolicy({ partnerClientId: null, plan: null, exception: null, attractionType: 'tuggi' })
+  assert.equal(poi.policy, 'curation')
+})

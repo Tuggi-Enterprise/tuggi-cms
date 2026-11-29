@@ -31,13 +31,15 @@ export interface DescWorld {
   contractTier: string | null
   planChoice: string | null
   exceptionAt: string | null
+  /** `core.attractions.type` (#1337: `'creator'` is the place of a creator). */
+  attractionType: string | null
   /** The stored pt/male row, or null. */
   row: DescRow | null
   rpcs: { name: string; args: Record<string, unknown> }[]
   /** Every write that reached `attraction_descriptions`, in order. */
   writes: { op: 'upsert' | 'update'; values: Record<string, unknown> }[]
-  /** `facts` | `name_only` | `upsert` | `update` — the step that answers with an error. */
-  failAt: null | 'facts' | 'name_only' | 'upsert' | 'update'
+  /** `facts` | `name_only` | `upsert` | `update` | `type` — the step that answers with an error. */
+  failAt: null | 'facts' | 'name_only' | 'upsert' | 'update' | 'type'
 }
 
 export function freshDescWorld(over: Partial<DescWorld> = {}): DescWorld {
@@ -48,6 +50,7 @@ export function freshDescWorld(over: Partial<DescWorld> = {}): DescWorld {
     contractTier: null,
     planChoice: null,
     exceptionAt: null,
+    attractionType: null,
     row: null,
     rpcs: [],
     writes: [],
@@ -158,12 +161,28 @@ export async function descriptionRpc(w: DescWorld, name: string, args: Record<st
   return { data: null, error: { message: `unexpected rpc ${name}` } }
 }
 
+/** `core.attractions`, as `select('type').eq('id', …).maybeSingle()` reads it. */
+function attractionTable(w: DescWorld) {
+  const chain = {
+    select: () => chain,
+    eq: () => chain,
+    maybeSingle: async () => (w.failAt === 'type' ? err('type failed') : { data: { type: w.attractionType }, error: null }),
+  }
+  return chain
+}
+
 /** The operator's session client, for the tests that need nothing else from it. */
 export function createDescriptionOperator(w: DescWorld, extraFrom?: (table: string) => unknown): any {
   return {
     schema: () => ({
       from: (table: string) =>
-        table === 'attraction_descriptions' ? descriptionTable(w) : extraFrom ? extraFrom(table) : undefined,
+        table === 'attraction_descriptions'
+          ? descriptionTable(w)
+          : table === 'attractions'
+            ? attractionTable(w)
+            : extraFrom
+              ? extraFrom(table)
+              : undefined,
       rpc: (name: string, args: Record<string, unknown>) => descriptionRpc(w, name, args),
     }),
   }

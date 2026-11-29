@@ -164,6 +164,24 @@ async function hashDescription(text: string): Promise<string> {
  */
 const PARTNER_WITHOUT_INPUT = "partner_place_requires_partner_input";
 
+/**
+ * #1337, BR-ROTA-009 item 1.e and BR-B2B-016 item 10.b: the place a creator's establishment annotation became
+ * (`core.attractions.type = 'creator'`, no partner behind it) speaks only its name, and the story of the place is
+ * told only when the business pays. So nothing is produced about it, for any tier: the stored name is voiced
+ * (any gender) and translated, never goes stale by age, and `force` does not regenerate it. Without a name to
+ * reuse, it is refused like a partner without input, and the app already handles that answer.
+ *
+ * Every row written for it keeps the trail of the name-only row (`NAME_ONLY_KIND`): that is what
+ * `core.attraction_has_own_story` and the CMS replacement of the name by the paid story read.
+ *
+ * Once it points at a partner (`partner_client_id`), it is a partner's place and `PARTNER_WITHOUT_INPUT` decides.
+ */
+const CREATOR_TYPE = "creator";
+const NAME_ONLY_KIND = "partner_name_only";
+function isNameOnlyCreatorPlace(poi: { type?: unknown; partner_client_id?: unknown } | null | undefined): boolean {
+    return poi?.type === CREATOR_TYPE && !poi?.partner_client_id;
+}
+
 /** The row `core.import_event_upsert` writes: the source's text, in the source's language (BR-EVENTO-009 item 3). */
 interface ImportedOriginal {
     id: string;
@@ -326,6 +344,13 @@ async function processPOIItem(
     // vínculo já veio junto com o POI.
     const venueId = linkedVenueId(poiDataFromDB?.entity_kind, eventDetails);
 
+    // #1337: see `isNameOnlyCreatorPlace`. `force` asks for a fresh text, and this place has none to get.
+    const nameOnlyPlace = isNameOnlyCreatorPlace(poiDataFromDB);
+    if (nameOnlyPlace && force) {
+        console.log(`${LOG_PREFIX} Creator place (BR-ROTA-009 item 1.e): force ignored, only its name is spoken.`);
+        force = false;
+    }
+
     /**
      * TEXTO QUE JÁ EXISTE E SÓ PRECISA DE VOZ — capturado aqui e reusado lá embaixo.
      *
@@ -414,7 +439,9 @@ async function processPOIItem(
                 storedFromAuthor = authorOriginal ||
                     (existing.generation_meta as { source_kind?: unknown } | null)?.source_kind === AUTHOR_TEXT_KIND;
                 // Check staleness (30 days)
-                const isStale = !authorOriginal && new Date().getTime() -
+                // #1337: the name of a creator place does not age either (its row is born with `updated_at` null).
+                const keepsItsText = authorOriginal || nameOnlyPlace;
+                const isStale = !keepsItsText && new Date().getTime() -
                         new Date(existing.updated_at).getTime() >
                     1000 * 60 * 60 * 24 * 30;
                 // ✅ FIX: Cache hit is only valid if audio_url ALSO exists.
@@ -454,11 +481,12 @@ async function processPOIItem(
                             facts_pack_json: existing.facts_pack_json,
                         };
                     }
-                } else if (authorOriginal) {
+                } else if (keepsItsText) {
                     // #1336, BR-ROTA-009 item 2: the curation corrects an author's text, nothing
                     // rewrites it. With its voice it is a hit; without, or with `force`, only the TTS.
+                    // #1337, item 1.e: the same for the name of a creator place.
                     if (!force && hasAudio) {
-                        console.log(`${LOG_PREFIX} Author's original with its voice (BR-ROTA-009 item 2). Returning.`);
+                        console.log(`${LOG_PREFIX} Kept text with its voice (BR-ROTA-009 items 1.e and 2). Returning.`);
                         const { generation_meta: _trail, is_original: _o, generation_kind: _k, ...hit } = existing;
                         mark("lookup");
                         logTiming("hit");
@@ -634,8 +662,16 @@ async function processPOIItem(
                 // inteira mora em _shared/venueComposition.ts, com os testes.
                 // Sem fonte utilizável, cai na geração fresca abaixo, que compõe.
                 const source = selectTranslationSource(candidates, language, venueId);
+                // #1337: the name of a creator place in the other voice of the same language is the same name,
+                // and only needs the TTS. A translation source must be another language, so without this the
+                // other voice would reach the refusal below and the place would be mute in it.
+                const sameName = nameOnlyPlace ? candidates.find((c) => c.language === language) : undefined;
 
-                if (source) {
+                if (sameName) {
+                    console.log(`${LOG_PREFIX} Creator place: reusing its ${language} name in the other voice, TTS only.`);
+                    result = { description: sameName.description, facts_pack_json: sameName.facts_pack_json };
+                    generationMeta = { kind: "tts_only", grounded: null };
+                } else if (source) {
                     console.log(
                         `${LOG_PREFIX} Translating from existing ${source.language} to ${language}...`,
                     );
@@ -684,6 +720,17 @@ async function processPOIItem(
         // two-step RAG that MAKES THE MODEL SEARCH the web; for a partner's place that is wrong by
         // rule and not by taste — BR-B2B-025: the input is theirs, they answer for it, and Tuggi
         // narrates what they assert. See `PARTNER_WITHOUT_INPUT` above.
+        if (nameOnlyPlace) {
+            if (!result) {
+                console.warn(
+                    `${LOG_PREFIX} Creator place with no name to voice or translate: nothing is generated (BR-ROTA-009 item 1.e).`,
+                );
+                throw new Error(PARTNER_WITHOUT_INPUT);
+            }
+            // The row stays the name-only one, whatever voiced or translated it (see `isNameOnlyCreatorPlace`).
+            generationMeta = { ...generationMeta, kind: NAME_ONLY_KIND, origin: "creator_place", via: generationMeta?.kind ?? null };
+        }
+
         const partnerClientId = poiDataFromDB?.partner_client_id ?? null;
         if (!result && partnerClientId) {
             if (!partnerInput || !(partnerInput.blocks || []).length) {
@@ -1318,8 +1365,9 @@ serve(async (req) => {
                 // ✅ entity_kind + extensões 1:1 — core.attractions guarda POI,
                 // evento e local na mesma tabela, e o prompt precisa saber qual é
                 // (evento tem data e não tem "ano de fundação"; local tem tipo).
+                // `type` rides the same read for the creator place guard (#1337, `isNameOnlyCreatorPlace`).
                 .select(
-                    "id, name, city, state, country, osm_tags, website, reference_links, entity_kind, partner_client_id, event_details!event_details_attraction_id_fkey(starts_at, ends_at, event_category, venue_attraction_id), place_details(place_type)",
+                    "id, name, city, state, country, osm_tags, website, reference_links, entity_kind, type, partner_client_id, event_details!event_details_attraction_id_fkey(starts_at, ends_at, event_category, venue_attraction_id), place_details(place_type)",
                 )
 
                 .in("id", poiIds);
@@ -1401,7 +1449,7 @@ serve(async (req) => {
                 // ✅ ver o comentário no caminho de batch: o prompt ramifica por
                 // entity_kind (poi | event | place).
                 .select(
-                    "name, city, state, country, osm_tags, website, reference_links, entity_kind, partner_client_id, event_details!event_details_attraction_id_fkey(starts_at, ends_at, event_category, venue_attraction_id), place_details(place_type)",
+                    "name, city, state, country, osm_tags, website, reference_links, entity_kind, type, partner_client_id, event_details!event_details_attraction_id_fkey(starts_at, ends_at, event_category, venue_attraction_id), place_details(place_type)",
                 )
 
                 .eq("id", manual.poi_id)
