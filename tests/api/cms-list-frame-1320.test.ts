@@ -1112,3 +1112,22 @@ test('marketing histories: the queue in a section card, the history in a panel, 
   assert.match(push, /await NotificationService\.cancelScheduled\(item\.id\)/)
   assert.match(push, /NotificationService\.getLogs\(\{\s+limit: PAGE_SIZE,\s+offset: page \* PAGE_SIZE,\s+search,/)
 })
+
+test('push templates: the form is a section card of labelled page-shell fields, each template a card of the list', () => {
+  const source = read('components/marketing/notifications/TemplateManager.tsx')
+  assert.match(source, /<section className=\{SECTION_CARD\}>/)
+  for (const id of ['name', 'title', 'body', 'image']) {
+    assert.match(source, new RegExp(`<label htmlFor="tpl-${id}" className=\\{FIELD_LABEL\\}>`), `${id} without its label`)
+  }
+  assert.equal(source.match(/className=\{FIELD_INPUT\}/g)?.length, 3)
+  assert.match(source, /className=\{cn\(FIELD_INPUT, 'resize-none'\)\}/)
+  assert.equal(source.match(/aria-required="true"/g)?.length, 3)
+  assert.match(source, /className=\{cn\(CARD, /)
+  assert.match(source, /className=\{SAVE_ACTION\} onClick=\{handleSave\}/)
+  assert.match(source, /className=\{PRIMARY_ACTION\}/)
+  assert.doesNotMatch(source, /components\/ui\/(card|input|textarea|label)'|bg-blue-600|bg-gray-900/, 'the legacy card, field or button')
+  assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
+  assert.match(source, /await NotificationService\.createTemplate\(formData as any\)/)
+  assert.match(source, /await NotificationService\.updateTemplate\(editingId, formData\)/)
+  assert.match(source, /if \(!confirm\(t\('delete_confirm'\)\)\) return;/)
+})
