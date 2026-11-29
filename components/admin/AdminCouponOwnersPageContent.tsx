@@ -4,6 +4,10 @@
  * Client-side content of the /admin/coupons/owners dashboard. See
  * AdminClientsPageContent for the rationale of living here instead of
  * directly under app/.
+ *
+ * Full width with the summary bar (padrao-paginas-cms 1.1, line 6): one table of owners, nothing to
+ * filter, so no rail. The totals are facts of the bar, not cards of their own; the way back to the
+ * coupons is the link of the bar. BR-MONETIZACAO-047: hours and days never add into one total.
  */
 
 import { Suspense, useEffect, useState } from 'react';
@@ -12,19 +16,25 @@ import {
   useSessionContext,
   useSupabaseClient,
 } from '@supabase/auth-helpers-react';
-import {
-  AlertCircle,
-  ArrowLeft,
-  Award,
-  Calendar,
-  Clock,
-  Gift,
-  TrendingUp,
-  Users,
-} from 'lucide-react';
+import { Award, TrendingUp } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { Container } from '@/components/ui/Container';
+import { cn } from '@/lib/utils';
+import { CELL, DIM, DenseTableScroller, HEAD_SOLO, HEAD_SOLO_NUM, NUM, ROW_HEAD } from '@/components/ui/dense-table';
+import {
+  ERROR_PANEL,
+  ICON_BOX,
+  PAGE,
+  PAGE_COLUMN,
+  PANEL,
+  SPINNER,
+  STATE_PANEL,
+  TABLE_ROW,
+  TOOLBAR,
+  TOOLBAR_COUNT,
+  TOOLBAR_LABEL,
+  TOOLBAR_ROW,
+} from '@/components/ui/page-shell';
 import { formatDurationOrDash, optionalMinutes } from '@/lib/format/duration';
 
 interface OwnerPerformance {
@@ -118,13 +128,7 @@ function AdminCouponOwnersContent() {
     })();
   }, [isAuthorized, t]);
 
-  if (authChecking) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-tuggi-blue mx-auto" />
-      </div>
-    );
-  }
+  if (authChecking) return <PageWait />;
   if (!isAuthorized) return null;
 
   const totalRedemptions = owners.reduce((s, o) => s + o.redeemed_total, 0);
@@ -135,175 +139,154 @@ function AdminCouponOwnersContent() {
     ? ownerMinutes.reduce<number>((s, m) => s + (m ?? 0), 0)
     : null;
 
-  return (
-    <div className="cms-width min-h-screen bg-gray-50/50">
-      <Container className="py-8">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <Link
-              href="/admin/coupons"
-              className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800">
-              <ArrowLeft size={14} /> {t('backToCoupons')}
-            </Link>
-            <h1 className="mt-1 text-2xl font-bold text-gray-900 flex items-center gap-2">
-              <Award size={22} className="text-tuggi-orange" />
-              {t('title')}
-            </h1>
-            <p className="text-sm text-gray-500">{t('subtitle')}</p>
-          </div>
-        </div>
+  /** A fact of the bar (padrao-paginas-cms 1.1 (d)): the label, then the number in strong ink. */
+  const fact = (label: string, value: React.ReactNode) => (
+    <span className="text-[11px] text-gray-500 dark:text-gray-400">
+      {label} <strong className="text-gray-900 dark:text-white">{value}</strong>
+    </span>
+  );
 
-        {/* Summary cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 mb-6">
-          <div className="rounded-lg border border-gray-200 bg-white p-4">
-            <p className="text-xs uppercase tracking-wider text-gray-500 flex items-center gap-1">
-              <Gift size={12} /> {t('totalRedemptions')}
-            </p>
-            <p className="mt-1 text-2xl font-bold text-gray-900">
-              {totalRedemptions}
-            </p>
-          </div>
-          <div className="rounded-lg border border-gray-200 bg-white p-4">
-            <p className="text-xs uppercase tracking-wider text-gray-500 flex items-center gap-1">
-              <TrendingUp size={12} /> {t('convertedToPaid')}
-            </p>
-            <p className="mt-1 text-2xl font-bold text-gray-900">
-              {totalConverted}{' '}
-              <span className="text-sm font-medium text-gray-400">
-                ({pct(totalConverted, totalRedemptions)})
-              </span>
-            </p>
-          </div>
-          <div className="rounded-lg border border-gray-200 bg-white p-4">
-            <p className="text-xs uppercase tracking-wider text-gray-500 flex items-center gap-1">
-              <Calendar size={12} /> {t('daysGranted')}
-            </p>
-            <p className="mt-1 text-2xl font-bold text-gray-900">{totalDays}</p>
-          </div>
-          <div className="rounded-lg border border-gray-200 bg-white p-4">
-            <p className="text-xs uppercase tracking-wider text-gray-500 flex items-center gap-1">
-              <Clock size={12} /> {t('hoursGranted')}
-            </p>
-            <p className="mt-1 text-2xl font-bold text-gray-900">
-              {formatDurationOrDash(totalMinutes)}
-            </p>
+  return (
+    <div className={PAGE}>
+      {/* A div, not a main: the layout of the admin group already has the page's main. */}
+      <div className={PAGE_COLUMN}>
+        <div className={TOOLBAR}>
+          <div className={TOOLBAR_ROW}>
+            <div className="flex flex-wrap items-center gap-x-8 gap-y-3 pl-2">
+              <div className="flex items-center gap-3">
+                <div className={ICON_BOX}>
+                  <Award className="h-5 w-5 text-tuggi-blue" aria-hidden="true" />
+                </div>
+                <div className="flex flex-col">
+                  <h1 className={TOOLBAR_LABEL}>{t('title')}</h1>
+                  <span className={TOOLBAR_COUNT}>{loading ? ' ' : owners.length}</span>
+                </div>
+              </div>
+              <div className="hidden h-8 w-px bg-gray-200 dark:bg-gray-800 lg:block" aria-hidden="true" />
+              <p className="max-w-md text-[11px] leading-relaxed text-gray-600 dark:text-gray-400">{t('subtitle')}</p>
+              {!loading && !error && (
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                  {fact(t('totalRedemptions'), totalRedemptions)}
+                  {fact(t('convertedToPaid'), `${totalConverted} (${pct(totalConverted, totalRedemptions)})`)}
+                  {fact(t('daysGranted'), totalDays)}
+                  {fact(t('hoursGranted'), formatDurationOrDash(totalMinutes))}
+                </div>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-4 pr-2">
+              <Link href="/admin/coupons" className="text-sm font-semibold text-primary-800 hover:underline dark:text-tuggi-blue">
+                {t('backToCoupons')}
+              </Link>
+            </div>
           </div>
         </div>
 
         {error && (
-          <div className="mb-4 flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-            <AlertCircle size={16} /> {error}
+          <div role="alert" className={cn(ERROR_PANEL, 'mb-6')}>
+            <p className="text-sm text-red-800 dark:text-red-300">{error}</p>
           </div>
         )}
 
-        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-          <table className="min-w-full divide-y divide-gray-200 text-sm">
-            <thead className="bg-gray-50 text-xs uppercase tracking-wider text-gray-500">
-              <tr>
-                <th className="px-4 py-3 text-left">{t('headers.owner')}</th>
-                <th className="px-4 py-3 text-left">{t('headers.coupons')}</th>
-                <th className="px-4 py-3 text-left">{t('headers.redemptions')}</th>
-                <th className="px-4 py-3 text-left">{t('headers.uniqueUsers')}</th>
-                <th className="px-4 py-3 text-left">{t('headers.converted')}</th>
-                <th className="px-4 py-3 text-left">{t('headers.daysGranted')}</th>
-                <th className="px-4 py-3 text-left">{t('headers.hoursGranted')}</th>
-                <th className="px-4 py-3 text-left">{t('headers.lastRedeemed')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {loading ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-gray-400">
-                    {t('loading')}
-                  </td>
-                </tr>
-              ) : owners.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-gray-400">
-                    {t('empty')}
-                  </td>
-                </tr>
-              ) : (
-                owners.map(o => (
-                  <tr key={o.owner_client_id} className="hover:bg-gray-50/50">
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        {o.owner_avatar_url ? (
-                          <img
-                            src={o.owner_avatar_url}
-                            alt=""
-                            className="h-7 w-7 rounded-full object-cover"
-                          />
-                        ) : (
-                          <span className="h-7 w-7 rounded-full bg-tuggi-orange/10 text-tuggi-orange text-xs font-bold flex items-center justify-center">
-                            {(o.owner_name ?? '?').charAt(0)}
-                          </span>
-                        )}
-                        <div>
-                          <p className="font-semibold text-gray-900">
-                            {o.owner_name ?? 'Unknown'}
-                          </p>
-                          {o.owner_client_type && (
-                            <p className="text-xs text-gray-400">
-                              {o.owner_client_type}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-gray-700">
-                      {o.coupon_count}
-                      <span className="text-gray-400">
-                        {' '}
-                        ({o.active_coupon_count} {t('activeSuffix')})
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 font-bold text-gray-900">
-                      <Link
-                        href={`/admin/coupons/redemptions?owner=${o.owner_client_id}`}
-                        className="hover:text-tuggi-blue hover:underline"
-                        title={t('openRedemptions')}>
-                        {o.redeemed_total}
-                      </Link>
-                    </td>
-                    <td className="px-4 py-3 text-gray-700 inline-flex items-center gap-1">
-                      <Users size={12} className="text-gray-400" />
-                      {o.unique_users}
-                    </td>
-                    <td className="px-4 py-3 text-gray-700">
-                      {o.converted_to_paid}{' '}
-                      <span className="text-xs text-gray-400">
-                        ({pct(o.converted_to_paid, o.unique_users)})
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-gray-700">
-                      {o.days_granted_total}
-                    </td>
-                    <td className="px-4 py-3 text-gray-700">
-                      {formatDurationOrDash(optionalMinutes(o.minutes_granted_total))}
-                    </td>
-                    <td className="px-4 py-3 text-xs text-gray-500">
-                      {formatDate(o.last_redeemed_at)}
-                    </td>
+        {loading ? (
+          <div role="status" className={`${STATE_PANEL} flex flex-col items-center`}>
+            <div className={SPINNER} />
+            <p className="mt-4 text-xs font-semibold uppercase tracking-widest text-gray-500">{t('loading')}</p>
+          </div>
+        ) : owners.length === 0 ? (
+          !error && (
+            <div className={STATE_PANEL}>
+              <div className="mb-4 inline-flex rounded-2xl bg-gray-100 p-4 dark:bg-gray-800">
+                <TrendingUp className="h-8 w-8 text-gray-500 dark:text-gray-400" aria-hidden="true" />
+              </div>
+              <p className="text-gray-500 dark:text-gray-400">{t('empty')}</p>
+            </div>
+          )
+        ) : (
+          <section className={`${PANEL} overflow-hidden`}>
+            <DenseTableScroller>
+              <table className="w-full border-collapse">
+                <caption className="sr-only">{t('title')}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col" className={cn(HEAD_SOLO, 'left-0 z-20')}>{t('headers.owner')}</th>
+                    <th scope="col" className={HEAD_SOLO_NUM}>{t('headers.coupons')}</th>
+                    <th scope="col" className={HEAD_SOLO_NUM}>{t('headers.redemptions')}</th>
+                    <th scope="col" className={HEAD_SOLO_NUM}>{t('headers.uniqueUsers')}</th>
+                    <th scope="col" className={HEAD_SOLO_NUM}>{t('headers.converted')}</th>
+                    <th scope="col" className={HEAD_SOLO_NUM}>{t('headers.daysGranted')}</th>
+                    <th scope="col" className={HEAD_SOLO_NUM}>{t('headers.hoursGranted')}</th>
+                    <th scope="col" className={HEAD_SOLO}>{t('headers.lastRedeemed')}</th>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Container>
+                </thead>
+                <tbody>
+                  {owners.map(o => (
+                    <tr key={o.owner_client_id} className={TABLE_ROW}>
+                      <th scope="row" className={cn(ROW_HEAD, 'font-normal')}>
+                        <div className="flex items-center gap-2">
+                          {o.owner_avatar_url ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={o.owner_avatar_url} alt="" className="h-7 w-7 rounded-full object-cover" />
+                          ) : (
+                            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-tuggi-blue/10 text-xs font-bold text-primary-800 dark:text-tuggi-blue">
+                              {(o.owner_name ?? '?').charAt(0)}
+                            </span>
+                          )}
+                          <div>
+                            <p className="text-sm font-bold text-gray-900 dark:text-white">{o.owner_name ?? 'Unknown'}</p>
+                            {o.owner_client_type && <p className={cn('text-xs', DIM)}>{o.owner_client_type}</p>}
+                          </div>
+                        </div>
+                      </th>
+                      <td className={NUM}>
+                        {o.coupon_count}
+                        <span className={DIM}>
+                          {' '}
+                          ({o.active_coupon_count} {t('activeSuffix')})
+                        </span>
+                      </td>
+                      <td className={cn(NUM, 'font-bold text-gray-900 dark:text-white')}>
+                        <Link
+                          href={`/admin/coupons/redemptions?owner=${o.owner_client_id}`}
+                          className="hover:text-tuggi-blue hover:underline"
+                          title={t('openRedemptions')}>
+                          {o.redeemed_total}
+                        </Link>
+                      </td>
+                      <td className={NUM}>{o.unique_users}</td>
+                      <td className={NUM}>
+                        {o.converted_to_paid} <span className={cn('text-xs', DIM)}>({pct(o.converted_to_paid, o.unique_users)})</span>
+                      </td>
+                      <td className={NUM}>{o.days_granted_total}</td>
+                      <td className={NUM}>{formatDurationOrDash(optionalMinutes(o.minutes_granted_total))}</td>
+                      <td className={cn(CELL, 'whitespace-nowrap text-xs', DIM)}>{formatDate(o.last_redeemed_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </DenseTableScroller>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The wait of the session check and of the Suspense, in the page frame. */
+function PageWait() {
+  const t = useTranslations('Coupons.owners');
+  return (
+    <div className={PAGE}>
+      <div role="status" className={`${STATE_PANEL} mt-6 flex flex-col items-center`}>
+        <div className={SPINNER} />
+        <p className="mt-4 text-xs font-semibold uppercase tracking-widest text-gray-500">{t('loading')}</p>
+      </div>
     </div>
   );
 }
 
 export function AdminCouponOwnersPageContent() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex items-center justify-center min-h-screen">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-tuggi-blue mx-auto" />
-        </div>
-      }>
+    <Suspense fallback={<PageWait />}>
       <AdminCouponOwnersContent />
     </Suspense>
   );

@@ -640,3 +640,24 @@ test('coupons: full width, the bar with the links and the main action, a row of 
   assert.doesNotMatch(list, /\bSIDEBAR\b|\bPAGE_ROW\b|text-tuggi-orange|<h1 className="text-2xl|<table className="min-w-full/)
   assert.doesNotMatch(list, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
 })
+
+/** Coupon owners, one table and no filter (line 6): full width, the totals are facts of the bar. */
+test('coupon owners: full width, the totals in the bar and not in cards, the dense table, no Container', () => {
+  const source = read('components/admin/AdminCouponOwnersPageContent.tsx')
+  assert.match(source, /className=\{PAGE\}/)
+  assert.match(source, /className=\{PAGE_COLUMN\}/)
+  assert.match(source, /className=\{TOOLBAR\}/)
+  assert.match(source, /<h1 className=\{TOOLBAR_LABEL\}>/)
+  assert.match(source, /<div className=\{ICON_BOX\}>/)
+  assert.match(source, /<span className=\{TOOLBAR_COUNT\}>\{loading \? ' ' : owners\.length\}<\/span>/)
+  for (const key of ['totalRedemptions', 'convertedToPaid', 'daysGranted', 'hoursGranted']) {
+    assert.match(source, new RegExp(`fact\\(t\\('${key}'\\)`), `${key} is not a fact of the bar`)
+  }
+  assert.match(source, /className=\{`\$\{PANEL\} overflow-hidden`\}/)
+  assert.match(source, /<DenseTableScroller>/)
+  assert.match(source, /<th scope="row" className=\{cn\(ROW_HEAD,/)
+  assert.match(source, /role="alert" className=\{cn\(ERROR_PANEL/)
+  assert.doesNotMatch(source, OLD_FRAMES)
+  assert.doesNotMatch(source, /\bSIDEBAR\b|\bPAGE_ROW\b|text-tuggi-orange|rounded-lg border border-gray-200 bg-white p-4/)
+  assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
+})
