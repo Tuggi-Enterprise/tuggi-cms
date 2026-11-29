@@ -209,8 +209,8 @@ export default function POIPage() {
   }
 
   return (
-    <div className="cms-width min-h-screen bg-tuggi-background">
-      {/* Header with back button */}
+    <>
+      {/* The way back, named (DS-LAYOUT-006, point 2); same shape as the place route. */}
       <div className="fixed top-4 left-4 z-50">
         <button
           onClick={handleClose}
@@ -221,22 +221,16 @@ export default function POIPage() {
         </button>
       </div>
 
-      {/* Background overlay */}
-      <div className="fixed inset-0 bg-black/50 z-40" onClick={handleClose} />
-      
-      {/* Modal */}
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-        <div className="bg-white dark:bg-gray-900 rounded-lg shadow-xl max-w-4xl w-full max-h-[90vh] overflow-hidden">
-          <POIDetailsModal
-            poi={poi}
-            isOpen={isModalOpen}
-            onClose={handleClose}
-            onUpdate={handleUpdate}
-            mode={isCreate ? 'create' : 'view'}
-            initialTab={initialTab}
-          />
-        </div>
-      </div>
-    </div>
+      {/* The drawer brings its own veil and width (`DRAWER_PANEL`); a centred `max-w-4xl` box
+          around it drew a second veil under it and nothing else. */}
+      <POIDetailsModal
+        poi={poi}
+        isOpen={isModalOpen}
+        onClose={handleClose}
+        onUpdate={handleUpdate}
+        mode={isCreate ? 'create' : 'view'}
+        initialTab={initialTab}
+      />
+    </>
   )
 }

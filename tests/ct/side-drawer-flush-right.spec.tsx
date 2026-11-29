@@ -14,7 +14,7 @@ import type { Page } from '@playwright/test'
 import { NextIntlClientProvider } from 'next-intl'
 import ptMessages from '@/messages/pt.json'
 import { ClientEditorModal } from '@/components/admin/clients/ClientEditorModal'
-import { PoiDrawerHost } from './side-drawer-hosts'
+import { EntityDrawerHost, PoiDrawerHost } from './side-drawer-hosts'
 import { PtOverlayProvider } from '@/lib/i18n/pt-overlay'
 import { QueryProvider } from '@/components/providers/QueryProvider'
 
@@ -47,6 +47,7 @@ async function mockApi(page: Page) {
 const DRAWERS = {
   'client record': () => <ClientEditorModal isOpen mode="new" onClose={NOOP} />,
   'POI management': () => <PoiDrawerHost />,
+  'place and event management': () => <EntityDrawerHost />,
   'portal validation': () => (
     // #890, #910: the validation is the client record opened on its Parceria tab.
     <PtOverlayProvider
@@ -91,4 +92,30 @@ for (const width of [1280, 1920]) {
       expect(Math.round(geometry.panelWidth)).toBe(Math.round(width * 0.85))
     })
   }
+}
+
+/**
+ * #1320 lote 2 (padrao-paginas-cms §2, DRAWER_PANEL): below `lg` the POI and place drawers take
+ * the whole window. `w-[85vw]` alone left 331px at 390, of which the tab rail took 288.
+ */
+for (const name of ['POI management', 'place and event management'] as const) {
+  test(`${name} at 390px: the panel fills the window`, async ({ mount, page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await mockApi(page)
+    await mount(
+      <NextIntlClientProvider locale="pt" messages={ptMessages}>
+        <div className="cms-width min-h-screen">{DRAWERS[name]()}</div>
+      </NextIntlClientProvider>
+    )
+    const backdrop = page.locator('.cms-width > .fixed.inset-0').first()
+    await expect(backdrop).toBeVisible()
+    await page.waitForTimeout(400)
+    const panel = await backdrop.evaluate((layer) => {
+      const p = (layer.firstElementChild as HTMLElement).getBoundingClientRect()
+      return { left: p.left, width: p.width }
+    })
+    const viewport = await page.evaluate(() => document.documentElement.clientWidth)
+    expect(Math.round(panel.left)).toBe(0)
+    expect(Math.round(panel.width)).toBe(viewport)
+  })
 }

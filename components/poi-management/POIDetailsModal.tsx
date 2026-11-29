@@ -9,6 +9,7 @@ import {
   Plus, AlertTriangle, AlertCircle, Layers, Zap, Navigation, XCircle, ArrowRight 
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { DRAWER_PANEL } from '@/components/ui/page-shell'
 import { getScoreDescription, getScoreColor, getScoreBackgroundColor } from '@/lib/score/compute'
 import { normalizeLocation } from '@/lib/shared/location-normalize'
 import { formatDate } from '@/lib/utils'
@@ -2148,7 +2149,7 @@ export function POIDetailsModal({ poi, isOpen, onClose, onUpdate, onPOIUpdated, 
 
   return (
     <div className={`fixed inset-0 z-[100] flex justify-end bg-black/50 backdrop-blur-sm transition-opacity duration-300 ${animateClosing ? 'opacity-0' : 'opacity-100'}`} onClick={onClose}>
-      <div className={`w-[85vw] bg-white dark:bg-gray-900 h-full flex flex-col shadow-2xl animate-in slide-in-from-right duration-300 ${animateClosing ? 'animate-out slide-out-to-right ease-in' : ''}`} onClick={(e) => e.stopPropagation()}>
+      <div className={cn(DRAWER_PANEL, 'bg-white dark:bg-gray-900 h-full flex flex-col', animateClosing && 'animate-out slide-out-to-right ease-in')} onClick={(e) => e.stopPropagation()}>
           {/* Feedback Messages */}
           {showSuccessMessage && (
             <div className="bg-green-50 dark:bg-green-900/20 border-l-4 border-green-400 p-4">

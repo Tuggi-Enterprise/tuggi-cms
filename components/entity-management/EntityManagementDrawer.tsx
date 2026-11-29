@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { X, Info, Target, Save, Loader2, FileText, Volume2, Link2, MapPin } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { DRAWER_OVERLAY, DRAWER_PANEL } from '@/components/ui/page-shell'
 import { POIModalProvider } from '@/components/poi-management/POIModalContext'
 import { TriggerPointsTab } from '@/components/poi-management/tabs/TriggerPointsTab'
 import { DescriptionTab } from '@/components/poi-management/tabs/DescriptionTab'
@@ -109,9 +110,9 @@ export function EntityManagementDrawer({
   ]
 
   return (
-    <div className="fixed inset-0 z-[100] flex justify-end bg-black/50 backdrop-blur-sm" onClick={onClose}>
+    <div className={DRAWER_OVERLAY} onClick={onClose}>
       <div
-        className="w-[85vw] bg-white dark:bg-gray-900 h-full flex flex-col shadow-2xl animate-in slide-in-from-right duration-300"
+        className={cn(DRAWER_PANEL, 'bg-white dark:bg-gray-900 h-full flex flex-col')}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
