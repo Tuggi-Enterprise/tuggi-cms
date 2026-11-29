@@ -22,9 +22,9 @@
 
 import { useId } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
+import { CHECKBOX, FIELD_HINT, FIELD_INPUT, FIELD_LABEL } from '@/components/ui/page-shell'
 import { formatDuration, MINUTE_OPTIONS } from '@/lib/format/duration'
 import { formatDateInput, toDateInput } from './period'
 import type { GrantDraft } from './types'
@@ -69,7 +69,7 @@ export function GrantCreditForm({ draft, onChange, tiers, tiersFailed, onRetryTi
   return (
     <div className="space-y-5">
       <fieldset disabled={disabled} className="space-y-2">
-        <legend className="text-sm font-medium text-gray-700 dark:text-gray-300">
+        <legend className={FIELD_LABEL}>
           {t('form.type')}
         </legend>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -80,7 +80,7 @@ export function GrantCreditForm({ draft, onChange, tiers, tiersFailed, onRetryTi
               className={
                 'flex cursor-pointer gap-3 rounded-lg border p-3 text-sm ' +
                 (draft.grantType === type
-                  ? 'border-primary bg-primary/5'
+                  ? 'border-tuggi-blue bg-tuggi-blue/5'
                   : 'border-gray-200 dark:border-gray-700')
               }
             >
@@ -88,7 +88,7 @@ export function GrantCreditForm({ draft, onChange, tiers, tiersFailed, onRetryTi
                 id={`${ids}-type-${type}`}
                 type="radio"
                 name={`${ids}-type`}
-                className="mt-1 h-4 w-4"
+                className={cn(CHECKBOX, 'mt-1 rounded-full')}
                 checked={draft.grantType === type}
                 onChange={() => set({ grantType: type })}
               />
@@ -107,16 +107,17 @@ export function GrantCreditForm({ draft, onChange, tiers, tiersFailed, onRetryTi
 
       {draft.grantType === 'minutes' ? (
         <fieldset disabled={disabled} className="space-y-2">
-          <legend className="text-sm font-medium text-gray-700 dark:text-gray-300">
+          <legend className={FIELD_LABEL}>
             {t('form.amount')}
           </legend>
           <div className="flex flex-wrap items-end gap-3">
-            <div className="w-28">
-              <Label htmlFor={`${ids}-hours`} className="dark:text-gray-300">
+            <div className="w-32">
+              <label htmlFor={`${ids}-hours`} className={FIELD_LABEL}>
                 {t('form.hours')}
-              </Label>
-              <Input
+              </label>
+              <input
                 id={`${ids}-hours`}
+                className={FIELD_INPUT}
                 type="number"
                 min={0}
                 step={1}
@@ -127,16 +128,16 @@ export function GrantCreditForm({ draft, onChange, tiers, tiersFailed, onRetryTi
                 }
               />
             </div>
-            <div className="w-28">
-              <Label htmlFor={`${ids}-minutes`} className="dark:text-gray-300">
+            <div className="w-32">
+              <label htmlFor={`${ids}-minutes`} className={FIELD_LABEL}>
                 {t('form.minutes')}
-              </Label>
+              </label>
               {/* A `<select>`, not an input: 18 must not be typeable. */}
               <select
                 id={`${ids}-minutes`}
                 value={draft.minutes}
                 onChange={(event) => set({ minutes: Number(event.target.value) })}
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className={FIELD_INPUT}
               >
                 {MINUTE_OPTIONS.map((option) => (
                   <option key={option} value={option}>
@@ -168,35 +169,36 @@ export function GrantCreditForm({ draft, onChange, tiers, tiersFailed, onRetryTi
           >
             {t('form.total', { duration: formatDuration(total), minutes: total })}
           </p>
-          <p className="text-xs text-gray-700 dark:text-gray-400">{t('form.step_help')}</p>
+          <p className={FIELD_HINT}>{t('form.step_help')}</p>
         </fieldset>
       ) : (
         <fieldset disabled={disabled} className="space-y-3">
           <div>
-            <Label htmlFor={`${ids}-until`} className="dark:text-gray-300">
+            <label htmlFor={`${ids}-until`} className={FIELD_LABEL}>
               {t('form.until_date')}
-            </Label>
-            <Input
+            </label>
+            <input
               id={`${ids}-until`}
+              className={FIELD_INPUT}
               type="date"
               value={draft.endsAt}
               min={toDateInput(new Date())}
               max={maxUntil}
               onChange={(event) => set({ endsAt: event.target.value })}
             />
-            <p className="mt-1 text-xs text-gray-700 dark:text-gray-400">
+            <p className={FIELD_HINT}>
               {t('form.until_max', { date: formatDateInput(maxUntil, locale) })}
             </p>
           </div>
           <div>
-            <Label htmlFor={`${ids}-tier`} className="dark:text-gray-300">
+            <label htmlFor={`${ids}-tier`} className={FIELD_LABEL}>
               {t('form.license')}
-            </Label>
+            </label>
             <select
               id={`${ids}-tier`}
               value={draft.tierId}
               onChange={(event) => set({ tierId: event.target.value })}
-              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className={FIELD_INPUT}
             >
               <option value="">—</option>
               {tiers.map((tier) => (
@@ -220,11 +222,12 @@ export function GrantCreditForm({ draft, onChange, tiers, tiersFailed, onRetryTi
       )}
 
       <div>
-        <Label htmlFor={`${ids}-ref`} className="dark:text-gray-300">
+        <label htmlFor={`${ids}-ref`} className={FIELD_LABEL}>
           {t('form.ref')}
-        </Label>
-        <Input
+        </label>
+        <input
           id={`${ids}-ref`}
+          className={FIELD_INPUT}
           value={draft.sourceRef}
           disabled={disabled}
           aria-describedby={`${ids}-ref-help`}
@@ -232,7 +235,7 @@ export function GrantCreditForm({ draft, onChange, tiers, tiersFailed, onRetryTi
         />
         {/* `source_ref` is immutable. An e-mail in it is a residual identifier that
             account deletion cannot reach, which is why the helper is mandatory. */}
-        <p id={`${ids}-ref-help`} className="mt-1 text-xs text-gray-700 dark:text-gray-400">
+        <p id={`${ids}-ref-help`} className={FIELD_HINT}>
           {t('form.ref_help')}
         </p>
       </div>

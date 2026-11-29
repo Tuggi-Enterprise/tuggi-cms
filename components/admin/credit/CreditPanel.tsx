@@ -34,9 +34,12 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
+import { History, Hourglass } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
+import { cn } from '@/lib/utils'
+import {
+  FIELD_HINT, FIELD_INPUT, FIELD_LABEL, SAVE_ACTION, SECONDARY_ACTION, SECTION_CARD, SECTION_TITLE,
+} from '@/components/ui/page-shell'
 import { formatDuration } from '@/lib/format/duration'
 import { GRANT_SOURCES, missionOf } from '@/lib/credit/entitlement'
 import { DialogShell } from './DialogShell'
@@ -67,7 +70,6 @@ export function CreditPanel({
   const [envelope, setEnvelope] = useState<LedgerEnvelope | null>(null)
   const [loading, setLoading] = useState(true)
   const [failure, setFailure] = useState<CreditFailure | null>(null)
-  const [tab, setTab] = useState<'grants' | 'consumption'>('grants')
   const [grantOpen, setGrantOpen] = useState(false)
   const [revoking, setRevoking] = useState<LedgerGrant | null>(null)
   const [updated, setUpdated] = useState(false)
@@ -120,7 +122,7 @@ export function CreditPanel({
 
   if (loading && !envelope) {
     return (
-      <section className="space-y-3 rounded-xl bg-gray-50 p-4 dark:bg-gray-800/50">
+      <section className={cn(SECTION_CARD, 'space-y-3')}>
         {[0, 1, 2].map((row) => (
           <div key={row} className="h-6 w-full animate-pulse rounded bg-gray-200 dark:bg-gray-700" />
         ))}
@@ -130,78 +132,73 @@ export function CreditPanel({
 
   if (failure?.code === 'forbidden') {
     return (
-      <section className="rounded-xl bg-gray-50 p-4 text-sm text-gray-700 dark:bg-gray-800/50 dark:text-gray-300">
+      <section className={cn(SECTION_CARD, 'text-sm text-gray-700 dark:text-gray-300')}>
         {t('panel.forbidden')}
       </section>
     )
   }
 
   return (
-    <section className="space-y-4 rounded-xl bg-gray-50 p-4 dark:bg-gray-800/50">
-      <header className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300">{t('panel.title')}</h3>
-        <div className="flex items-center gap-3">
-          {updated ? (
-            <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">
-              {t('panel.updated')}
-            </span>
-          ) : null}
-          {isAdmin ? (
-            <Button size="sm" onClick={() => setGrantOpen(true)}>
-              {t('panel.grant_cta')}
-            </Button>
-          ) : null}
-        </div>
-      </header>
-
-      {!envelope ? (
-        <div className="space-y-2 text-sm">
-          <p className="text-gray-900 dark:text-white">
-            {failure ? creditFailureText(t, failure) : t('panel.error')}
-          </p>
-          <Button size="sm" variant="outline" onClick={() => void load()}>
-            {t('panel.retry')}
-          </Button>
-        </div>
-      ) : (
-        <>
-          <div className="flex gap-2 border-b border-gray-200 dark:border-gray-700" role="tablist">
-            {(['grants', 'consumption'] as const).map((key) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={tab === key}
-                onClick={() => setTab(key)}
-                className={
-                  'px-3 py-2 text-sm font-semibold ' +
-                  (tab === key
-                    ? 'border-b-2 border-primary text-gray-900 dark:text-white'
-                    : 'text-gray-700 dark:text-gray-400')
-                }
-              >
-                {t(`tabs.${key}`)}
+    <div className="space-y-6">
+      {/* Two sections, one under the other (#1323). They were a second, hand-written tab bar inside
+          a record that already has `RecordTabs`; stacked, the grants and the usage read in one
+          scroll and the record keeps one set of tabs. */}
+      <section className={SECTION_CARD} aria-labelledby="credit-grants-title">
+        <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <h3 id="credit-grants-title" className={cn(SECTION_TITLE, 'mb-0')}>
+            <History className="h-4 w-4" aria-hidden="true" />
+            {t('panel.title')}
+          </h3>
+          <div className="flex items-center gap-3">
+            {updated ? (
+              <span role="status" className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                {t('panel.updated')}
+              </span>
+            ) : null}
+            {isAdmin ? (
+              <button type="button" onClick={() => setGrantOpen(true)} className={SAVE_ACTION}>
+                {t('panel.grant_cta')}
               </button>
-            ))}
+            ) : null}
           </div>
+        </header>
 
-          {tab === 'grants' ? (
+        {!envelope ? (
+          <div role="alert" className="space-y-3 text-sm">
+            <p className="text-gray-900 dark:text-white">
+              {failure ? creditFailureText(t, failure) : t('panel.error')}
+            </p>
+            <button type="button" onClick={() => void load()} className={SECONDARY_ACTION}>
+              {t('panel.retry')}
+            </button>
+          </div>
+        ) : (
+          <>
+            <GrantSums grants={envelope.grants} sourceLabel={sourceLabel} />
             <GrantsTable
               grants={envelope.grants}
               isAdmin={isAdmin}
               sourceLabel={sourceLabel}
               onRevoke={setRevoking}
             />
-          ) : (
-            <ConsumptionTable
-              sessions={envelope.consumption}
-              total={envelope.consumption_sessions_total}
-              usageLabel={usageLabel}
-              onLoadMore={() => void load(envelope.session_limit + PAGE_SIZE)}
-            />
-          )}
-        </>
-      )}
+          </>
+        )}
+      </section>
+
+      {envelope ? (
+        <section className={SECTION_CARD} aria-labelledby="credit-usage-title">
+          <h3 id="credit-usage-title" className={SECTION_TITLE}>
+            <Hourglass className="h-4 w-4" aria-hidden="true" />
+            {t('tabs.consumption')}
+          </h3>
+          <ConsumptionTable
+            sessions={envelope.consumption}
+            total={envelope.consumption_sessions_total}
+            usageLabel={usageLabel}
+            onLoadMore={() => void load(envelope.session_limit + PAGE_SIZE)}
+          />
+        </section>
+      ) : null}
 
       {grantOpen ? (
         <GrantCreditDialog
@@ -223,7 +220,49 @@ export function CreditPanel({
           }}
         />
       ) : null}
-    </section>
+    </div>
+  )
+}
+
+/**
+ * The valid hours granted, summed by `time_credit_grants.source` (#1323): how much of the
+ * tourist's hours came from a purchase, the welcome, a mission, the CMS. Read from the ledger this
+ * panel already holds, which carries every grant (no page, `docs/contracts/entitlement.md`). It is
+ * NOT the balance, which only `drive.get_entitlement` resolves (BR-MONETIZACAO-046): a revoked
+ * grant is out of the sum, and a period grant has no hours to add.
+ */
+function GrantSums({
+  grants,
+  sourceLabel,
+}: {
+  grants: LedgerGrant[]
+  sourceLabel: (source: string) => string
+}) {
+  const t = useTranslations('Pages.AppUsers.credit')
+  const sums = new Map<string, number>()
+  for (const grant of grants) {
+    if (grant.grant_type !== 'minutes' || grant.invalidated_at) continue
+    sums.set(grant.source, (sums.get(grant.source) ?? 0) + (grant.minutes_granted ?? 0))
+  }
+  if (sums.size === 0) return null
+
+  return (
+    <div className="mb-5">
+      <p className={FIELD_LABEL}>{t('grants.sums_title')}</p>
+      <ul className="flex flex-wrap gap-2">
+        {[...sums.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .map(([source, minutes]) => (
+            <li
+              key={source}
+              className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-2 text-sm dark:border-gray-700/50 dark:bg-gray-900/50"
+            >
+              <span className="text-gray-700 dark:text-gray-400">{sourceLabel(source)}</span>{' '}
+              <strong className="text-gray-900 dark:text-white">{formatDuration(minutes)}</strong>
+            </li>
+          ))}
+      </ul>
+    </div>
   )
 }
 
@@ -247,7 +286,11 @@ function GrantsTable({
     return <p className="py-6 text-center text-sm text-gray-700 dark:text-gray-400">{t('grants.empty')}</p>
   }
 
+  const day = (iso: string) => new Date(iso).toLocaleDateString(locale)
+
+  // Its own horizontal scroll at 390 px, instead of the whole record's (#1323).
   return (
+    <div className="overflow-x-auto">
     <table className="w-full text-left text-sm">
       <thead className="text-xs uppercase text-gray-700 dark:text-gray-400">
         <tr>
@@ -270,7 +313,7 @@ function GrantsTable({
               {grant.grant_type === 'minutes'
                 ? formatDuration(grant.minutes_granted ?? 0)
                 : t('grants.until_value', {
-                    date: grant.ends_at ? new Date(grant.ends_at).toLocaleDateString() : '',
+                    date: grant.ends_at ? day(grant.ends_at) : '',
                   })}
             </td>
             {/* Source and who granted it, one column (#977). A self-service port stores NULL
@@ -307,6 +350,7 @@ function GrantsTable({
         ))}
       </tbody>
     </table>
+    </div>
   )
 }
 
@@ -322,6 +366,7 @@ function ConsumptionTable({
   onLoadMore: () => void
 }) {
   const t = useTranslations('Pages.AppUsers.credit')
+  const locale = useLocale()
 
   if (sessions.length === 0) {
     return <p className="py-6 text-center text-sm text-gray-700 dark:text-gray-400">{t('usage.empty')}</p>
@@ -329,6 +374,7 @@ function ConsumptionTable({
 
   return (
     <div className="space-y-3">
+      <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
         <thead className="text-xs uppercase text-gray-700 dark:text-gray-400">
           <tr>
@@ -343,8 +389,8 @@ function ConsumptionTable({
           {sessions.map((session) => (
             <tr key={session.session_id} className="text-gray-900 dark:text-white">
               <td className="py-2 pr-3">
-                {new Date(session.first_consumed_at).toLocaleString()} –{' '}
-                {new Date(session.last_consumed_at).toLocaleTimeString()}
+                {new Date(session.first_consumed_at).toLocaleString(locale)} –{' '}
+                {new Date(session.last_consumed_at).toLocaleTimeString(locale)}
               </td>
               {/* Six characters, so two sessions of the same day can be told apart. */}
               <td className="py-2 pr-3 font-mono text-xs">…{session.session_id.slice(-6)}</td>
@@ -355,6 +401,7 @@ function ConsumptionTable({
           ))}
         </tbody>
       </table>
+      </div>
       {sessions.length < total ? (
         <Button size="sm" variant="outline" onClick={onLoadMore}>
           {t('usage.load_more')}
@@ -378,6 +425,7 @@ function RevokeDialog({
   onRevoked: () => void
 }) {
   const t = useTranslations('Pages.AppUsers.credit')
+  const locale = useLocale()
   const cancelRef = useRef<HTMLButtonElement | null>(null)
   const [reason, setReason] = useState('')
   const [failure, setFailure] = useState<CreditFailure | null>(null)
@@ -387,7 +435,7 @@ function RevokeDialog({
     grant.grant_type === 'minutes'
       ? formatDuration(grant.minutes_granted ?? 0)
       : t('grants.until_value', {
-          date: grant.ends_at ? new Date(grant.ends_at).toLocaleDateString() : '',
+          date: grant.ends_at ? new Date(grant.ends_at).toLocaleDateString(locale) : '',
         })
 
   const submit = async () => {
@@ -422,9 +470,9 @@ function RevokeDialog({
       initialFocusRef={cancelRef}
       footer={
         <>
-          <Button ref={cancelRef} variant="outline" onClick={onClose}>
+          <button ref={cancelRef} type="button" onClick={onClose} className={SECONDARY_ACTION}>
             {t('form.cancel')}
-          </Button>
+          </button>
           <Button variant="destructive" disabled={sending} onClick={() => void submit()}>
             {t('revoke.cta')}
           </Button>
@@ -441,7 +489,7 @@ function RevokeDialog({
           {t('revoke.summary', {
             amount,
             source: sourceLabel(grant.source),
-            date: new Date(grant.granted_at).toLocaleDateString(),
+            date: new Date(grant.granted_at).toLocaleDateString(locale),
           })}
         </p>
         {/* `minutes_consumed` comes from the RPC, per grant. Without it the operator
@@ -453,16 +501,18 @@ function RevokeDialog({
           <p className="text-gray-700 dark:text-gray-300">{t('revoke.until_warning')}</p>
         ) : null}
         <div>
-          <Label htmlFor="revoke-reason" className="dark:text-gray-300">
+          <label htmlFor="revoke-reason" className={FIELD_LABEL}>
             {t('revoke.reason')}
-          </Label>
-          <Textarea
+          </label>
+          <textarea
             id="revoke-reason"
+            rows={3}
             value={reason}
             onChange={(event) => setReason(event.target.value)}
             aria-describedby="revoke-reason-help"
+            className={cn(FIELD_INPUT, 'resize-none')}
           />
-          <p id="revoke-reason-help" className="mt-1 text-xs text-gray-700 dark:text-gray-400">
+          <p id="revoke-reason-help" className={FIELD_HINT}>
             {t('revoke.reason_help')}
           </p>
         </div>

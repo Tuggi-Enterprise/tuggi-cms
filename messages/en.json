@@ -1904,7 +1904,8 @@
           "source_referral": "Stamp",
           "source_mission": "Mission",
           "empty": "No grants recorded.",
-          "revoke_cta": "Revoke"
+          "revoke_cta": "Revoke",
+          "sums_title": "Valid hours granted, by source"
         },
         "usage": {
           "col_session": "Session",
@@ -2050,7 +2051,11 @@
         "search_clients": "Search clients...",
         "no_clients": "No clients found",
         "replace_hint": "Currently linked to {name} — selecting another replaces it.",
-        "link_error": "Error updating client link"
+        "link_error": "We couldn't update the linked client. Try again.",
+        "remove_confirm": "Remove the link with {name}? The app stops showing this client's QR code in the tourist's Passport.",
+        "link_error_forbidden": "Only CMS administrators can change the linked client.",
+        "link_error_client_not_found": "This client no longer exists. Search again and pick another one.",
+        "link_error_user_not_found": "This tourist has no app profile, so a client can't be linked."
       },
       "can_publish_label": "Can publish itineraries in the app",
       "can_publish_hint": "Shows the \"Save as itinerary\" button on the trip screen.",
@@ -2097,7 +2102,8 @@
         "action_renew": "Renewed",
         "action_upgrade": "Upgraded",
         "action_downgrade": "Downgraded",
-        "action_cancel": "Canceled"
+        "action_cancel": "Canceled",
+        "action_non_renewing_purchase": "Period applied"
       },
       "access": {
         "level": {

@@ -27,8 +27,7 @@ import { useLocale, useTranslations } from 'next-intl'
 import { useSupabaseClient } from '@supabase/auth-helpers-react'
 import { AlertTriangle, Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { FIELD_INPUT, FIELD_LABEL, SAVE_ACTION, SECONDARY_ACTION } from '@/components/ui/page-shell'
 import { formatDuration } from '@/lib/format/duration'
 import { grantTargetLabel } from '@/lib/format/user-identity'
 import { DialogShell } from './DialogShell'
@@ -452,11 +451,12 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
           </ul>
           {needsTypedConfirmation ? (
             <div>
-              <Label htmlFor="credit-typed-confirmation" className="dark:text-gray-300">
+              <label htmlFor="credit-typed-confirmation" className={FIELD_LABEL}>
                 {t('batch.type_to_confirm', { word: confirmWord })}
-              </Label>
-              <Input
+              </label>
+              <input
                 id="credit-typed-confirmation"
+                className={FIELD_INPUT}
                 value={typed}
                 onChange={(event) => setTyped(event.target.value)}
               />
@@ -470,7 +470,7 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
           <p aria-live="polite">{t('batch.running', { done, count: queue.length })}</p>
           <div className="h-2 w-full rounded-full bg-gray-200 dark:bg-gray-700">
             <div
-              className="h-2 rounded-full bg-primary transition-all"
+              className="h-2 rounded-full bg-tuggi-blue transition-all"
               style={{ width: `${queue.length ? (done / queue.length) * 100 : 0}%` }}
             />
           </div>
@@ -506,18 +506,18 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
     if (step === 'compose') {
       return (
         <>
-          <Button variant="outline" onClick={onClose}>
+          <button type="button" onClick={onClose} className={SECONDARY_ACTION}>
             {t('form.cancel')}
-          </Button>
-          <span className="flex items-center gap-3">
+          </button>
+          <span className="flex flex-wrap items-center gap-3">
             {draft.grantType === 'minutes' && totalMinutes === 0 ? (
               <span className="text-sm text-gray-700 dark:text-gray-300">
                 {t('form.min_amount')}
               </span>
             ) : null}
-            <Button disabled={!composeIsValid} onClick={goToReview}>
+            <button type="button" disabled={!composeIsValid} onClick={goToReview} className={SAVE_ACTION}>
               {t('form.review')}
-            </Button>
+            </button>
           </span>
         </>
       )
@@ -526,26 +526,32 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
     if (step === 'review') {
       return (
         <>
-          <Button ref={cancelRef} variant="outline" onClick={onClose}>
+          <button ref={cancelRef} type="button" onClick={onClose} className={SECONDARY_ACTION}>
             {t('form.cancel')}
-          </Button>
+          </button>
           {/* Not before the current access is read: the stacking warning (BR-MONETIZACAO-065)
               exists to be read before this click, and it can only appear once the read is back. */}
-          <Button disabled={!typedConfirmed || !snapshotsReady} onClick={() => void run()}>
+          <button
+            type="button"
+            disabled={!typedConfirmed || !snapshotsReady}
+            onClick={() => void run()}
+            className={SAVE_ACTION}
+          >
             {isBatch
               ? t('batch.cta_confirm', { count: queue.length })
               : draft.grantType === 'minutes'
                 ? t('confirm.cta_minutes', { minutes: totalMinutes })
                 : t('confirm.cta_until', { date: pickedDay })}
-          </Button>
+          </button>
         </>
       )
     }
 
     if (step === 'running') {
       return (
-        <Button
-          variant="outline"
+        <button
+          type="button"
+          className={SECONDARY_ACTION}
           onClick={() => {
             // Stops the NEXT call. What is already in flight is not cancelled, and the
             // copy says so.
@@ -554,25 +560,25 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
           }}
         >
           {t('batch.stop')}
-        </Button>
+        </button>
       )
     }
 
     return (
       <>
-        <Button variant="outline" onClick={copyResult}>
+        <button type="button" onClick={copyResult} className={SECONDARY_ACTION}>
           {t('batch.copy')}
-        </Button>
+        </button>
         {/* Absent, not disabled, when the only failures are uncertain — an individual grant
             that timed out ends with no way back at all, and that is the design. */}
         {retryable.length > 0 ? (
-          <Button variant="outline" onClick={retryFailed}>
+          <button type="button" onClick={retryFailed} className={SECONDARY_ACTION}>
             {t('batch.retry_failed', { count: retryable.length })}
-          </Button>
+          </button>
         ) : null}
         {/* The compose step never comes back and the confirm button never re-enables:
             the same composition must not be sendable twice (DS-COMPONENTE-014). */}
-        <Button onClick={onClose}>{t('batch.close')}</Button>
+        <button type="button" onClick={onClose} className={SAVE_ACTION}>{t('batch.close')}</button>
       </>
     )
   }

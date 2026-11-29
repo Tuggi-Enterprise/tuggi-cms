@@ -416,3 +416,40 @@ test('users/app: a failed read of the list or of the numbers is an error panel w
   assert.doesNotMatch(source, /isLoading \|\| !stats/, 'the numbers wait on the list, or on a stats read that failed')
   assert.match(source, /setStatsFailed\(true\)/)
 })
+
+/**
+ * #1323: the tourist's record in the record frame of section 2: the drawer strings of page-shell,
+ * `RecordShell` and `RecordTabs`, sections in `SECTION_CARD`, one set of tabs, and the fields of
+ * the grant and revoke dialogs in `FIELD_*` instead of the `components/ui` inputs (section 7).
+ */
+test('the app user record: drawer strings, one set of tabs, sections in cards, an error panel to load', () => {
+  const drawer = read('components/dashboard/AppUserDrawer.tsx')
+  assert.match(drawer, /className=\{DRAWER_OVERLAY\}/)
+  assert.match(drawer, /className=\{DRAWER_PANEL\}/)
+  assert.match(drawer, /<RecordShell\b/)
+  assert.match(drawer, /<RecordTabs\b/)
+  assert.match(drawer, /<main className="flex-1 overflow-y-auto p-4 lg:p-8">/)
+  assert.match(drawer, /role="alert" className=\{ERROR_PANEL\}/)
+  assert.ok((drawer.match(/className=\{SECTION_CARD\}/g) ?? []).length >= 2)
+  assert.doesNotMatch(drawer, /bg-red-100 text-red-700/, 'a legitimate history action painted as an error')
+
+  const panel = read('components/admin/credit/CreditPanel.tsx')
+  assert.doesNotMatch(panel, /role="tablist"|role="tab"/, 'a second, hand-written tab bar inside the record')
+  assert.ok((panel.match(/className=\{SECTION_CARD\}/g) ?? []).length >= 2)
+  assert.equal(panel.match(/<div className="overflow-x-auto">\s*<table/g)?.length, 2, 'a ledger table without its own scroll at 390 px')
+})
+
+test('the grant and revoke dialogs: page-shell fields and actions, a footer that wraps at 390 px', () => {
+  for (const file of [
+    'components/admin/credit/GrantCreditForm.tsx',
+    'components/admin/credit/GrantCreditDialog.tsx',
+    'components/admin/credit/CreditPanel.tsx',
+  ]) {
+    const source = read(file)
+    assert.doesNotMatch(source, /@\/components\/ui\/(input|label|textarea)'/, `${file}: a third drawing of the field`)
+    assert.match(source, /FIELD_(INPUT|LABEL)/, `${file}: no page-shell field`)
+    assert.doesNotMatch(source, /border-primary|bg-primary\b/, `${file}: the primary token is not the Tuggi blue`)
+  }
+  assert.match(read('components/admin/credit/GrantCreditDialog.tsx'), /className=\{SAVE_ACTION\}/)
+  assert.match(read('components/admin/credit/DialogShell.tsx'), /mt-6 flex flex-wrap justify-end gap-3/)
+})

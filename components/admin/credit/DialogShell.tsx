@@ -111,7 +111,8 @@ export function DialogShell({
         >
           <h2 className="mb-4 text-lg font-bold text-gray-900 dark:text-white">{title}</h2>
           {children}
-          {footer ? <div className="mt-6 flex justify-end gap-3">{footer}</div> : null}
+          {/* `flex-wrap`: the result step has three buttons, and at 390 px they did not fit one line (#1323). */}
+          {footer ? <div className="mt-6 flex flex-wrap justify-end gap-3">{footer}</div> : null}
         </div>
       </div>
     </div>

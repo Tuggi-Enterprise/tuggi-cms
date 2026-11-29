@@ -1892,7 +1892,8 @@
           "source_referral": "Sello",
           "source_mission": "Misión",
           "empty": "Ninguna concesión registrada.",
-          "revoke_cta": "Anular"
+          "revoke_cta": "Anular",
+          "sums_title": "Horas válidas concedidas, por origen"
         },
         "usage": {
           "col_session": "Sesión",
@@ -2038,7 +2039,11 @@
         "search_clients": "Buscar clientes...",
         "no_clients": "No se encontraron clientes",
         "replace_hint": "Ya vinculado a {name} — seleccionar otro lo reemplaza.",
-        "link_error": "Error al actualizar el vínculo de cliente"
+        "link_error": "No pudimos actualizar el cliente vinculado. Inténtalo de nuevo.",
+        "remove_confirm": "¿Quitar el vínculo con {name}? La app deja de mostrar el QR de este cliente en el Pasaporte del turista.",
+        "link_error_forbidden": "Solo los administradores del CMS pueden cambiar el cliente vinculado.",
+        "link_error_client_not_found": "Este cliente ya no existe. Busca de nuevo y elige otro.",
+        "link_error_user_not_found": "Este turista no tiene perfil en la app, así que no se puede vincular un cliente."
       },
       "can_publish_label": "Puede publicar itinerarios en la app",
       "can_publish_hint": "Muestra el botón \"Guardar como itinerario\" en la pantalla del viaje.",
@@ -2085,7 +2090,8 @@
         "action_renew": "Renovó",
         "action_upgrade": "Subió de plan",
         "action_downgrade": "Bajó de plan",
-        "action_cancel": "Canceló"
+        "action_cancel": "Canceló",
+        "action_non_renewing_purchase": "Plazo aplicado"
       },
       "access": {
         "level": {

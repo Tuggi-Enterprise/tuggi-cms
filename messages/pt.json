@@ -1902,7 +1902,8 @@
           "source_referral": "Carimbo",
           "source_mission": "Missão",
           "empty": "Nenhuma concessão registrada.",
-          "revoke_cta": "Estornar"
+          "revoke_cta": "Estornar",
+          "sums_title": "Horas válidas concedidas, por origem"
         },
         "usage": {
           "col_session": "Sessão",
@@ -2048,7 +2049,11 @@
         "search_clients": "Buscar clientes...",
         "no_clients": "Nenhum cliente encontrado",
         "replace_hint": "Já vinculado a {name} — selecionar outro substitui o atual.",
-        "link_error": "Erro ao atualizar o vínculo de cliente"
+        "link_error": "Não deu para atualizar o vínculo de cliente. Tente de novo.",
+        "remove_confirm": "Remover o vínculo com {name}? O app deixa de mostrar o QR deste cliente no Passaporte do turista.",
+        "link_error_forbidden": "Só administradores do CMS podem mudar o vínculo de cliente.",
+        "link_error_client_not_found": "Este cliente não existe mais. Busque de novo e escolha outro.",
+        "link_error_user_not_found": "Este turista não tem perfil no app, então não dá para vincular um cliente."
       },
       "can_publish_label": "Pode publicar roteiros no app",
       "can_publish_hint": "Mostra o botão \"Salvar como roteiro\" na tela da viagem.",
@@ -2095,7 +2100,8 @@
         "action_renew": "Renovou",
         "action_upgrade": "Subiu de plano",
         "action_downgrade": "Desceu de plano",
-        "action_cancel": "Cancelou"
+        "action_cancel": "Cancelou",
+        "action_non_renewing_purchase": "Prazo aplicado"
       },
       "access": {
         "level": {

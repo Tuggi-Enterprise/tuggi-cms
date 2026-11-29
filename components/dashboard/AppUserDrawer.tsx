@@ -46,7 +46,9 @@ import { RecordTabs } from '@/components/admin/clients/shared/RecordTabs'
 import {
   UserPassportTab, usePassport, usePassportStats, type PassportStatsState,
 } from '@/components/admin/passport/UserPassportTab'
-import { ERROR_PANEL, SECONDARY_ACTION } from '@/components/ui/page-shell'
+import {
+  DRAWER_OVERLAY, DRAWER_PANEL, ERROR_PANEL, SECONDARY_ACTION, SECTION_CARD, SECTION_TITLE, STATUS_PILL,
+} from '@/components/ui/page-shell'
 import { LinkedClientSection } from '@/components/dashboard/LinkedClientSection'
 import { useCmsUser } from '@/lib/hooks/useCmsUser'
 import { useDialogShell } from '@/lib/hooks/use-dialog-shell'
@@ -58,13 +60,21 @@ import { appUserLabel, type AppUserIdentity } from '@/lib/format/user-identity'
 import type { AppUserTab } from '@/lib/users/app-user-href'
 
 /** The actions `drive.subscription_history` records; anything else prints as it came. */
-const HISTORY_ACTIONS = ['subscribe', 'renew', 'upgrade', 'downgrade', 'cancel'] as const
+const HISTORY_ACTIONS = ['subscribe', 'renew', 'upgrade', 'downgrade', 'cancel', 'non_renewing_purchase'] as const
 
+/**
+ * The tone of a history row, from the state pill of padrao-paginas-cms §0. Every action here is a
+ * legitimate event, never an error: `cancel` and `non_renewing_purchase` (the CMS period grant and
+ * the store pass) fell to a red fallback and read as failures (#1323). Access gained is "on", access
+ * reduced or ended is "off", and an action nobody listed is neutral.
+ */
 const ACTION_TONE: Record<string, string> = {
-  subscribe: 'bg-green-100 text-green-700',
-  renew: 'bg-blue-100 text-blue-700',
-  upgrade: 'bg-purple-100 text-purple-700',
-  downgrade: 'bg-yellow-100 text-yellow-700',
+  subscribe: STATUS_PILL.on,
+  renew: STATUS_PILL.on,
+  upgrade: STATUS_PILL.on,
+  non_renewing_purchase: STATUS_PILL.on,
+  downgrade: STATUS_PILL.off,
+  cancel: STATUS_PILL.off,
 }
 
 /**
@@ -82,9 +92,9 @@ function UserHours({ detail }: { detail: UserDetail }) {
 
   if (!detail.state) {
     return (
-      <div className="rounded-xl border border-dashed border-gray-200 dark:border-gray-800 p-6 flex flex-col items-center justify-center text-center opacity-40">
-        <Wallet className="h-8 w-8 mb-2" />
-        <p className="text-[10px] font-black uppercase tracking-widest">
+      <div className="rounded-xl border border-dashed border-gray-200 dark:border-gray-800 p-6 flex flex-col items-center justify-center text-center text-gray-500 dark:text-gray-400">
+        <Wallet className="h-8 w-8 mb-2" aria-hidden="true" />
+        <p className="text-xs font-bold uppercase tracking-widest">
           {tLabels('no_paid_access_data')}
         </p>
       </div>
@@ -313,9 +323,9 @@ function CreditTab({
 
   return (
     <div className="space-y-6">
-      <section>
-        <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-3 flex items-center">
-          <Hourglass className="h-4 w-4 mr-2" aria-hidden="true" />
+      <section className={SECTION_CARD}>
+        <h3 className={SECTION_TITLE}>
+          <Hourglass className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
           {t('modal.hours')}
         </h3>
         <UserHours detail={user} />
@@ -333,9 +343,9 @@ function CreditTab({
       />
 
       {history.length > 0 && (
-        <section>
-          <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-3 flex items-center">
-            <Activity className="h-4 w-4 mr-2" aria-hidden="true" />
+        <section className={SECTION_CARD}>
+          <h3 className={SECTION_TITLE}>
+            <Activity className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
             {t('history.subscription')}
           </h3>
           <div className="space-y-2">
@@ -345,13 +355,13 @@ function CreditTab({
                 className="flex items-center justify-between p-2 bg-gray-50 dark:bg-gray-800/50 rounded-lg text-sm"
               >
                 <div className="flex items-center gap-2">
-                  <span className={cn('px-2 py-0.5 rounded text-xs font-bold', ACTION_TONE[h.action] ?? 'bg-red-100 text-red-700')}>
+                  <span className={cn(STATUS_PILL.base, ACTION_TONE[h.action] ?? STATUS_PILL.off)}>
                     {(HISTORY_ACTIONS as readonly string[]).includes(h.action) ? t(`history.action_${h.action}`) : h.action}
                   </span>
                   <span className="text-gray-600 dark:text-gray-400">{h.tier_name}</span>
-                  {h.previous_tier_name && <span className="text-gray-500">← {h.previous_tier_name}</span>}
+                  {h.previous_tier_name && <span className="text-gray-500 dark:text-gray-400">← {h.previous_tier_name}</span>}
                 </div>
-                <span className="text-gray-500 text-xs">{new Date(h.created_at).toLocaleDateString(locale)}</span>
+                <span className="text-gray-500 dark:text-gray-400 text-xs">{new Date(h.created_at).toLocaleDateString(locale)}</span>
               </div>
             ))}
           </div>
@@ -442,14 +452,14 @@ export function AppUserDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex justify-end bg-black/50 backdrop-blur-sm transition-opacity duration-300"
+      className={DRAWER_OVERLAY}
       onClick={onClose}
     >
       <RecordShell
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="w-full lg:w-[85vw] shadow-2xl animate-in slide-in-from-right duration-300"
+        className={DRAWER_PANEL}
         onClick={(e) => e.stopPropagation()}
         icon={<User className="h-5 w-5 text-tuggi-blue" />}
         title={
