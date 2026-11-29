@@ -318,12 +318,15 @@ const TOOLS = [
   'components/osm-importer/OSMImporterOptimized.tsx',
   'app/[locale]/trail-visualization/page.tsx',
   'app/[locale]/trigger-points-single/page.tsx',
+  // #1320 lote 7b: the migration of POIs from homolog to core.
+  'app/[locale]/poi-processing/page.tsx',
 ]
 const TOOL_GROUPS = [
   'app/[locale]/poi-importer/layout.tsx',
   'app/[locale]/osm-importer/layout.tsx',
   'app/[locale]/trail-visualization/layout.tsx',
   'app/[locale]/trigger-points-single/layout.tsx',
+  'app/[locale]/poi-processing/layout.tsx',
 ]
 /** The legacy frames the tools leave: the old grounds, the 3xl title, the container, the legacy card. */
 const TOOL_LOSERS =
@@ -960,4 +963,28 @@ test('push: the send still opens the confirmation under the same guard, the audi
   const audience = read('components/marketing/shared/AudienceFilter.tsx')
   assert.match(audience, /<section className=\{SECTION_CARD\}>/)
   assert.doesNotMatch(audience, /components\/ui\/card'|tuggi-purple/)
+})
+
+/**
+ * #1320 lote 7b. `poi-processing` is a tool (section 3): the report frame and `h1`, the tool's own
+ * content in `WidgetCard`, the filters labelled and in the select of the pattern, the results in
+ * the dense table. The run is the one it was: the same start, the same cancel, the same hook.
+ */
+test('poi-processing: cards, labelled filters and the dense table of results, the run untouched', () => {
+  const source = read('app/[locale]/poi-processing/page.tsx')
+  assert.ok((source.match(/<WidgetCard padded=\{false\}/g)?.length ?? 0) >= 7, 'a hand-written card is left')
+  for (const id of ['country', 'state', 'city', 'status', 'batch']) {
+    assert.match(source, new RegExp(`<label htmlFor="poi-processing-${id}"`), `${id} without a label`)
+    assert.match(source, new RegExp(`id="poi-processing-${id}"`), `${id} select without its id`)
+  }
+  assert.equal(source.match(/className=\{cn\(SIDEBAR_SELECT, /g)?.length, 5)
+  assert.equal(source.match(/className=\{CHECKBOX\}/g)?.length, 3)
+  assert.match(source, /aria-expanded=\{showAdvancedOptions\}/)
+  assert.match(source, /<DenseTableScroller label=\{t\('results\.title'\)\}>/)
+  assert.match(source, /<th scope="row" className=\{cn\(ROW_HEAD,/)
+  assert.match(source, /onClick=\{\(\) => startMigration\(\)\}\s*disabled=\{isLoading\}\s*className=\{cn\(PRIMARY_ACTION,/)
+  assert.match(source, /onClick=\{\(\) => cancelProcessing\(\)\}/)
+  assert.match(source, /usePOIProcessing\(/)
+  assert.doesNotMatch(source, /bg-gradient|bg-clip-text|text-3xl|container mx-auto|max-w-6xl/, 'the legacy frame')
+  assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
 })

@@ -8,6 +8,21 @@ import { usePOIProcessing } from '@/lib/hooks/use-poi-processing'
 import { locationService } from '@/lib/core/location-service'
 import { poiService } from '@/lib/core/poi-service'
 import { useLocationData } from '@/lib/hooks/use-location-data'
+import { WidgetCard } from '@/components/dashboard/WidgetCard'
+import { CELL, DenseTableScroller, DIM, HEAD_SOLO, ROW_HEAD } from '@/components/ui/dense-table'
+import {
+  CHECKBOX,
+  ICON_BOX,
+  PRIMARY_ACTION,
+  REPORT_ICON,
+  REPORT_PAGE,
+  REPORT_SUBTITLE,
+  REPORT_TITLE,
+  SIDEBAR_HEADING,
+  SIDEBAR_SELECT,
+  STATUS_PILL,
+  TABLE_ROW,
+} from '@/components/ui/page-shell'
 
 interface MigrationResult {
   poi_uuid_id: string
@@ -32,7 +47,6 @@ const PIPELINE_MODES = {
     description: 'Recommended flow for production',
     steps: ['Enrichment', 'Migration', 'Trigger Points', 'Activation'],
     icon: Zap,
-    color: 'from-emerald-500 to-teal-600',
     recommended: true
   },
   'migration_only': {
@@ -40,7 +54,6 @@ const PIPELINE_MODES = {
     description: 'Quick migration without processing',
     steps: ['Migration'],
     icon: Database,
-    color: 'from-gray-500 to-gray-600',
     recommended: false
   },
   'migration_description': {
@@ -48,7 +61,6 @@ const PIPELINE_MODES = {
     description: 'Includes AI-generated descriptions',
     steps: ['Migration', 'Description'],
     icon: Sparkles,
-    color: 'from-purple-500 to-violet-600',
     recommended: false
   },
   'migration_description_audio': {
@@ -56,7 +68,6 @@ const PIPELINE_MODES = {
     description: 'Full content generation',
     steps: ['Migration', 'Description', 'Audio'],
     icon: Mic2,
-    color: 'from-blue-500 to-indigo-600',
     recommended: false
   },
   'full': {
@@ -64,7 +75,6 @@ const PIPELINE_MODES = {
     description: 'Legacy: All steps including approval',
     steps: ['Migration', 'Description', 'Audio', 'Triggers', 'Approval'],
     icon: Target,
-    color: 'from-orange-500 to-red-600',
     recommended: false
   },
   'reprocess_triggers_core': {
@@ -72,7 +82,6 @@ const PIPELINE_MODES = {
     description: 'Regenerate triggers for existing POIs',
     steps: ['Fetch Core', 'Trigger Points', 'Save'],
     icon: Target,
-    color: 'from-pink-500 to-rose-600',
     recommended: false
   }
 }
@@ -333,24 +342,15 @@ export default function PoiMigrationPage() {
   const ModeIcon = currentMode.icon
 
   return (
-    <div className="cms-width min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-100 dark:from-gray-900 dark:via-gray-900 dark:to-gray-800">
-      <div className="container mx-auto px-4 py-8 max-w-6xl">
+    <div className={REPORT_PAGE}>
         
-        {/* Header */}
-        <div className="mb-8">
-          <div className="flex items-center gap-3 mb-2">
-            <div className="p-2 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-xl shadow-lg">
-              <Database className="w-6 h-6 text-white" />
-            </div>
-            <div>
-              <h1 className="text-3xl font-bold bg-gradient-to-r from-gray-900 to-gray-600 dark:from-white dark:to-gray-300 bg-clip-text text-transparent">
-                {t('title')}
-              </h1>
-              <p className="text-sm text-gray-500 dark:text-gray-400">
-                {t('subtitle')}
-              </p>
-            </div>
-          </div>
+        {/* Header: the tool frame of section 3, the h1 with the loose icon of the menu entry. */}
+        <div>
+          <h1 className={REPORT_TITLE}>
+            <Database className={REPORT_ICON} aria-hidden="true" />
+            {t('title')}
+          </h1>
+          <p className={REPORT_SUBTITLE}>{t('subtitle')}</p>
         </div>
 
         {/* Main Grid Layout */}
@@ -360,8 +360,8 @@ export default function PoiMigrationPage() {
           <div className="lg:col-span-1 space-y-6">
             
             {/* Filters Card */}
-            <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl border border-gray-100 dark:border-gray-700 overflow-hidden">
-              <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700 bg-gradient-to-r from-gray-50 to-white dark:from-gray-800 dark:to-gray-800">
+            <WidgetCard padded={false} className="overflow-hidden">
+              <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-800">
                 <div className="flex items-center gap-2">
                   <Filter className="w-4 h-4 text-gray-500" />
                   <h2 className="font-semibold text-gray-900 dark:text-white">{t('filters.title')}</h2>
@@ -371,17 +371,18 @@ export default function PoiMigrationPage() {
               <div className="p-5 space-y-4">
                 {/* Country */}
                 <div>
-                  <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wide">
+                  <label htmlFor="poi-processing-country" className={cn(SIDEBAR_HEADING, 'mb-1.5 block')}>
                     {t('filters.country')}
                   </label>
                   <select
+                    id="poi-processing-country"
                     value={country}
                     onChange={(e) => setCountry(e.target.value)}
-                    className="w-full px-3 py-2.5 border border-gray-200 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+                    className={cn(SIDEBAR_SELECT, 'disabled:opacity-50 disabled:cursor-not-allowed')}
                     disabled={isProcessing || locationData.countriesLoading}
                   >
                     <option value="">{t('filters.all_countries')}</option>
-                    <option value="__missing__" className="text-orange-600">⚠️ {t('filters.missing_location')}</option>
+                    <option value="__missing__">⚠️ {t('filters.missing_location')}</option>
                     {locationData.countriesLoading ? (
                       <option disabled>{tCommon('status.loading')}</option>
                     ) : (
@@ -396,13 +397,14 @@ export default function PoiMigrationPage() {
 
                 {/* State */}
                 <div>
-                  <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wide">
+                  <label htmlFor="poi-processing-state" className={cn(SIDEBAR_HEADING, 'mb-1.5 block')}>
                     {t('filters.state')}
                   </label>
                   <select
+                    id="poi-processing-state"
                     value={state}
                     onChange={(e) => setState(e.target.value)}
-                    className="w-full px-3 py-2.5 border border-gray-200 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all disabled:opacity-50"
+                    className={cn(SIDEBAR_SELECT, 'disabled:opacity-50 disabled:cursor-not-allowed')}
                     disabled={isProcessing || !country || country === 'all' || locationData.statesLoading}
                   >
                     <option value="">{t('filters.all_states')}</option>
@@ -420,13 +422,14 @@ export default function PoiMigrationPage() {
 
                 {/* City */}
                 <div>
-                  <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wide">
+                  <label htmlFor="poi-processing-city" className={cn(SIDEBAR_HEADING, 'mb-1.5 block')}>
                     {t('filters.city')}
                   </label>
                   <select
+                    id="poi-processing-city"
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
-                    className="w-full px-3 py-2.5 border border-gray-200 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all disabled:opacity-50"
+                    className={cn(SIDEBAR_SELECT, 'disabled:opacity-50 disabled:cursor-not-allowed')}
                     disabled={isProcessing || !state || state === 'all' || locationData.citiesLoading}
                   >
                     <option value="">{t('filters.all_cities')}</option>
@@ -444,13 +447,14 @@ export default function PoiMigrationPage() {
 
                 {/* Processing Status */}
                 <div>
-                  <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wide">
+                  <label htmlFor="poi-processing-status" className={cn(SIDEBAR_HEADING, 'mb-1.5 block')}>
                     {t('filters.status')}
                   </label>
                   <select
+                    id="poi-processing-status"
                     value={processingStatus}
                     onChange={(e) => setProcessingStatus(e.target.value)}
-                    className="w-full px-3 py-2.5 border border-gray-200 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                    className={cn(SIDEBAR_SELECT, 'disabled:opacity-50 disabled:cursor-not-allowed')}
                     disabled={isProcessing}
                   >
                     <option value="all">{t('filters.all_status')}</option>
@@ -464,13 +468,14 @@ export default function PoiMigrationPage() {
 
                 {/* Batch Size */}
                 <div>
-                  <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wide">
+                  <label htmlFor="poi-processing-batch" className={cn(SIDEBAR_HEADING, 'mb-1.5 block')}>
                     Batch Size
                   </label>
                   <select
+                    id="poi-processing-batch"
                     value={batchSize}
                     onChange={(e) => setBatchSize(Number(e.target.value))}
-                    className="w-full px-3 py-2.5 border border-gray-200 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+                    className={cn(SIDEBAR_SELECT, 'disabled:opacity-50 disabled:cursor-not-allowed')}
                     disabled={isProcessing}
                   >
                     <option value={10}>{t('filters.pois_count', { count: 10 })}</option>
@@ -480,19 +485,21 @@ export default function PoiMigrationPage() {
                     <option value={0}>🔄 {t('filters.all_pois_continuous')}</option>
                   </select>
                   {batchSize === 0 && (
-                    <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
+                    <p className="text-xs text-amber-800 dark:text-amber-300 mt-1">
                       ⚠️ {t('filters.continuous_hint')}
                     </p>
                   )}
                 </div>
               </div>
-            </div>
+            </WidgetCard>
 
             {/* Advanced Options */}
-            <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl border border-gray-100 dark:border-gray-700 overflow-hidden">
+            <WidgetCard padded={false} className="overflow-hidden">
               <button
+                type="button"
                 onClick={() => setShowAdvancedOptions(!showAdvancedOptions)}
-                className="w-full px-5 py-4 flex items-center justify-between bg-gradient-to-r from-gray-50 to-white dark:from-gray-800 dark:to-gray-800 hover:from-gray-100 hover:to-gray-50 dark:hover:from-gray-700 dark:hover:to-gray-800 transition-all"
+                aria-expanded={showAdvancedOptions}
+                className="w-full px-5 py-4 flex items-center justify-between hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors"
               >
                 <div className="flex items-center gap-2">
                   <Settings className="w-4 h-4 text-gray-500" />
@@ -502,40 +509,40 @@ export default function PoiMigrationPage() {
               </button>
               
               {showAdvancedOptions && (
-                <div className="p-5 space-y-3 border-t border-gray-100 dark:border-gray-700">
-                  <label className="flex items-center gap-3 p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer transition-colors">
+                <div className="p-5 space-y-3 border-t border-gray-100 dark:border-gray-800">
+                  <label className="flex items-center gap-3 p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800/50 cursor-pointer transition-colors">
                     <input
                       type="checkbox"
                       checked={skipIfExists}
                       onChange={(e) => setSkipIfExists(e.target.checked)}
                       disabled={isProcessing}
-                      className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                      className={CHECKBOX}
                     />
                     <span className="text-sm text-gray-700 dark:text-gray-300">
                       {t('advanced.skip_existing')}
                     </span>
                   </label>
 
-                  <label className="flex items-center gap-3 p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer transition-colors">
+                  <label className="flex items-center gap-3 p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800/50 cursor-pointer transition-colors">
                     <input
                       type="checkbox"
                       checked={autoApprove}
                       onChange={(e) => setAutoApprove(e.target.checked)}
                       disabled={isProcessing}
-                      className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                      className={CHECKBOX}
                     />
                     <span className="text-sm text-gray-700 dark:text-gray-300">
                       {t('advanced.auto_approve')}
                     </span>
                   </label>
 
-                  <label className="flex items-center gap-3 p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer transition-colors">
+                  <label className="flex items-center gap-3 p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800/50 cursor-pointer transition-colors">
                     <input
                       type="checkbox"
                       checked={autoGenerateAudio}
                       onChange={(e) => setAutoGenerateAudio(e.target.checked)}
                       disabled={isProcessing}
-                      className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                      className={CHECKBOX}
                     />
                     <span className="text-sm text-gray-700 dark:text-gray-300">
                       {t('advanced.auto_generate_audio')}
@@ -543,15 +550,15 @@ export default function PoiMigrationPage() {
                   </label>
                 </div>
               )}
-            </div>
+            </WidgetCard>
 
             {/* Parallel Processing Info */}
-            <div className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-900/20 dark:to-indigo-900/20 rounded-2xl border border-blue-200 dark:border-blue-800 overflow-hidden">
+            <div className="rounded-xl border border-tuggi-blue/20 bg-tuggi-blue/5 overflow-hidden">
               <div className="px-5 py-4 flex items-start gap-3">
-                <Layers className="w-5 h-5 text-blue-500 mt-0.5 flex-shrink-0" />
+                <Layers className="w-5 h-5 text-tuggi-blue mt-0.5 flex-shrink-0" aria-hidden="true" />
                 <div>
-                  <h3 className="font-semibold text-blue-900 dark:text-blue-100 text-sm">Parallel Processing</h3>
-                  <p className="text-xs text-blue-700 dark:text-blue-300 mt-1">
+                  <h3 className="font-semibold text-gray-900 dark:text-white text-sm">Parallel Processing</h3>
+                  <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
                     💡 You can open multiple tabs of this page and click START in each one. Each tab will automatically pick different POIs to process — no configuration needed.
                   </p>
                 </div>
@@ -563,8 +570,8 @@ export default function PoiMigrationPage() {
           <div className="lg:col-span-2 space-y-6">
             
             {/* Pipeline Mode Selection */}
-            <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl border border-gray-100 dark:border-gray-700 overflow-hidden">
-              <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700">
+            <WidgetCard padded={false} className="overflow-hidden">
+              <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-800">
                 <h2 className="font-semibold text-gray-900 dark:text-white">{t('pipeline.title')}</h2>
                 <p className="text-sm text-gray-500 dark:text-gray-400">{t('pipeline.subtitle')}</p>
               </div>
@@ -577,23 +584,25 @@ export default function PoiMigrationPage() {
                     return (
                       <button
                         key={key}
+                        type="button"
                         onClick={() => setMode(key as keyof typeof PIPELINE_MODES)}
                         disabled={isProcessing}
+                        aria-pressed={isSelected}
                         className={cn(
                           "relative p-4 rounded-xl border-2 text-left transition-all",
                           isSelected
-                            ? "border-transparent ring-2 ring-blue-500 bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-900/20 dark:to-indigo-900/20"
-                            : "border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700/50"
+                            ? "border-transparent ring-2 ring-tuggi-blue bg-tuggi-blue/5"
+                            : "border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-800/50"
                         )}
                       >
                         {config.recommended && (
-                          <span className="absolute -top-2 -right-2 px-2 py-0.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-[10px] font-bold rounded-full uppercase tracking-wide">
+                          <span className={cn(STATUS_PILL.base, STATUS_PILL.on, 'absolute -top-2 -right-2 bg-white dark:bg-gray-900')}>
                             {t('pipeline.recommended')}
                           </span>
                         )}
                         <div className="flex items-start gap-3">
-                          <div className={cn("p-2 rounded-lg bg-gradient-to-br", config.color)}>
-                            <Icon className="w-4 h-4 text-white" />
+                          <div className={ICON_BOX}>
+                            <Icon className="w-4 h-4 text-tuggi-blue" aria-hidden="true" />
                           </div>
                           <div className="flex-1 min-w-0">
                             <div className="font-medium text-gray-900 dark:text-white text-sm">
@@ -609,11 +618,11 @@ export default function PoiMigrationPage() {
                         <div className="mt-3 flex items-center gap-1 flex-wrap">
                           {config.steps.map((step, idx) => (
                             <span key={step} className="flex items-center">
-                              <span className="px-2 py-0.5 bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 text-[10px] rounded-md">
+                              <span className="px-2 py-0.5 bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 text-[10px] rounded-md">
                                 {t(`pipeline.steps.${step.toLowerCase().replace(/ /g, '_')}` as any)}
                               </span>
                               {idx < config.steps.length - 1 && (
-                                <ArrowRight className="w-3 h-3 text-gray-400 mx-0.5" />
+                                <ArrowRight className="w-3 h-3 text-gray-500 dark:text-gray-400 mx-0.5" aria-hidden="true" />
                               )}
                             </span>
                           ))}
@@ -623,12 +632,12 @@ export default function PoiMigrationPage() {
                   })}
                 </div>
               </div>
-            </div>
+            </WidgetCard>
 
             {/* Language Selection (conditional) */}
             {showLanguageOptions && (
-              <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl border border-gray-100 dark:border-gray-700 overflow-hidden animate-in slide-in-from-top-2 duration-300">
-                <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700">
+              <WidgetCard padded={false} className="overflow-hidden animate-in slide-in-from-top-2 duration-300">
+                <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-800">
                   <div className="flex items-center gap-2">
                     <Globe className="w-4 h-4 text-gray-500" />
                     <h2 className="font-semibold text-gray-900 dark:text-white">{t('languages.title')}</h2>
@@ -641,6 +650,8 @@ export default function PoiMigrationPage() {
                     {LANGUAGES.map((lang) => (
                       <button
                         key={lang.code}
+                        type="button"
+                        aria-pressed={selectedLanguages.includes(lang.code)}
                         onClick={() => {
                           if (selectedLanguages.includes(lang.code)) {
                             setSelectedLanguages(selectedLanguages.filter(l => l !== lang.code))
@@ -652,8 +663,8 @@ export default function PoiMigrationPage() {
                         className={cn(
                           "flex items-center gap-2 p-3 rounded-xl border transition-all",
                           selectedLanguages.includes(lang.code)
-                            ? "border-blue-500 bg-blue-50 dark:bg-blue-900/20"
-                            : "border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700/50"
+                            ? "border-tuggi-blue bg-tuggi-blue/5"
+                            : "border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-800/50"
                         )}
                       >
                         <span className="text-xl">{lang.flag}</span>
@@ -661,17 +672,17 @@ export default function PoiMigrationPage() {
                       </button>
                     ))}
                   </div>
-                  <p className="text-xs text-gray-500 mt-3">
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-3">
                     {t('languages.selected_count', { count: selectedLanguages.length })}
                   </p>
                 </div>
-              </div>
+              </WidgetCard>
             )}
 
             {/* Voice Gender Selection (conditional) */}
             {showVoiceOptions && (
-              <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl border border-gray-100 dark:border-gray-700 overflow-hidden animate-in slide-in-from-top-2 duration-300">
-                <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700">
+              <WidgetCard padded={false} className="overflow-hidden animate-in slide-in-from-top-2 duration-300">
+                <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-800">
                   <div className="flex items-center gap-2">
                     <Mic2 className="w-4 h-4 text-gray-500" />
                     <h2 className="font-semibold text-gray-900 dark:text-white">{t('voice.title')}</h2>
@@ -683,13 +694,15 @@ export default function PoiMigrationPage() {
                     {(['male', 'female'] as const).map((gender) => (
                       <button
                         key={gender}
+                        type="button"
+                        aria-pressed={voiceGender === gender}
                         onClick={() => setVoiceGender(gender)}
                         disabled={isProcessing}
                         className={cn(
                           "flex-1 p-4 rounded-xl border-2 transition-all text-center",
                           voiceGender === gender
-                            ? "border-blue-500 bg-blue-50 dark:bg-blue-900/20"
-                            : "border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500"
+                            ? "border-tuggi-blue bg-tuggi-blue/5"
+                            : "border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600"
                         )}
                       >
                         <div className="text-2xl mb-1">{gender === 'male' ? '👨' : '👩'}</div>
@@ -698,33 +711,25 @@ export default function PoiMigrationPage() {
                     ))}
                   </div>
                 </div>
-              </div>
+              </WidgetCard>
             )}
 
             {/* Start Migration Button */}
             {isProcessing ? (
               <button
+                type="button"
                 onClick={() => cancelProcessing()}
-                className={cn(
-                  "w-full flex items-center justify-center gap-3 px-6 py-4 rounded-2xl font-semibold text-lg",
-                  "bg-red-500 text-white hover:bg-red-600 transition-all shadow-lg"
-                )}
+                className="w-full flex items-center justify-center gap-3 px-6 py-4 rounded-2xl font-semibold text-base bg-red-600 text-white hover:bg-red-700 transition-colors shadow-lg"
               >
                 <StopCircle className="w-5 h-5" />
                 {tCommon('actions.cancel')}
               </button>
             ) : (
               <button
+                type="button"
                 onClick={() => startMigration()}
                 disabled={isLoading}
-                className={cn(
-                  "w-full flex items-center justify-center gap-3 px-6 py-4 rounded-2xl font-semibold text-lg",
-                  "bg-gradient-to-r from-blue-600 to-indigo-600 text-white",
-                  "hover:from-blue-700 hover:to-indigo-700",
-                  "disabled:opacity-50 disabled:cursor-not-allowed",
-                  "shadow-lg shadow-blue-500/25 hover:shadow-xl hover:shadow-blue-500/30",
-                  "transition-all transform hover:scale-[1.01] active:scale-[0.99]"
-                )}
+                className={cn(PRIMARY_ACTION, 'w-full justify-center gap-3 py-4 text-base disabled:opacity-50 disabled:cursor-not-allowed')}
               >
                 <Play className="w-5 h-5" />
                 {t('actions.start')}
@@ -733,8 +738,8 @@ export default function PoiMigrationPage() {
 
             {/* Progress Section */}
             {(progress && (progress.total > 0 || progress.processed > 0)) && (
-              <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl border border-gray-100 dark:border-gray-700 overflow-hidden animate-in slide-in-from-bottom-2 duration-300">
-                <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700">
+              <WidgetCard padded={false} className="overflow-hidden animate-in slide-in-from-bottom-2 duration-300">
+                <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-800">
                   <h2 className="font-semibold text-gray-900 dark:text-white">{t('progress.title')}</h2>
                 </div>
                 
@@ -748,15 +753,15 @@ export default function PoiMigrationPage() {
                         <span className="font-medium">{progress.percentage}%</span>
                       )}
                     </div>
-                    <div className="w-full h-3 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
+                    <div className="w-full h-3 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
                       {batchSize === 0 ? (
                         // Indeterminate progress bar for continuous mode
-                        <div className="h-full w-1/3 bg-gradient-to-r from-blue-500 to-indigo-500 rounded-full animate-[shimmer_1.5s_ease-in-out_infinite]" 
+                        <div className="h-full w-1/3 bg-tuggi-blue rounded-full animate-[shimmer_1.5s_ease-in-out_infinite]" 
                           style={{ animation: 'shimmer 1.5s ease-in-out infinite' }}
                         />
                       ) : (
                         <div
-                          className="h-full bg-gradient-to-r from-blue-500 to-indigo-500 rounded-full transition-all duration-500"
+                          className="h-full bg-tuggi-blue rounded-full transition-all duration-500"
                           style={{ width: `${progress.percentage}%` }}
                         />
                       )}
@@ -764,7 +769,7 @@ export default function PoiMigrationPage() {
                     {/* Current POI indicator */}
                     {currentPoi && (
                       <div className="mt-3 flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400 animate-pulse">
-                        <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
+                        <Loader2 className="w-4 h-4 animate-spin text-tuggi-blue" aria-hidden="true" />
                         <span className="truncate">
                           {t('progress.processing_poi', { name: currentPoi.name })}
                         </span>
@@ -791,19 +796,19 @@ export default function PoiMigrationPage() {
                     </div>
                   </div>
                 </div>
-              </div>
+              </WidgetCard>
             )}
 
             {/* Messages */}
             {error && (
-              <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-2xl p-4 flex items-center gap-3 animate-in slide-in-from-top-2">
+              <div role="alert" className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl p-4 flex items-center gap-3 animate-in slide-in-from-top-2">
                 <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 flex-shrink-0" />
                 <span className="text-red-800 dark:text-red-200">{error}</span>
               </div>
             )}
 
             {success && (
-              <div className="bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-2xl p-4 flex items-center gap-3 animate-in slide-in-from-top-2">
+              <div role="status" className="bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-xl p-4 flex items-center gap-3 animate-in slide-in-from-top-2">
                 <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
                 <span className="text-emerald-800 dark:text-emerald-200">{success}</span>
               </div>
@@ -811,59 +816,58 @@ export default function PoiMigrationPage() {
 
             {/* Results Table */}
             {results.length > 0 && (
-              <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl border border-gray-100 dark:border-gray-700 overflow-hidden">
-                <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700">
+              <WidgetCard padded={false} className="overflow-hidden">
+                <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-800">
                   <h2 className="font-semibold text-gray-900 dark:text-white">{t('results.title')}</h2>
                 </div>
                 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
+                <DenseTableScroller label={t('results.title')}>
+                  <table className="w-full border-collapse">
                     <thead>
-                      <tr className="bg-gray-50 dark:bg-gray-700/50">
-                        <th className="text-left py-3 px-5 text-gray-600 dark:text-gray-300 font-medium">{t('results.poi_name')}</th>
-                        <th className="text-left py-3 px-5 text-gray-600 dark:text-gray-300 font-medium">{t('results.status')}</th>
-                        <th className="text-left py-3 px-5 text-gray-600 dark:text-gray-300 font-medium">{t('results.attraction_id')}</th>
-                        <th className="text-left py-3 px-5 text-gray-600 dark:text-gray-300 font-medium">{t('results.output')}</th>
+                      <tr>
+                        <th scope="col" className={cn(HEAD_SOLO, 'left-0 z-20')}>{t('results.poi_name')}</th>
+                        <th scope="col" className={HEAD_SOLO}>{t('results.status')}</th>
+                        <th scope="col" className={HEAD_SOLO}>{t('results.attraction_id')}</th>
+                        <th scope="col" className={HEAD_SOLO}>{t('results.output')}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {results.map((result, idx) => (
-                        <tr key={idx} className="border-t border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/30">
-                          <td className="py-3 px-5 text-gray-900 dark:text-white font-medium">{result.poi_name}</td>
-                          <td className="py-3 px-5">
+                        <tr key={idx} className={TABLE_ROW}>
+                          <th scope="row" className={cn(ROW_HEAD, 'text-sm font-medium text-gray-900 dark:text-white')}>{result.poi_name}</th>
+                          <td className={CELL}>
                             {result.skipped ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-1 bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-xs rounded-full">
-                                <Zap className="w-3 h-3" />
+                              <span className={cn(STATUS_PILL.base, STATUS_PILL.pending, 'inline-flex items-center gap-1')}>
+                                <Zap className="w-3 h-3" aria-hidden="true" />
                                 {tCommon('status.skipped')}
                               </span>
                             ) : result.success ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 text-xs rounded-full">
-                                <CheckCircle2 className="w-3 h-3" />
+                              <span className={cn(STATUS_PILL.base, STATUS_PILL.on, 'inline-flex items-center gap-1')}>
+                                <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                                 {t('results.successful')}
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-1 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 text-xs rounded-full">
-                                <AlertCircle className="w-3 h-3" />
+                              <span className={cn(STATUS_PILL.base, 'inline-flex items-center gap-1 border-red-500/20 bg-red-500/10 text-red-700 dark:text-red-400')}>
+                                <AlertCircle className="w-3 h-3" aria-hidden="true" />
                                 {t('results.failed')}
                               </span>
                             )}
                           </td>
-                          <td className="py-3 px-5 text-gray-600 dark:text-gray-400 font-mono text-xs">
+                          <td className={cn(CELL, DIM, 'font-mono text-xs')}>
                             {result.attraction_id ? result.attraction_id.slice(0, 8) + '...' : '-'}
                           </td>
-                          <td className="py-3 px-5 text-red-600 dark:text-red-400 text-xs">
+                          <td className={cn(CELL, 'text-xs text-red-700 dark:text-red-400')}>
                             {result.error || '-'}
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
-                </div>
-              </div>
+                </DenseTableScroller>
+              </WidgetCard>
             )}
           </div>
         </div>
-      </div>
     </div>
   )
 }
