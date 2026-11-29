@@ -71,7 +71,10 @@ export async function listQueue(db: Db, catalog: Db = getSupabaseService()): Pro
  * (the client slug, else the owner's @). Only a badge: a failed read leaves the queue without it,
  * and the review is the same for every author (BR-ROTA-006 item 3).
  */
-async function authorPartners(catalog: Db, items: QueueItem[]): Promise<Map<string, AuthorPartner>> {
+export async function authorPartners(
+  catalog: Db,
+  items: Array<Pick<QueueItem, 'author_user_id' | 'author_nickname'>>,
+): Promise<Map<string, AuthorPartner>> {
   const out = new Map<string, AuthorPartner>()
   const authors = [...new Set(items.map((i) => i.author_user_id).filter((id): id is string => !!id))]
   if (authors.length === 0) return out
@@ -285,22 +288,36 @@ const AUTHOR_PUSH_TIMEOUT_MS = 10_000
  * log, as a status, never with the author, the name or the reason.
  */
 export async function notifyRevisionAuthor(revisionId: string, accessToken: string | null): Promise<void> {
+  await notifyDecisionAuthor('route-revision', { revisionId }, accessToken, 'route-revisions')
+}
+
+/**
+ * The call behind every author push after a curator's decision: the route version above and the POI
+ * suggestion (#1336, BR-ROTA-010 item 6, `firebase-push-notification/poi-suggestion`). Never throws;
+ * a push that did not leave reaches the log as a status and an outcome only.
+ */
+export async function notifyDecisionAuthor(
+  path: 'route-revision' | 'poi-suggestion',
+  body: Record<string, string>,
+  accessToken: string | null,
+  tag: string,
+): Promise<void> {
   if (!accessToken) {
-    console.error('[route-revisions] author push skipped: no session')
+    console.error(`[${tag}] author push skipped: no session`)
     return
   }
   try {
-    const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/firebase-push-notification/route-revision`, {
+    const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/firebase-push-notification/${path}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ revisionId }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(AUTHOR_PUSH_TIMEOUT_MS),
     })
-    const body = (await res.json().catch(() => null)) as { outcome?: unknown } | null
-    const outcome = typeof body?.outcome === 'string' ? body.outcome : 'unknown'
-    if (!res.ok || outcome !== 'sent') console.error('[route-revisions] author push not sent:', res.status, outcome)
+    const answer = (await res.json().catch(() => null)) as { outcome?: unknown } | null
+    const outcome = typeof answer?.outcome === 'string' ? answer.outcome : 'unknown'
+    if (!res.ok || outcome !== 'sent') console.error(`[${tag}] author push not sent:`, res.status, outcome)
   } catch (error) {
-    console.error('[route-revisions] author push failed:', (error as Error)?.name ?? 'Error')
+    console.error(`[${tag}] author push failed:`, (error as Error)?.name ?? 'Error')
   }
 }
 
