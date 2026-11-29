@@ -23,7 +23,7 @@
 
 import { test, expect } from '@playwright/experimental-ct-react'
 import type { Page } from '@playwright/test'
-import AxeBuilder from '@axe-core/playwright'
+import { axeClean } from './axe-brand-fill'
 import { FinancePageContent } from '@/components/finance/FinancePageContent'
 import { FinanceWrapper as Wrapper } from './finance-helpers'
 // As fixtures moram em `finance-fixtures.ts` para a passada de inspeção usar EXATAMENTE as
@@ -34,21 +34,13 @@ import ptMessages from '@/messages/pt.json'
 
 const SECTIONS = ptMessages.Finance.sections
 
-/** Nenhuma violação de `axe` nas regras de A e AA. */
+/**
+ * No axe violation in the A and AA rules, scoped to the mounted component: `playwright/index.html`
+ * is a component-test harness with no `<title>` or `<html lang>` (`app/[locale]/layout.tsx` puts
+ * them on the real page). The filled active section is the DS-COR-002 pair (`axe-brand-fill.ts`).
+ */
 async function expectAxeClean(page: Page) {
-  const results = await new AxeBuilder({ page })
-    // Escopado ao componente montado, e não ao documento — a mesma decisão (e o mesmo motivo)
-    // que `partnerships-a11y.spec.tsx` já registrava: `playwright/index.html` é fixture de teste
-    // de componente, não rota, e não tem `<title>` nem `<html lang>`. Sem o escopo, as três
-    // seções reprovavam em `document-title`, que mede o harness e não a tela. Quem põe os dois
-    // na tela real é `app/[locale]/layout.tsx`.
-    .include('#root')
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-    .analyze()
-  expect(
-    results.violations,
-    results.violations.map((v) => `${v.id} (${v.nodes.length}): ${v.help}`).join(' · ')
-  ).toEqual([])
+  await axeClean(page, ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
 }
 
 test.describe('as três seções passam no axe', () => {
@@ -195,4 +187,30 @@ test('o tipo da esteira sem produto aparece como pendência de cadastro', async 
   await expect(
     component.getByRole('status').filter({ hasText: 'Tipos da esteira sem produto' })
   ).toContainText('sticker')
+})
+
+/**
+ * #1320 lote 2, padrao-paginas-cms §5 and §6: the read error is the red `ERROR_PANEL` with the
+ * secondary retry (not the amber card with `variant="cta"`), and the active section is filled
+ * like the record tabs (`NAV_ITEM_ACTIVE`), not tinted.
+ */
+test('#1320: read error is red with a secondary retry; active section is filled', async ({ mount, page }) => {
+  await mockAll(page, { error: 'app_users_unavailable' }, 503)
+  const component = await mount(
+    <Wrapper>
+      <FinancePageContent />
+    </Wrapper>
+  )
+  const partners = component.getByRole('button', { name: SECTIONS.partners })
+  await partners.click()
+
+  const alert = component.getByRole('alert')
+  await expect(alert).toHaveCSS('border-top-color', 'rgb(254, 202, 202)')
+  await expect(alert).toHaveCSS('background-color', 'rgb(254, 242, 242)')
+  const retry = component.getByRole('button', { name: 'Tentar de novo' })
+  await expect(retry).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+
+  await expect(partners).toHaveAttribute('aria-current', 'page')
+  await expect(partners).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(partners).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
 })

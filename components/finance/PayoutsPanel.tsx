@@ -16,6 +16,7 @@ import { Banknote, ChevronDown, ChevronRight, Send, CheckCircle2, AlertTriangle 
 import { CELL, DIM, DenseTableScroller, HEAD_SOLO, HEAD_SOLO_NUM, NUM } from '@/components/ui/dense-table'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { ERROR_PANEL } from '@/components/ui/page-shell'
 import { StatCard, StatCardRow } from '@/components/ui/StatCard'
 import { formatMoney } from '@/lib/finance/money'
 import { saoPauloDate } from '@/lib/finance/place-billing'
@@ -333,7 +334,7 @@ export function PayoutsPanel() {
       )}
 
       {state === 'error' && (
-        <section className={`${CARD} px-5 py-6`} role="alert">
+        <section className={ERROR_PANEL} role="alert">
           <p className="text-sm text-red-800 dark:text-red-200">
             {t('error')}{' '}
             <Button variant="outline" size="sm" className="ml-2" onClick={() => void load()}>

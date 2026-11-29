@@ -17,10 +17,9 @@
  * quem comprou. A tela diz isso em vez de desenhar vereditos que acusariam parceiros por causa
  * de uma falha de rede.
  *
- * O TRILHO É O MESMO DE `/places`, `/pois` E `/users`, classe por classe: casca
- * `p-6 lg:p-8`, linha `flex gap-8 flex-1 pt-6`, trilho `w-[18%] flex-shrink-0` com o cartão de
- * vidro `sticky top-24`, conteúdo `w-[82%]`. Antes esta tela tinha um trilho SEM cartão — o
- * título e o menu ficavam soltos sobre o cinza, e era só esta tela no CMS inteiro que fazia isso.
+ * THE FRAME IS THE LIST FRAME OF `/pois`, `/events` AND `/places` (`PAGE`, `PAGE_ROW`, `SIDEBAR`,
+ * `SIDEBAR_PANEL`, `MAIN` from `components/ui/page-shell.ts`, docs/design/padrao-paginas-cms.md
+ * section 5). The side navigation is drawn like `RecordTabs`, active item filled (`NAV_ITEM_ACTIVE`).
  *
  * `cms-width` DÁ O TETO DE 1600px, e ele é do CMS inteiro desde 2026-09-02 — a regra mora em
  * `app/globals.css`, com o porquê de 1600 e o porquê de `:where()` escritos lá. Esta tela foi a
@@ -46,6 +45,23 @@ import { useCallback, useEffect, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Coins, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import {
+  ERROR_PANEL,
+  ICON_BOX,
+  MAIN,
+  NAV_ITEM,
+  NAV_ITEM_ACTIVE,
+  NAV_ITEM_IDLE,
+  PAGE,
+  PAGE_ROW,
+  PAGE_SUBTITLE,
+  PAGE_TITLE,
+  SECONDARY_ACTION,
+  SIDEBAR,
+  SIDEBAR_PANEL,
+  TOOLBAR_LABEL,
+} from '@/components/ui/page-shell'
+import { cn } from '@/lib/utils'
 import type { ClientProfitability, ConsumptionRecord } from '@/lib/finance/profitability'
 import type { FinanceSummary } from '@/lib/finance/summary'
 import type { CohortReport } from '@/lib/finance/cohort'
@@ -224,26 +240,26 @@ export function FinancePageContent() {
   }, [load])
 
   return (
-    <div className="cms-width flex min-h-screen flex-col bg-gray-50 p-6 dark:bg-gray-950 lg:p-8">
-      <div className="flex flex-1 flex-col gap-8 pt-6 lg:flex-row">
-        <aside className="w-full flex-shrink-0 lg:w-[18%]">
+    <div className={PAGE}>
+      <div className={PAGE_ROW}>
+        <aside className={SIDEBAR}>
           {/* O cartão inteiro rola por dentro quando os números não cabem na janela: sem o
               `max-h`/`overflow`, `sticky` prenderia o topo e o rodapé do trilho ficaria
               inalcançável em telas baixas — e o rodapé é onde moram as pendências. */}
           {/* `custom-scrollbar` sem prefixo de breakpoint de propósito: é classe de
               `globals.css`, não utilitário do Tailwind, então `lg:custom-scrollbar` não geraria
               regra nenhuma. Sem `overflow-y-auto` abaixo de `lg` ela simplesmente não pinta nada. */}
-          <div className="custom-scrollbar rounded-3xl border border-gray-200 bg-white/70 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/70 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto">
+          <div className={SIDEBAR_PANEL}>
             <div className="p-6">
               <div className="flex items-center gap-3">
-                <div className="rounded-xl bg-tuggi-blue/10 p-2">
+                <div className={ICON_BOX}>
                   <Coins className="h-5 w-5 text-tuggi-blue" aria-hidden="true" />
                 </div>
-                <h1 className="min-w-0 text-xl font-semibold tracking-tight text-gray-900 dark:text-white">
+                <h1 className={PAGE_TITLE}>
                   {t('title')}
                 </h1>
               </div>
-              <p className="mt-3 text-[11px] leading-relaxed text-gray-600 dark:text-gray-400">
+              <p className={PAGE_SUBTITLE}>
                 {t('subtitle')}
               </p>
 
@@ -254,11 +270,7 @@ export function FinancePageContent() {
                     type="button"
                     onClick={() => setSection(option)}
                     aria-current={section === option ? 'page' : undefined}
-                    className={`min-h-[36px] rounded-2xl px-3 py-2 text-left text-sm font-medium transition-colors ${
-                      section === option
-                        ? 'bg-tuggi-blue/10 text-primary-800 ring-1 ring-tuggi-blue/20 dark:text-tuggi-blue'
-                        : 'text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800/60'
-                    }`}
+                    className={cn(NAV_ITEM, section === option ? NAV_ITEM_ACTIVE : NAV_ITEM_IDLE)}
                   >
                     {t(`sections.${option}`)}
                     {/* Contador em texto, e some no zero (spec do #902, §1). */}
@@ -276,11 +288,11 @@ export function FinancePageContent() {
           </div>
         </aside>
 
-        <main className="w-full min-w-0 lg:w-[82%]">
+        <main className={MAIN}>
           <div className="mb-6 rounded-3xl border border-gray-200 bg-white/80 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/80">
             <div className="flex items-center justify-between gap-4 p-4 pl-6">
               <div className="min-w-0">
-                <span className="mb-1 block text-[10px] font-bold uppercase leading-none tracking-widest text-gray-500 dark:text-gray-400">
+                <span className={TOOLBAR_LABEL}>
                   {t('title')}
                 </span>
                 <h2 className="truncate text-lg font-bold leading-none text-gray-900 dark:text-white">
@@ -335,12 +347,17 @@ export function FinancePageContent() {
           {!loading && error && !PANELS_WITH_OWN_READ.includes(section) && (
             <div
               role="alert"
-              className="rounded-3xl border border-amber-300 bg-amber-50 px-5 py-6 dark:border-amber-900 dark:bg-amber-950/40"
+              className={ERROR_PANEL}
             >
-              <p className="text-sm text-amber-900 dark:text-amber-200">{error}</p>
-              <Button variant="cta" className="mt-4" onClick={() => void load()}>
+              <p className="text-sm text-red-800 dark:text-red-300">{error}</p>
+              <button
+                type="button"
+                className={cn(SECONDARY_ACTION, 'mt-4 inline-flex items-center gap-2')}
+                onClick={() => void load()}
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                 {t('errors.retry')}
-              </Button>
+              </button>
             </div>
           )}
 

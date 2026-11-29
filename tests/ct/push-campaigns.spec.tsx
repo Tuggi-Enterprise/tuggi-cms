@@ -11,7 +11,7 @@
 import path from 'path'
 import { test, expect } from '@playwright/experimental-ct-react'
 import type { Page, TestInfo } from '@playwright/test'
-import AxeBuilder from '@axe-core/playwright'
+import { axeClean, settle } from './axe-brand-fill'
 import { PushCampaignListHarness, PushCampaignRedirectProbe } from './push-campaigns-helpers'
 import {
   FIXED_TEXT,
@@ -60,44 +60,6 @@ async function mockApi(page: Page, writes: string[] = [], bodies: Record<string,
 async function noPageOverflow(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
   expect(overflow).toBeLessThanOrEqual(0)
-}
-
-/**
- * DS-COR-002: the primary button is filled with the brand blue and carries white ink, decided by
- * identity knowing it measures 2.70:1. That exact pair, and only it, passes axe's color-contrast;
- * any other contrast failure still fails the test.
- */
-const BRAND_FILL = { fgColor: '#ffffff', bgColor: '#00a8e8' }
-
-/** Waits for the finite animations and transitions (slide-in, tab color) and takes the pointer off any hover. */
-async function settle(page: Page) {
-  await page.mouse.move(0, 0)
-  await page.waitForFunction(() =>
-    document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().iterations === Infinity)
-  )
-}
-
-async function axeClean(page: Page) {
-  await settle(page)
-  const axe = await new AxeBuilder({ page }).include('#root').analyze()
-  const violations = axe.violations
-    .map((v) =>
-      v.id !== 'color-contrast'
-        ? v
-        : {
-            ...v,
-            nodes: v.nodes.filter((n) => {
-              const data = n.any[0]?.data as { fgColor?: string; bgColor?: string } | undefined
-              return !(data?.fgColor === BRAND_FILL.fgColor && data?.bgColor === BRAND_FILL.bgColor)
-            }),
-          }
-    )
-    .filter((v) => v.nodes.length > 0)
-  const where = (n: (typeof violations)[number]['nodes'][number]) => {
-    const data = n.any[0]?.data as { fgColor?: string; bgColor?: string } | undefined
-    return data?.fgColor ? `${n.target.join(' ')} (${data.fgColor} on ${data.bgColor})` : n.target.join(' ')
-  }
-  expect(violations.map((v) => `${v.id}: ${v.nodes.map(where).join(', ')}`)).toEqual([])
 }
 
 /** The list is captured whole; a drawer is fixed to the viewport, so it is captured as the screen shows it. */
