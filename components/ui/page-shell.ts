@@ -105,6 +105,7 @@ export const TAG =
 export const STATUS_PILL = {
   base: 'rounded-lg border px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest',
   on: 'border-green-500/20 bg-green-500/10 text-green-700 dark:text-green-400',
+  pending: 'border-orange-500/20 bg-orange-500/10 text-orange-700 dark:text-orange-400',
   scheduled: 'border-tuggi-blue/20 bg-tuggi-blue/10 text-primary-800 dark:text-tuggi-blue',
   off: 'border-gray-200 bg-gray-100 text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300',
 } as const

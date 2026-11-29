@@ -4,13 +4,14 @@
  * /admin/app-campaigns (#1192): the operator writes, turns on and turns off the campaigns of the app
  * (map carousel, launch sheet, Explore card) without SQL and without an app release.
  *
- * Same shape as /admin/coupons: a table with the on/off switch per row, and one drawer that creates
- * and edits. Page gate: `resolveAccess` (proxy, admin only). API gate: `withAuth({ roles: ['admin'] })`.
+ * A table with the on/off switch per row, and one drawer that creates and edits. Full width
+ * (padrao-paginas-cms 1.1, line 6): a short list in one read and no filter, so no rail. Page gate:
+ * `resolveAccess` (proxy, admin only). API gate: `withAuth({ roles: ['admin'] })`.
  */
 
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslations } from 'next-intl'
-import { Container } from '@/components/ui/Container'
+import { PAGE, PAGE_COLUMN } from '@/components/ui/page-shell'
 import type { AppCampaign, CampaignError } from '@/lib/campaigns/app-campaigns'
 import { AppCampaignsList } from './AppCampaignsList'
 import { AppCampaignFormDrawer } from './AppCampaignFormDrawer'
@@ -79,8 +80,9 @@ export function AppCampaignsPageContent() {
   }
 
   return (
-    <div className="cms-width min-h-screen bg-gray-50/50">
-      <Container className="py-8">
+    <div className={PAGE}>
+      {/* A div, not a main: the layout of the admin group already has the page's main. */}
+      <div className={PAGE_COLUMN}>
         <AppCampaignsList
           campaigns={campaigns}
           loading={loading}
@@ -89,8 +91,9 @@ export function AppCampaignsPageContent() {
           onCreate={openCreate}
           onEdit={openEdit}
           onToggle={toggle}
+          onRetry={load}
         />
-      </Container>
+      </div>
       {drawerOpen && (
         // Keyed so every open starts from the row it edits, with no reset effect.
         <AppCampaignFormDrawer

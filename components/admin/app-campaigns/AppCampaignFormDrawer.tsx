@@ -1,7 +1,9 @@
 'use client'
 
 /**
- * The drawer that creates and edits a campaign of the app (#1192). Same frame as `CouponFormDrawer`.
+ * The drawer that creates and edits a campaign of the app (#1192), in the record frame of
+ * padrao-paginas-cms §2: `RecordShell` over the list, `useDialogShell` for Esc, focus and the
+ * locked scroll, fields in `FIELD_*` and the footer with Cancel and Save.
  *
  * The payload is checked by `parseCampaignInput` before it leaves, the same function the route runs,
  * so the operator reads the sentence without a round trip; the database CHECKs stay the judge.
@@ -10,10 +12,23 @@
  * Brazil who types 23:59 means 23:59 in Brazil, not in UTC.
  */
 
-import { useEffect, useMemo, useState } from 'react'
-import { AlertCircle, AlertTriangle, CheckCircle, ImagePlus, Loader2, Trash2, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AlertCircle, AlertTriangle, CheckCircle, ImagePlus, Loader2, Megaphone, Save, Trash2 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { CharCount } from '@/components/ui/CharCount'
+import { RecordShell } from '@/components/admin/clients/shared/RecordShell'
+import {
+  CHECKBOX,
+  DRAWER_OVERLAY,
+  DRAWER_PANEL,
+  FIELD_HINT,
+  FIELD_INPUT,
+  FIELD_LABEL,
+  SAVE_ACTION,
+  SECONDARY_ACTION,
+} from '@/components/ui/page-shell'
+import { useDialogShell } from '@/lib/hooks/use-dialog-shell'
+import { cn } from '@/lib/utils'
 import {
   CAMPAIGN_AUDIENCES,
   CAMPAIGN_DESTINATIONS,
@@ -162,10 +177,14 @@ function exampleKey(f: FormState): 'plans' | 'gift' | 'caravan' {
   return 'plans'
 }
 
-const INPUT =
-  'w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-tuggi-blue/30'
-const LABEL = 'block text-sm font-semibold text-gray-700 mb-1'
-const HELP = 'mt-1 text-xs text-gray-500'
+/** The required mark of a label (padrao-paginas-cms §2, Campos). */
+const REQUIRED = 'text-red-700 dark:text-red-400'
+/** A note on the light ground of the record, with its dark pair. */
+const NOTE = 'text-xs text-gray-500 dark:text-gray-400'
+const WARNING =
+  'flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300'
+const OUTLINE_ACTION =
+  'inline-flex items-center gap-1.5 rounded-xl border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800'
 
 export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaignFormDrawerProps) {
   const t = useTranslations('AppCampaigns')
@@ -277,30 +296,40 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
 
   const busy = submitting || uploading
 
-  return (
-    <div className="fixed inset-0 z-50 flex">
-      <div className="absolute inset-0 bg-black/40" onClick={() => !busy && onClose()} />
-      <div role="dialog" aria-modal="true" aria-labelledby="app-campaign-drawer-title" className="relative ml-auto h-full w-full max-w-3xl overflow-y-auto bg-white shadow-2xl">
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-200 bg-white px-6 py-4">
-          <h2 id="app-campaign-drawer-title" className="text-base font-bold leading-tight text-gray-900">
-            {isEditing ? t('form.editTitle', { name: campaign?.internal_name ?? '' }) : t('form.createTitle')}
-          </h2>
-          <button
-            onClick={() => !busy && onClose()}
-            aria-label={t('form.cancel')}
-            className="rounded-xl p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700">
-            <X size={18} />
-          </button>
-        </div>
+  const requestClose = useCallback(() => {
+    if (!busy) onClose()
+  }, [busy, onClose])
+  const closeRef = useDialogShell(true, requestClose) as React.RefObject<HTMLButtonElement | null>
 
-        <div className="space-y-5 px-6 py-5">
+  return (
+    <div
+      className={DRAWER_OVERLAY}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) requestClose()
+      }}
+    >
+      <RecordShell
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="app-campaign-drawer-title"
+        className={DRAWER_PANEL}
+        icon={<Megaphone className="h-5 w-5 text-tuggi-blue" aria-hidden="true" />}
+        title={isEditing ? t('form.editTitle', { name: campaign?.internal_name ?? '' }) : t('form.createTitle')}
+        titleId="app-campaign-drawer-title"
+        closeLabel={t('form.cancel')}
+        onClose={requestClose}
+        closeRef={closeRef}
+      >
+        <div className="flex min-w-0 flex-1 flex-col">
+        <main className="flex-1 overflow-y-auto p-4 lg:p-8">
+        <div className="space-y-5">
           {error && (
-            <div role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            <div role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400">
               <AlertCircle size={16} className="shrink-0" /> {error}
             </div>
           )}
           {success && (
-            <div className="flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700">
+            <div role="status" className="flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-700 dark:border-green-800 dark:bg-green-900/20 dark:text-green-400">
               <CheckCircle size={16} /> {success}
             </div>
           )}
@@ -308,27 +337,27 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
           {/* Name, format, priority */}
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <div className="md:col-span-2">
-              <label htmlFor="campaign-name" className={LABEL}>
-                {t('form.internalName')} <span className="text-red-500">*</span>
+              <label htmlFor="campaign-name" className={FIELD_LABEL}>
+                {t('form.internalName')} <span className={REQUIRED}>*</span>
               </label>
-              <input id="campaign-name" type="text" value={form.internal_name} onChange={(e) => set('internal_name', e.target.value)} className={INPUT} />
-              <p className={HELP}>{t('form.internalNameHelp')}</p>
+              <input id="campaign-name" type="text" value={form.internal_name} onChange={(e) => set('internal_name', e.target.value)} className={FIELD_INPUT} />
+              <p className={FIELD_HINT}>{t('form.internalNameHelp')}</p>
             </div>
             <div>
-              <label htmlFor="campaign-priority" className={LABEL}>
+              <label htmlFor="campaign-priority" className={FIELD_LABEL}>
                 {t('form.priority')}
               </label>
-              <input id="campaign-priority" type="number" step={1} value={form.priority} onChange={(e) => set('priority', e.target.value)} className={INPUT} />
-              <p className={HELP}>{t('form.priorityHelp')}</p>
+              <input id="campaign-priority" type="number" step={1} value={form.priority} onChange={(e) => set('priority', e.target.value)} className={FIELD_INPUT} />
+              <p className={FIELD_HINT}>{t('form.priorityHelp')}</p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <div>
-              <label htmlFor="campaign-format" className={LABEL}>
+              <label htmlFor="campaign-format" className={FIELD_LABEL}>
                 {t('form.format')}
               </label>
-              <select id="campaign-format" value={form.format} onChange={(e) => set('format', e.target.value as CampaignFormat)} className={INPUT}>
+              <select id="campaign-format" value={form.format} onChange={(e) => set('format', e.target.value as CampaignFormat)} className={FIELD_INPUT}>
                 {CAMPAIGN_FORMATS.map((f) => (
                   <option key={f} value={f}>
                     {t(`formats.${f}`)}
@@ -337,7 +366,7 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
               </select>
             </div>
             <div>
-              <label htmlFor="campaign-theme" className={LABEL}>
+              <label htmlFor="campaign-theme" className={FIELD_LABEL}>
                 {t('form.theme')}
               </label>
               <select
@@ -345,17 +374,17 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
                 value={form.theme}
                 disabled={partnerAudience}
                 onChange={(e) => set('theme', e.target.value as CampaignTheme)}
-                className={`${INPUT} disabled:opacity-60`}>
+                className={cn(FIELD_INPUT, 'disabled:opacity-60')}>
                 {CAMPAIGN_THEMES.map((theme) => (
                   <option key={theme} value={theme}>
                     {t(`themes.${theme}`)}
                   </option>
                 ))}
               </select>
-              <p className={HELP}>{partnerAudience ? t('form.themePartnerHelp') : t('form.themeHelp')}</p>
+              <p className={FIELD_HINT}>{partnerAudience ? t('form.themePartnerHelp') : t('form.themeHelp')}</p>
             </div>
             <div>
-              <label htmlFor="campaign-countries" className={LABEL}>
+              <label htmlFor="campaign-countries" className={FIELD_LABEL}>
                 {t('form.countries')}
               </label>
               <input
@@ -364,36 +393,36 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
                 value={form.countries}
                 onChange={(e) => set('countries', e.target.value.toUpperCase())}
                 placeholder={t('form.countriesPlaceholder')}
-                className={`${INPUT} uppercase tracking-wider`}
+                className={cn(FIELD_INPUT, 'uppercase tracking-wider')}
               />
-              <p className={HELP}>{t('form.countriesHelp')}</p>
+              <p className={FIELD_HINT}>{t('form.countriesHelp')}</p>
             </div>
           </div>
 
           {/* Audience (#1257) */}
           <div>
-            <label htmlFor="campaign-audience" className={LABEL}>
+            <label htmlFor="campaign-audience" className={FIELD_LABEL}>
               {t('form.audience')}
             </label>
             <select
               id="campaign-audience"
               value={form.audience}
               onChange={(e) => setAudience(e.target.value as CampaignAudience)}
-              className={`${INPUT} md:max-w-md`}>
+              className={cn(FIELD_INPUT, 'md:max-w-md')}>
               {CAMPAIGN_AUDIENCES.map((audience) => (
                 <option key={audience} value={audience}>
                   {t(`audiences.${audience}`)}
                 </option>
               ))}
             </select>
-            <p className={HELP}>{partnerAudience ? t('form.audiencePartnerHelp') : t('form.audienceHelp')}</p>
+            <p className={FIELD_HINT}>{partnerAudience ? t('form.audiencePartnerHelp') : t('form.audienceHelp')}</p>
           </div>
 
           {/* Texts per language, with the preview beside them */}
           <div className="grid grid-cols-1 gap-5 md:grid-cols-[1fr_260px]">
             <div>
-              <p className={LABEL}>{t('form.texts')}</p>
-              <p className="mb-2 text-xs text-gray-500">{t('form.textsHelp')}</p>
+              <p className={FIELD_LABEL}>{t('form.texts')}</p>
+              <p className={cn('mb-2', NOTE)}>{t('form.textsHelp')}</p>
               <div role="tablist" className="mb-3 flex flex-wrap gap-1">
                 {CAMPAIGN_LANGUAGES.map((lang) => {
                   const filled = Boolean(form.content[lang].title.trim())
@@ -404,7 +433,7 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
                       aria-selected={language === lang}
                       onClick={() => setLanguage(lang)}
                       className={`rounded-lg border px-3 py-1 text-xs font-semibold uppercase ${
-                        language === lang ? 'border-tuggi-blue bg-tuggi-blue text-white' : 'border-gray-200 text-gray-700 hover:bg-gray-50'
+                        language === lang ? 'border-tuggi-blue bg-tuggi-blue text-white' : 'border-gray-200 text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800'
                       }`}
                       title={t(`languages.${lang}`)}>
                       {lang}
@@ -422,12 +451,12 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
                     id,
                     value,
                     placeholder: placeholderFor(language)[field],
-                    className: INPUT,
+                    className: cn(FIELD_INPUT, 'text-sm'),
                   }
                   return (
                     <div key={field}>
                       <div className="mb-1 flex items-baseline justify-between">
-                        <label htmlFor={id} className="text-sm font-semibold text-gray-700">
+                        <label htmlFor={id} className="text-sm font-semibold text-gray-700 dark:text-gray-200">
                           {t(`fields.${field}`)}
                         </label>
                         <CharCount value={value} max={CAMPAIGN_TEXT_MAX[field]} />
@@ -437,32 +466,32 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
                       ) : (
                         <input type="text" {...common} onChange={(e) => setText(language, field, e.target.value)} />
                       )}
-                      <p className={HELP}>{hint}</p>
+                      <p className={FIELD_HINT}>{hint}</p>
                     </div>
                   )
                 })}
               </div>
-              <p className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              <p className={cn('mt-3', WARNING)}>
                 <AlertTriangle size={14} className="mt-0.5 shrink-0" />
                 {t('form.never')}
               </p>
             </div>
             <div>
-              <p className={LABEL}>
+              <p className={FIELD_LABEL}>
                 {t('form.preview')} · <span className="uppercase">{language}</span>
               </p>
               {previewText ? (
                 <AppCampaignPreview format={form.format} theme={form.theme} text={previewText} imageUrl={form.image_url} />
               ) : (
-                <p className="rounded-xl border border-dashed border-gray-300 p-4 text-xs text-gray-500">{t('form.previewEmpty')}</p>
+                <p className="rounded-xl border border-dashed border-gray-300 p-4 text-xs text-gray-500 dark:border-gray-700 dark:text-gray-400">{t('form.previewEmpty')}</p>
               )}
             </div>
           </div>
 
           {/* Image */}
           <div>
-            <p className={LABEL}>{t('form.image')}</p>
-            <p className="mb-2 text-xs text-gray-500">{t('form.imageHelp', { ratio: spec.ratio, width: spec.width, height: spec.height })}</p>
+            <p className={FIELD_LABEL}>{t('form.image')}</p>
+            <p className={cn('mb-2', NOTE)}>{t('form.imageHelp', { ratio: spec.ratio, width: spec.width, height: spec.height })}</p>
             <div className="flex flex-wrap items-center gap-3">
               {form.image_url && (
                 // The real size, read on load, feeds the proportion warning. It never blocks the save.
@@ -471,10 +500,10 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
                   src={form.image_url}
                   alt=""
                   onLoad={(e) => setImageSize({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
-                  className="h-16 w-auto rounded-lg border border-gray-200 object-cover"
+                  className="h-16 w-auto rounded-lg border border-gray-200 object-cover dark:border-gray-700"
                 />
               )}
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
+              <label className={cn(OUTLINE_ACTION, 'cursor-pointer')}>
                 {uploading ? <Loader2 size={14} className="animate-spin" /> : <ImagePlus size={14} />}
                 {uploading ? t('form.imageUploading') : form.image_url ? t('form.imageReplace') : t('form.imageUpload')}
                 <input
@@ -491,17 +520,18 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
               </label>
               {form.image_url && (
                 <button
+                  type="button"
                   onClick={() => {
                     setImageSize(null)
                     set('image_url', null)
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
+                  className={OUTLINE_ACTION}>
                   <Trash2 size={14} /> {t('form.imageRemove')}
                 </button>
               )}
             </div>
             {ratioOff && imageSize && (
-              <p className="mt-2 text-xs text-amber-700">
+              <p className="mt-2 text-xs text-amber-800 dark:text-amber-300">
                 {t('form.imageRatioWarning', { width: imageSize.width, height: imageSize.height, ratio: spec.ratio })}
               </p>
             )}
@@ -509,12 +539,12 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
 
           {/* Action */}
           <div>
-            <p className={LABEL}>{t('form.action')}</p>
+            <p className={FIELD_LABEL}>{t('form.action')}</p>
             {partnerAudience ? (
-              <p className="rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">{t('form.actionPartnerGift')}</p>
+              <p className="rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">{t('form.actionPartnerGift')}</p>
             ) : (
             <>
-            <div className="mb-3 flex gap-4 text-sm text-gray-700">
+            <div className="mb-3 flex flex-wrap gap-4 text-sm text-gray-700 dark:text-gray-200">
               {(['open_path', 'redeem_coupon'] as const).map((type) => (
                 <label key={type} className="inline-flex items-center gap-2">
                   <input
@@ -522,7 +552,7 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
                     name="campaign-action"
                     checked={form.action_type === type}
                     onChange={() => set('action_type', type)}
-                    className="text-tuggi-blue focus:ring-tuggi-blue"
+                    className={CHECKBOX}
                   />
                   {type === 'open_path' ? t('form.actionOpenPath') : t('form.actionRedeem')}
                 </label>
@@ -532,14 +562,14 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
             {form.action_type === 'open_path' ? (
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
-                  <label htmlFor="campaign-destination" className={LABEL}>
+                  <label htmlFor="campaign-destination" className={FIELD_LABEL}>
                     {t('form.destination')}
                   </label>
                   <select
                     id="campaign-destination"
                     value={form.destination}
                     onChange={(e) => set('destination', e.target.value as CampaignDestination | '')}
-                    className={INPUT}>
+                    className={FIELD_INPUT}>
                     {form.other_path && <option value="">{t('destinations.other', { path: form.other_path })}</option>}
                     {CAMPAIGN_DESTINATIONS.map((d) => (
                       <option key={d.path} value={d.path}>
@@ -550,29 +580,29 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
                 </div>
                 {CAMPAIGN_DESTINATIONS.find((d) => d.path === form.destination)?.id && (
                   <div>
-                    <label htmlFor="campaign-destination-id" className={LABEL}>
-                      {t('form.destinationId')} <span className="text-red-500">*</span>
+                    <label htmlFor="campaign-destination-id" className={FIELD_LABEL}>
+                      {t('form.destinationId')} <span className={REQUIRED}>*</span>
                     </label>
                     <input
                       id="campaign-destination-id"
                       type="text"
                       value={form.destination_id}
                       onChange={(e) => set('destination_id', e.target.value.trim())}
-                      className={`${INPUT} font-mono`}
+                      className={cn(FIELD_INPUT, 'font-mono')}
                     />
-                    <p className={HELP}>{t('form.destinationIdHelp')}</p>
+                    <p className={FIELD_HINT}>{t('form.destinationIdHelp')}</p>
                   </div>
                 )}
               </div>
             ) : (
               <div>
-                <label htmlFor="campaign-coupon" className={LABEL}>
-                  {t('form.coupon')} <span className="text-red-500">*</span>
+                <label htmlFor="campaign-coupon" className={FIELD_LABEL}>
+                  {t('form.coupon')} <span className={REQUIRED}>*</span>
                 </label>
                 {coupons !== null && coupons.length === 0 ? (
-                  <p className="text-sm text-gray-500">{t('form.couponsEmpty')}</p>
+                  <p className="text-sm text-gray-500 dark:text-gray-400">{t('form.couponsEmpty')}</p>
                 ) : (
-                  <select id="campaign-coupon" value={form.coupon_id} onChange={(e) => set('coupon_id', e.target.value)} className={INPUT}>
+                  <select id="campaign-coupon" value={form.coupon_id} onChange={(e) => set('coupon_id', e.target.value)} className={FIELD_INPUT}>
                     <option value="">{t('form.couponPlaceholder')}</option>
                     {(coupons ?? []).map((c) => (
                       <option key={c.id} value={c.id}>
@@ -587,11 +617,11 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
                     ))}
                   </select>
                 )}
-                <p className="mt-2 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                <p className={cn('mt-2', WARNING)}>
                   <AlertTriangle size={14} className="mt-0.5 shrink-0" />
                   {t('form.couponHelp')}
                 </p>
-                {selectedCoupon && <p className={HELP}>{t('form.couponNumberHelp')}</p>}
+                {selectedCoupon && <p className={FIELD_HINT}>{t('form.couponNumberHelp')}</p>}
               </div>
             )}
             </>
@@ -601,49 +631,46 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
           {/* Window and switch */}
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <div>
-              <label htmlFor="campaign-starts" className={LABEL}>
+              <label htmlFor="campaign-starts" className={FIELD_LABEL}>
                 {t('form.startsAt')}
               </label>
-              <input id="campaign-starts" type="datetime-local" value={form.starts_at} onChange={(e) => set('starts_at', e.target.value)} className={INPUT} />
+              <input id="campaign-starts" type="datetime-local" value={form.starts_at} onChange={(e) => set('starts_at', e.target.value)} className={FIELD_INPUT} />
             </div>
             <div>
-              <label htmlFor="campaign-ends" className={LABEL}>
+              <label htmlFor="campaign-ends" className={FIELD_LABEL}>
                 {t('form.endsAt')}
               </label>
-              <input id="campaign-ends" type="datetime-local" value={form.ends_at} onChange={(e) => set('ends_at', e.target.value)} className={INPUT} />
+              <input id="campaign-ends" type="datetime-local" value={form.ends_at} onChange={(e) => set('ends_at', e.target.value)} className={FIELD_INPUT} />
             </div>
             <div>
-              <p className={LABEL}>{t('form.isActive')}</p>
-              <label className="inline-flex items-center gap-2 text-sm text-gray-700">
+              <p className={FIELD_LABEL}>{t('form.isActive')}</p>
+              <label className="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
                 <input
                   type="checkbox"
                   checked={form.is_active}
                   onChange={(e) => set('is_active', e.target.checked)}
-                  className="rounded border-gray-300 text-tuggi-blue focus:ring-tuggi-blue"
+                  className={CHECKBOX}
                 />
                 {t('form.isActiveHelp')}
               </label>
             </div>
           </div>
-          <p className="-mt-3 text-xs text-gray-500">{t('form.windowHelp')}</p>
+          <p className={cn('-mt-3', NOTE)}>{t('form.windowHelp')}</p>
         </div>
 
-        <div className="sticky bottom-0 flex justify-end gap-2 border-t border-gray-200 bg-white px-6 py-4">
-          <button
-            onClick={() => !busy && onClose()}
-            disabled={busy}
-            className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+        </main>
+
+        <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-gray-100 px-4 py-4 dark:border-gray-800 lg:px-8 lg:py-5">
+          <button type="button" onClick={requestClose} disabled={busy} className={cn(SECONDARY_ACTION, 'disabled:opacity-50')}>
             {t('form.cancel')}
           </button>
-          <button
-            onClick={submit}
-            disabled={busy}
-            className="inline-flex items-center gap-2 rounded-xl bg-tuggi-blue px-4 py-2 text-sm font-semibold text-white shadow-md shadow-tuggi-blue/10 hover:bg-tuggi-blue/90 disabled:opacity-60">
-            {submitting && <Loader2 size={14} className="animate-spin" />}
+          <button type="button" onClick={submit} disabled={busy} className={SAVE_ACTION}>
+            {submitting ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />}
             {isEditing ? t('form.save') : t('form.create')}
           </button>
+        </footer>
         </div>
-      </div>
+      </RecordShell>
     </div>
   )
 }

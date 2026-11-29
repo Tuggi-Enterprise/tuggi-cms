@@ -468,3 +468,44 @@ test('the grant and revoke dialogs: page-shell fields and actions, a footer that
   assert.match(read('components/admin/credit/GrantCreditDialog.tsx'), /className=\{SAVE_ACTION\}/)
   assert.match(read('components/admin/credit/DialogShell.tsx'), /mt-6 flex flex-wrap justify-end gap-3/)
 })
+
+/**
+ * #1320 lote 5: the big pages of the admin container (P3). Each leaves `<Container>` for the
+ * frame the context picks ("Escolha da moldura pelo contexto"): app campaigns is a short list
+ * with no filter (line 6), so full width with the bar on top, the dense table, and the record in
+ * `RecordShell` over the list.
+ */
+test('app campaigns: full width, h1 in the bar, the dense table in its panel, no Container', () => {
+  const page = read('components/admin/app-campaigns/AppCampaignsPageContent.tsx')
+  assert.match(page, /className=\{PAGE\}/)
+  assert.match(page, /className=\{PAGE_COLUMN\}/)
+  assert.doesNotMatch(page, OLD_FRAMES)
+
+  const list = read('components/admin/app-campaigns/AppCampaignsList.tsx')
+  assert.match(list, /className=\{TOOLBAR\}/)
+  assert.match(list, /<h1 className=\{TOOLBAR_LABEL\}>/)
+  assert.match(list, /<div className=\{ICON_BOX\}>/)
+  assert.match(list, /className=\{TOOLBAR_COUNT\}/)
+  assert.match(list, /className=\{`\$\{PANEL\} overflow-hidden`\}/)
+  assert.match(list, /<DenseTableScroller>/)
+  assert.match(list, /<th\s+scope="row"\s+className=\{cn\(ROW_HEAD,/)
+  assert.match(list, /role="alert" className=\{cn\(ERROR_PANEL/)
+  assert.match(list, /cn\(STATUS_PILL\.base, [^)]*STATUS_TONE\[status\]\)/)
+  assert.doesNotMatch(list, /\bSIDEBAR\b|\bPAGE_ROW\b|text-tuggi-orange|<h1 className="text-2xl/)
+  assert.doesNotMatch(list, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
+  // The name opens the record by keyboard too, not only the click on the row.
+  assert.match(list, /<button\s+type="button"\s+onClick=\{\(e\) => \{\s+e\.stopPropagation\(\)\s+onEdit\(c\)/)
+})
+
+test('app campaigns: the record is RecordShell in the drawer strings, Esc and focus by useDialogShell', () => {
+  const drawer = read('components/admin/app-campaigns/AppCampaignFormDrawer.tsx')
+  assert.match(drawer, /className=\{DRAWER_OVERLAY\}/)
+  assert.match(drawer, /className=\{DRAWER_PANEL\}/)
+  assert.match(drawer, /<RecordShell\b/)
+  assert.match(drawer, /useDialogShell\(true, requestClose\)/)
+  assert.match(drawer, /<main className="flex-1 overflow-y-auto p-4 lg:p-8">/)
+  assert.match(drawer, /className=\{SAVE_ACTION\}/)
+  assert.ok((drawer.match(/className=\{FIELD_LABEL\}/g) ?? []).length >= 8)
+  assert.doesNotMatch(drawer, /const (INPUT|LABEL|HELP) =/, 'a field drawing of its own')
+  assert.doesNotMatch(drawer, /max-w-3xl|fixed inset-0 z-50/, 'the old hand-written drawer')
+})
