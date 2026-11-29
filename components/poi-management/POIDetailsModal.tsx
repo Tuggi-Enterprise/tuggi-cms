@@ -6,7 +6,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { 
   X, Save, CheckCircle, Trash2, MapPin, ExternalLink, Star, Calendar, User, Globe, Phone, Clock, 
   Target, Info, FileText, Sparkles, RotateCcw, Play, Eye, Volume2, Download, Loader2, Users, 
-  Plus, AlertTriangle, AlertCircle, Layers, Zap, Navigation, XCircle, ArrowRight 
+  Plus, AlertTriangle, AlertCircle, Layers, Navigation, XCircle, ArrowRight 
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { DRAWER_OVERLAY, DRAWER_PANEL, STATUS_PILL } from '@/components/ui/page-shell'
@@ -2162,7 +2162,8 @@ export function POIDetailsModal({ poi, isOpen, onClose, onUpdate, onPOIUpdated, 
 
   const tabs: RecordTab<POIDetailsTab>[] =
     mode === 'create'
-      ? [{ id: 'create', label: t('tabs.create'), icon: Plus }]
+      // The new record's tab is named for what it holds, like the record's own (#1320).
+      ? [{ id: 'create', label: t('tabs.details'), icon: Plus }]
       : mode === 'view'
         ? [
             { id: 'details', label: t('tabs.details'), icon: MapPin },
@@ -2244,15 +2245,6 @@ export function POIDetailsModal({ poi, isOpen, onClose, onUpdate, onPOIUpdated, 
           active={activeTab}
           onSelect={setActiveTab}
           heading={t('sidebar.navigation')}
-          footer={
-            <div className="p-4 bg-gradient-to-br from-tuggi-blue/10 to-transparent rounded-2xl border border-tuggi-blue/5">
-              <div className="flex items-center gap-2 mb-2">
-                <Zap className="h-4 w-4 text-tuggi-blue" />
-                <span className="text-[10px] font-bold text-primary-800 dark:text-tuggi-blue uppercase tracking-widest">Tuggi Engine</span>
-              </div>
-              <p className="text-[10px] text-gray-500 dark:text-gray-400 font-medium">{t('sidebar.engine_description')}</p>
-            </div>
-          }
         />
 
         <div className="flex min-w-0 flex-1 flex-col">

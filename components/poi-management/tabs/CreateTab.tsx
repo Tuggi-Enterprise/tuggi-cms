@@ -12,6 +12,7 @@ import { CheckCircle, Loader2, Plus } from 'lucide-react'
 import { GoogleMapComponent, extractPolygonCoordinates } from '@/components/ui/GoogleMapComponent'
 import { BOUNDARY_COLOR, BOUNDARY_POLYGON_OPTIONS } from '@/lib/maps-config'
 import { cn } from '@/lib/utils'
+import { FIELD_HINT, FIELD_INPUT, FIELD_LABEL, SAVE_ACTION, SECONDARY_ACTION, SECTION_CARD, SECTION_TITLE } from '@/components/ui/page-shell'
 import { usePOIModalContext } from '../POIModalContext'
 
 export function CreateTab() {
@@ -50,47 +51,47 @@ export function CreateTab() {
   return (
               <div className="px-6 py-4 max-h-[80vh] overflow-y-auto">
                 <div className="space-y-6">
-                  <div className="bg-gray-50 dark:bg-gray-900/50 rounded-lg p-6 border border-gray-200 dark:border-gray-700">
-                    <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
-                      <Plus className="h-5 w-5 mr-2 text-tuggi-blue" />
+                  <div className={SECTION_CARD}>
+                    <h3 className={SECTION_TITLE}>
+                      <Plus className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
                       {t('actions.create_poi')}
                     </h3>
 
                     <div className="space-y-4">
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
-                          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                          <label htmlFor="create-poi-name" className={FIELD_LABEL}>
                             {t('labels.name')} *
                           </label>
-                          <input
+                          <input id="create-poi-name"
                             type="text"
                             value={createName}
                             onChange={(e) => setCreateName(e.target.value)}
                             placeholder={t('placeholders.name')}
-                            className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-tuggi-blue dark:bg-gray-700 dark:text-white"
+                            className={FIELD_INPUT}
                           />
                         </div>
                         <div>
-                          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                          <label htmlFor="create-poi-record-type" className={FIELD_LABEL}>
                             {t('labels.record_type')} *
                           </label>
-                          <select
+                          <select id="create-poi-record-type"
                             value={createType}
                             onChange={(e) => setCreateType(e.target.value as 'standard' | 'geofence')}
-                            className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-tuggi-blue dark:bg-gray-700 dark:text-white"
+                            className={FIELD_INPUT}
                           >
                             <option value="standard">{t('labels.poi_local')}</option>
                             <option value="geofence">{t('labels.geofence_restricted')}</option>
                           </select>
                         </div>
                         <div>
-                          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                          <label htmlFor="create-poi-category" className={FIELD_LABEL}>
                             {t('labels.category')} *
                           </label>
-                          <select
+                          <select id="create-poi-category"
                             value={createCategory}
                             onChange={(e) => setCreateCategory(e.target.value)}
-                            className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-tuggi-blue dark:bg-gray-700 dark:text-white"
+                            className={FIELD_INPUT}
                           >
                             {enhancedCategories.map(cat => (
                               <option key={cat.value} value={cat.value}>{cat.label}</option>
@@ -99,13 +100,13 @@ export function CreateTab() {
                         </div>
                         {createType !== 'geofence' && (
                           <div>
-                            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                            <label htmlFor="create-poi-priority-level" className={FIELD_LABEL}>
                               {t('labels.priority_level')}
                             </label>
-                            <select
+                            <select id="create-poi-priority-level"
                               value={String(createPriorityLevel)}
                               onChange={(e) => setCreatePriorityLevel(parseInt(e.target.value, 10))}
-                              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-tuggi-blue dark:bg-gray-700 dark:text-white"
+                              className={FIELD_INPUT}
                             >
                               <option value="1">{t('labels.priority_1')}</option>
                               <option value="2">{t('labels.priority_2')}</option>
@@ -117,30 +118,30 @@ export function CreateTab() {
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 bg-orange-50/50 dark:bg-orange-900/10 border border-orange-100 dark:border-orange-800 rounded-lg">
                         <div className={createType === 'geofence' ? '' : 'md:col-span-2'}>
-                          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                          <label htmlFor="create-poi-client-owner" className={FIELD_LABEL}>
                             {t('labels.client_owner')} *
                           </label>
-                          <select
+                          <select id="create-poi-client-owner"
                             value={createOwnerId}
                             onChange={e => setCreateOwnerId(e.target.value)}
                             disabled={!isAdmin}
-                            className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md disabled:bg-gray-100 disabled:text-gray-500 dark:bg-gray-700 dark:text-white"
+                            className={cn(FIELD_INPUT, 'disabled:cursor-not-allowed disabled:opacity-60')}
                           >
                             <option value="" disabled>{t('labels.select_client')}</option>
                             {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                           </select>
-                          {!isAdmin && <p className="text-xs text-gray-500 mt-1">{t('labels.linked_to_current_client')}</p>}
+                          {!isAdmin && <p className={FIELD_HINT}>{t('labels.linked_to_current_client')}</p>}
                         </div>
                         
                         {createType === 'geofence' && (
                           <div>
-                            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                            <label htmlFor="create-poi-trigger-behavior" className={FIELD_LABEL}>
                               {t('labels.trigger_behavior')}
                             </label>
-                            <select 
+                            <select id="create-poi-trigger-behavior" 
                               value={createBusinessStatus}
                               onChange={e => setCreateBusinessStatus(e.target.value)}
-                              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md dark:bg-gray-700 dark:text-white"
+                              className={FIELD_INPUT}
                             >
                               <option value="ENTER_ONLY">{t('labels.enter_only')}</option>
                               <option value="INSIDE_ONLY">{t('labels.inside_only')}</option>
@@ -152,12 +153,12 @@ export function CreateTab() {
 
                       <div>
                         <div className="flex items-center justify-between mb-2">
-                          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                          <label className={FIELD_LABEL}>
                             {t('labels.location_boundary')} *
                           </label>
                         </div>
 
-                        <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">
+                        <p className={cn(FIELD_HINT, 'mb-2')}>
                           {t('labels.location_hint', { hint: isDrawingEnabled ? t('labels.drawing_hint') : t('labels.activate_drawing') })}
                         </p>
 
@@ -218,7 +219,7 @@ export function CreateTab() {
 
                       {createLocation && !isGeocoding && (
                         <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
-                          <h4 className="text-sm font-medium text-blue-900 dark:bg-blue-200 mb-2">
+                          <h4 className="text-sm font-medium text-blue-900 dark:text-blue-200 mb-2">
                             {t('labels.location_detected')}
                           </h4>
                           <div className="space-y-1 text-sm text-blue-800 dark:text-blue-300">
@@ -247,25 +248,23 @@ export function CreateTab() {
                       )}
 
                       <div className="flex justify-end gap-3 pt-4">
-                        <button
-                          onClick={onClose}
-                          className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600"
-                        >
+                        <button type="button" onClick={onClose} className={SECONDARY_ACTION}>
                           {t('actions.cancel')}
                         </button>
                         <button
+                          type="button"
                           onClick={handleCreatePOI}
                           disabled={isCreating || !createName.trim() || !createCoordinates}
-                          className="px-4 py-2 text-sm font-medium text-white bg-tuggi-blue rounded-md hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed flex items-center"
+                          className={cn(SAVE_ACTION, 'disabled:cursor-not-allowed')}
                         >
                           {isCreating ? (
                             <>
-                              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                              <Loader2 className="h-4 w-4 animate-spin" />
                               {t('actions.creating')}
                             </>
                           ) : (
                             <>
-                              <Plus className="h-4 w-4 mr-2" />
+                              <Plus className="h-4 w-4" />
                               {t('actions.create_poi')}
                             </>
                           )}

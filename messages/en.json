@@ -3843,7 +3843,6 @@
         "body": "This event is linked to its host {venue}, which is what narrates. Trigger points don't apply."
       },
       "tabs": {
-        "create": "Create",
         "details": "Details",
         "description": "Description & Media",
         "trigger_points": "Trigger Points",
@@ -4107,8 +4106,7 @@
         }
       },
       "sidebar": {
-        "navigation": "Navigation",
-        "engine_description": "Configure and monetize your points of interest with ease."
+        "navigation": "Navigation"
       },
       "languages": {
         "pt-br": "🇧🇷 Portuguese (BR)",

@@ -12,6 +12,7 @@ import { useTranslations } from 'next-intl'
 import { Users, CheckCircle, MapPin, Loader2, Save, Plus, Trash2 } from 'lucide-react'
 import { GoogleMapComponent } from '@/components/ui/GoogleMapComponent'
 import { cn } from '@/lib/utils'
+import { FIELD_INPUT, FIELD_LABEL, SECTION_CARD, SECTION_TITLE } from '@/components/ui/page-shell'
 import { usePOIModalContext } from '../POIModalContext'
 
 export function GroupPoisTab() {
@@ -42,11 +43,11 @@ export function GroupPoisTab() {
           {/* Header Section */}
           <div className="flex items-center justify-between">
             <div>
-              <h4 className="text-lg font-semibold text-gray-900 dark:text-white flex items-center gap-2">
-                <Users className="h-5 w-5 text-tuggi-blue" />
+              <h3 className={cn(SECTION_TITLE, 'mb-1')}>
+                <Users className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
                 {t('labels.group_management')}
-              </h4>
-              <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+              </h3>
+              <p className="text-sm text-gray-500 dark:text-gray-400">
                 {t('labels.group_management_description')}
               </p>
             </div>
@@ -183,22 +184,23 @@ export function GroupPoisTab() {
           </div>
 
           {/* Group Configuration */}
-          <div className="space-y-4 pt-4 border-t border-gray-200 dark:border-gray-700">
-            <h5 className="font-medium text-gray-900 dark:text-white">
+          <div className={cn(SECTION_CARD, 'space-y-4')}>
+            <h3 className={cn(SECTION_TITLE, 'mb-0')}>
               {t('labels.group_configuration')}
-            </h5>
+            </h3>
 
             <div className="space-y-3">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                <label htmlFor="poi-group-name" className={FIELD_LABEL}>
                   {t('labels.group_name')}
                 </label>
                 <input
+                  id="poi-group-name"
                   type="text"
                   value={groupName}
                   onChange={e => setGroupName(e.target.value)}
                   placeholder={t('placeholders.enter_group_name')}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-tuggi-blue dark:bg-gray-700 dark:text-white"
+                  className={FIELD_INPUT}
                 />
               </div>
 

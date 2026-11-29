@@ -1205,3 +1205,48 @@ test('places and events, new record: the location notice sits left of Save in a 
   assert.ok(footer.indexOf('aria-live') < footer.indexOf('SAVE_ACTION'), 'the notice is not left of Save')
   assert.equal(drawer.match(/validation\.location_required/g)?.length, 1, 'the notice is still in the rail')
 })
+
+test('POIs: the new record tab is Detalhes, the foot of the rail is empty, the tabs use page-shell sections and fields', () => {
+  const drawer = read('components/poi-management/POIDetailsModal.tsx')
+  assert.match(drawer, /\{ id: 'create', label: t\('tabs\.details'\), icon: Plus \}/)
+  assert.doesNotMatch(drawer, /tabs\.create|engine_description|Tuggi Engine/)
+  assert.match(drawer, /<RecordTabs\s+tabs=\{tabs\}\s+active=\{activeTab\}\s+onSelect=\{setActiveTab\}\s+heading=\{t\('sidebar\.navigation'\)\}\s+\/>/, 'a footer is left on the rail')
+  for (const locale of ['pt', 'en', 'es']) {
+    const poi = JSON.parse(read(`messages/${locale}.json`)).Modals.POIDetails
+    assert.equal(poi.tabs.create, undefined, `${locale}: the orphan tab name`)
+    assert.equal(poi.sidebar.engine_description, undefined, `${locale}: the orphan rail text`)
+    assert.ok(poi.tabs.details, `${locale}: no Detalhes`)
+  }
+  const tabs: Record<string, string[]> = {
+    'components/poi-management/tabs/CreateTab.tsx': ['name', 'record-type', 'category', 'priority-level', 'client-owner', 'trigger-behavior'],
+    'components/poi-management/tabs/DetailsTab.tsx': ['name', 'city', 'state', 'country', 'record-type', 'category', 'priority-level', 'client-owner', 'trigger-behavior'],
+    'components/poi-management/tabs/GroupPoisTab.tsx': ['name'],
+  }
+  const prefix: Record<string, string> = { CreateTab: 'create-poi', DetailsTab: 'poi-details', GroupPoisTab: 'poi-group' }
+  for (const [file, ids] of Object.entries(tabs)) {
+    const source = read(file)
+    const p = prefix[path.basename(file, '.tsx')]
+    assert.match(source, /from '@\/components\/ui\/page-shell'/, `${file}: page-shell not read`)
+    assert.ok((source.match(/className=\{(?:cn\()?SECTION_CARD/g)?.length ?? 0) >= 1, `${file}: no section card`)
+    assert.ok((source.match(/<h3 className=\{(?:cn\()?SECTION_TITLE/g)?.length ?? 0) >= 1, `${file}: no section title`)
+    assert.doesNotMatch(source, /<h[345] className="text-lg|text-lg font-semibold/, `${file}: the old h3 text-lg section`)
+    assert.doesNotMatch(source, /rounded-md focus:outline-none|border-gray-300 dark:border-gray-600 rounded-md|border-transparent rounded-xl focus:bg-white/, `${file}: a field drawn by hand`)
+    assert.doesNotMatch(source, /block text-sm font-medium text-gray-700|font-black text-(gray|orange)-[45]00 uppercase tracking-tighter/, `${file}: a label drawn by hand`)
+    for (const id of ids) {
+      const field = `${p}-${id}`
+      assert.match(source, new RegExp(`<label htmlFor="${field}" className=\\{FIELD_LABEL\\}>`), `${file}: ${field} without its label`)
+      assert.match(source, new RegExp(`<(input|select) id="${field}"|id="${field}"`), `${file}: ${field} without its field`)
+    }
+  }
+  const details = read('components/poi-management/tabs/DetailsTab.tsx')
+  assert.doesNotMatch(details, /bg-white dark:bg-gray-800 rounded-md p-4 border/, 'a white-bordered value box')
+  assert.ok((details.match(/className=\{FIELD_VALUE\}/g)?.length ?? 0) >= 20, 'the read-only facts left the field drawing')
+  assert.match(shell.FIELD_VALUE, /bg-gray-50/)
+  const create = read('components/poi-management/tabs/CreateTab.tsx')
+  assert.match(create, /onClick=\{onClose\} className=\{SECONDARY_ACTION\}/)
+  assert.match(create, /className=\{cn\(SAVE_ACTION, /)
+  assert.match(create, /disabled=\{isCreating \|\| !createName\.trim\(\) \|\| !createCoordinates\}/, 'the create guard changed')
+  for (const file of ['components/poi-management/tabs/CreateTab.tsx', 'components/poi-management/tabs/GroupPoisTab.tsx']) {
+    assert.doesNotMatch(read(file), /(?<![\w:/-])text-gray-400(?![\w/-])/, `${file}: bare text-gray-400`)
+  }
+})

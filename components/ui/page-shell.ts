@@ -174,6 +174,11 @@ export const FIELD_INPUT =
 export const FIELD_INPUT_INVALID = 'border-red-600 bg-red-50/50 focus:ring-red-600'
 export const FIELD_HINT = 'mt-1 ml-1 text-xs text-gray-500 dark:text-gray-400'
 export const FIELD_ERROR = 'mt-1 ml-1 text-xs text-red-700 dark:text-red-400'
+/**
+ * A value the record shows and does not edit, in the drawing of the field without the input
+ * (`PlaceFormModal`, the address; the read-only facts of the POI record, #1320).
+ */
+export const FIELD_VALUE = 'rounded-xl bg-gray-50 px-4 py-3 dark:bg-gray-900/50'
 /** The ` *` of a required label (section 2, Campos). */
 export const FIELD_REQUIRED = 'text-red-700 dark:text-red-400'
 /** A warning inside a record, amber with its dark pair (`AppCampaignFormDrawer`). */

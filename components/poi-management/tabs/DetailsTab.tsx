@@ -10,6 +10,7 @@
 import { useTranslations } from 'next-intl'
 import { Calendar, CheckCircle, ExternalLink, Globe, Info, MapPin, Save, Star, Target, Trash2, User, Users, XCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { FIELD_HINT, FIELD_INPUT, FIELD_LABEL, FIELD_VALUE, SECTION_CARD, SECTION_TITLE } from '@/components/ui/page-shell'
 import { formatDate } from '@/lib/utils'
 import { getBestImageUrl } from '@/lib/imageUtils'
 import { usePOIModalContext } from '../POIModalContext'
@@ -43,23 +44,23 @@ export function DetailsTab() {
                   {/* LEFT: Identification & Location (Col-Span 2) */}
                   <div className="lg:col-span-2 space-y-6">
                     {/* Primary Info Card */}
-                    <div className="bg-white dark:bg-gray-800 rounded-2xl p-6 border border-gray-100 dark:border-gray-700 shadow-sm">
-                      <h4 className="text-xs font-black text-gray-400 uppercase tracking-widest mb-6 flex items-center gap-2">
+                    <div className={SECTION_CARD}>
+                      <h3 className={SECTION_TITLE}>
                         <Target className="h-4 w-4 text-tuggi-blue" />
                         POI Identification
-                      </h4>
+                      </h3>
                       
                       <div className="space-y-5">
                         {/* POI Name */}
                         <div>
-                          <label className="block text-[10px] font-black text-gray-500 uppercase tracking-tighter mb-1.5 ml-1">
+                          <label htmlFor="poi-details-name" className={FIELD_LABEL}>
                             {t('labels.name')} *
                           </label>
-                          <input
+                          <input id="poi-details-name"
                             type="text"
                             value={editedPoi?.name || ''}
                             onChange={(e) => setEditedPoi((prev: any) => prev ? ({ ...prev, name: e.target.value }) : null)}
-                            className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900/50 border-transparent rounded-xl focus:bg-white focus:ring-2 focus:ring-tuggi-blue transition-all dark:text-white font-medium"
+                            className={FIELD_INPUT}
                             placeholder="Ex: Eiffel Tower"
                           />
                         </div>
@@ -67,36 +68,36 @@ export function DetailsTab() {
                         {/* City | State | Country */}
                         <div className="grid grid-cols-3 gap-4">
                           <div>
-                            <label className="block text-[10px] font-black text-gray-500 uppercase tracking-tighter mb-1.5 ml-1">
+                            <label htmlFor="poi-details-city" className={FIELD_LABEL}>
                               {t('labels.city')} *
                             </label>
-                            <input
+                            <input id="poi-details-city"
                               type="text"
                               value={editedPoi?.city || ''}
                               onChange={(e) => setEditedPoi((prev: any) => prev ? ({ ...prev, city: e.target.value }) : null)}
-                              className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900/50 border-transparent rounded-xl focus:bg-white focus:ring-2 focus:ring-tuggi-blue transition-all dark:text-white text-sm"
+                              className={FIELD_INPUT}
                             />
                           </div>
                           <div>
-                            <label className="block text-[10px] font-black text-gray-500 uppercase tracking-tighter mb-1.5 ml-1">
+                            <label htmlFor="poi-details-state" className={FIELD_LABEL}>
                               {t('labels.state')}
                             </label>
-                            <input
+                            <input id="poi-details-state"
                               type="text"
                               value={editedPoi?.state || ''}
                               onChange={(e) => setEditedPoi((prev: any) => prev ? ({ ...prev, state: e.target.value || null }) : null)}
-                              className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900/50 border-transparent rounded-xl focus:bg-white focus:ring-2 focus:ring-tuggi-blue transition-all dark:text-white text-sm"
+                              className={FIELD_INPUT}
                             />
                           </div>
                           <div>
-                            <label className="block text-[10px] font-black text-gray-500 uppercase tracking-tighter mb-1.5 ml-1">
+                            <label htmlFor="poi-details-country" className={FIELD_LABEL}>
                               {t('labels.country')} *
                             </label>
-                            <input
+                            <input id="poi-details-country"
                               type="text"
                               value={editedPoi?.country || ''}
                               onChange={(e) => setEditedPoi((prev: any) => prev ? ({ ...prev, country: e.target.value }) : null)}
-                              className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900/50 border-transparent rounded-xl focus:bg-white focus:ring-2 focus:ring-tuggi-blue transition-all dark:text-white text-sm"
+                              className={FIELD_INPUT}
                             />
                           </div>
                         </div>
@@ -104,11 +105,11 @@ export function DetailsTab() {
                     </div>
 
                     {/* Geography Card */}
-                    <div className="bg-white dark:bg-gray-800 rounded-2xl p-6 border border-gray-100 dark:border-gray-700 shadow-sm">
-                      <h4 className="text-xs font-black text-gray-400 uppercase tracking-widest mb-6 flex items-center gap-2">
+                    <div className={SECTION_CARD}>
+                      <h3 className={SECTION_TITLE}>
                         <MapPin className="h-4 w-4 text-tuggi-blue" />
                         Geographic Data
-                      </h4>
+                      </h3>
                       
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         {/* Address Display */}
@@ -116,7 +117,7 @@ export function DetailsTab() {
                           <div className="bg-gray-50 dark:bg-gray-900/50 rounded-xl p-4 flex gap-3">
                             <MapPin className="h-5 w-5 text-gray-400 mt-1" />
                             <div className="min-w-0">
-                              <span className="block text-[10px] font-black text-gray-400 uppercase tracking-tighter mb-1">Formatted Address</span>
+                              <span className={FIELD_LABEL}>Formatted Address</span>
                               <p className="text-xs text-gray-900 dark:text-white line-clamp-2 leading-relaxed">
                                 {getPoi()?.formatted_address || getPoi()?.vicinity}
                               </p>
@@ -130,7 +131,7 @@ export function DetailsTab() {
                             <div className="flex gap-3">
                               <Globe className="h-5 w-5 text-gray-400 mt-1" />
                               <div className="min-w-0">
-                                <span className="block text-[10px] font-black text-gray-400 uppercase tracking-tighter mb-1">{t('labels.coordinates')}</span>
+                                <span className={FIELD_LABEL}>{t('labels.coordinates')}</span>
                                 <p className="text-xs font-mono text-gray-900 dark:text-white font-bold tracking-tight">
                                   {getPoi()!.coordinates!.latitude.toFixed(6)}, {getPoi()!.coordinates!.longitude.toFixed(6)}
                                 </p>
@@ -152,16 +153,16 @@ export function DetailsTab() {
                   {/* RIGHT: Classification & Ownership */}
                   <div className="space-y-6">
                     {/* Settings Card */}
-                    <div className="bg-white dark:bg-gray-800 rounded-2xl p-6 border border-gray-100 dark:border-gray-700 shadow-sm">
-                      <h4 className="text-xs font-black text-gray-400 uppercase tracking-widest mb-6">Classification</h4>
+                    <div className={SECTION_CARD}>
+                      <h3 className={SECTION_TITLE}>Classification</h3>
                       
                       <div className="space-y-5">
                         {/* Record Type */}
                         <div>
-                          <label className="block text-[10px] font-black text-gray-500 uppercase tracking-tighter mb-1.5 ml-1">
+                          <label htmlFor="poi-details-record-type" className={FIELD_LABEL}>
                             {t('labels.record_type')}
                           </label>
-                          <select
+                          <select id="poi-details-record-type"
                             value={editedPoi?.record_type === 'geofence' || editedPoi?.category === 'geofence' ? 'geofence' : 'standard'}
                             onChange={(e) => {
                               const val = e.target.value;
@@ -175,7 +176,7 @@ export function DetailsTab() {
                                 };
                               });
                             }}
-                            className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900/50 border-transparent rounded-xl focus:bg-white focus:ring-2 focus:ring-tuggi-blue transition-all dark:text-white text-sm font-bold"
+                            className={FIELD_INPUT}
                           >
                             <option value="standard">{t('labels.poi_local')}</option>
                             <option value="geofence">{t('labels.geofence_restricted')}</option>
@@ -184,13 +185,13 @@ export function DetailsTab() {
 
                         {/* Category */}
                         <div>
-                          <label className="block text-[10px] font-black text-gray-500 uppercase tracking-tighter mb-1.5 ml-1">
+                          <label htmlFor="poi-details-category" className={FIELD_LABEL}>
                             {t('labels.category')}
                           </label>
-                          <select
+                          <select id="poi-details-category"
                             value={editedPoi?.category || ''}
                             onChange={(e) => setEditedPoi((prev: any) => prev ? ({ ...prev, category: e.target.value }) : null)}
-                            className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900/50 border-transparent rounded-xl focus:bg-white focus:ring-2 focus:ring-tuggi-blue transition-all dark:text-white text-sm"
+                            className={FIELD_INPUT}
                           >
                             {enhancedCategories.map(category => (
                               <option key={category.value} value={category.value}>
@@ -202,13 +203,13 @@ export function DetailsTab() {
 
                         {/* Priority Level (1 Padrão Tuggi · 2 Complementar · 3 Adicional) */}
                         <div>
-                          <label className="block text-[10px] font-black text-gray-500 uppercase tracking-tighter mb-1.5 ml-1">
+                          <label htmlFor="poi-details-priority-level" className={FIELD_LABEL}>
                             {t('labels.priority_level')}
                           </label>
-                          <select
+                          <select id="poi-details-priority-level"
                             value={String(editedPoi?.priority_level ?? getPoi()?.priority_level ?? 3)}
                             onChange={(e) => setEditedPoi((prev: any) => prev ? ({ ...prev, priority_level: parseInt(e.target.value, 10) }) : null)}
-                            className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900/50 border-transparent rounded-xl focus:bg-white focus:ring-2 focus:ring-tuggi-blue transition-all dark:text-white text-sm"
+                            className={FIELD_INPUT}
                           >
                             <option value="1">{t('labels.priority_1')}</option>
                             <option value="2">{t('labels.priority_2')}</option>
@@ -220,20 +221,20 @@ export function DetailsTab() {
                     </div>
 
                     {/* Management Card */}
-                    <div className="bg-orange-50/50 dark:bg-orange-900/10 rounded-2xl p-6 border border-orange-100 dark:border-orange-900/30">
-                      <h4 className="text-xs font-black text-orange-400 uppercase tracking-widest mb-6">Management</h4>
+                    <div className={SECTION_CARD}>
+                      <h3 className={SECTION_TITLE}>Management</h3>
                       
                       <div className="space-y-5">
                         {/* Client Owner */}
                         <div>
-                          <label className="block text-[10px] font-black text-orange-500 uppercase tracking-tighter mb-1.5 ml-1">
+                          <label htmlFor="poi-details-client-owner" className={FIELD_LABEL}>
                             {t('labels.client_owner')}
                           </label>
-                          <select
+                          <select id="poi-details-client-owner"
                             value={editedPoi?.owner_id || ''}
                             onChange={e => setEditedPoi((prev: any) => prev ? ({ ...prev, owner_id: e.target.value }) : null)}
                             disabled={!isAdmin}
-                            className="w-full px-4 py-3 bg-white/80 dark:bg-gray-800 border-transparent rounded-xl focus:bg-white focus:ring-2 focus:ring-orange-400 transition-all dark:text-white text-sm font-bold disabled:opacity-50"
+                            className={cn(FIELD_INPUT, 'disabled:cursor-not-allowed disabled:opacity-60')}
                           >
                             <option value="" disabled>{t('labels.select_client')}</option>
                             {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -243,13 +244,13 @@ export function DetailsTab() {
                         {/* Behavior (Geofence only) */}
                         {(editedPoi?.record_type === 'geofence' || editedPoi?.category === 'geofence') && (
                           <div className="animate-in slide-in-from-top-2 duration-300">
-                            <label className="block text-[10px] font-black text-orange-500 uppercase tracking-tighter mb-1.5 ml-1">
+                            <label htmlFor="poi-details-trigger-behavior" className={FIELD_LABEL}>
                               {t('labels.trigger_behavior')}
                             </label>
-                            <select 
+                            <select id="poi-details-trigger-behavior" 
                               value={editedPoi?.business_status || 'BOTH'}
                               onChange={e => setEditedPoi((prev: any) => prev ? ({ ...prev, business_status: e.target.value }) : null)}
-                              className="w-full px-4 py-3 bg-white/80 dark:bg-gray-800 border-transparent rounded-xl focus:bg-white focus:ring-2 focus:ring-orange-400 transition-all dark:text-white text-sm font-black"
+                              className={FIELD_INPUT}
                             >
                               <option value="BOTH">{t('labels.both')}</option>
                               <option value="INSIDE">{t('labels.inside')}</option>
@@ -275,7 +276,7 @@ export function DetailsTab() {
                           const fullSizeImageUrl = getBestImageUrl(currentPoiForImage)
                           return (fullSizeImageUrl || images.length > 0) && (
                             <div className="bg-gray-50 dark:bg-gray-900/50 rounded-lg p-6 border border-gray-200 dark:border-gray-700 h-full flex flex-col justify-between">
-                              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                              <label className={FIELD_LABEL}>
                                 {t('labels.images')}
                               </label>
                               <div className="space-y-2 flex-grow">
@@ -301,26 +302,26 @@ export function DetailsTab() {
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                           {/* Left Column: OSM Categories */}
                           {(poi?._homologData?.primary_category || poi?._homologData?.categories?.length > 0) && (
-                            <div className="bg-gray-50 dark:bg-gray-900/50 rounded-lg p-6 border border-gray-200 dark:border-gray-700">
-                              <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
-                                <Target className="h-5 w-5 mr-2 text-tuggi-blue" />
+                            <div className={SECTION_CARD}>
+                              <h3 className={SECTION_TITLE}>
+                                <Target className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
                                 {t('labels.osm_categories')}
                               </h3>
 
                               <div className="space-y-4">
                                 {poi?._homologData?.primary_category && (
-                                  <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                    <div className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('labels.primary_category')}</div>
+                                  <div className={FIELD_VALUE}>
+                                    <div className={FIELD_LABEL}>{t('labels.primary_category')}</div>
                                     <div className="text-sm text-gray-900 dark:text-white font-semibold capitalize">{poi?._homologData?.primary_category}</div>
                                     {poi?._homologData?.primary_category_type && (
-                                      <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">{t('labels.type')}: {poi?._homologData?.primary_category_type}</div>
+                                      <div className={FIELD_HINT}>{t('labels.type')}: {poi?._homologData?.primary_category_type}</div>
                                     )}
                                   </div>
                                 )}
 
                                 {poi?._homologData?.categories && poi?._homologData?.categories.length > 0 && (
-                                  <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                    <div className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t('labels.all_categories')}</div>
+                                  <div className={FIELD_VALUE}>
+                                    <div className={FIELD_LABEL}>{t('labels.all_categories')}</div>
                                     <div className="flex flex-wrap gap-2">
                                       {poi?._homologData?.categories.map((cat: string, idx: number) => (
                                         <span
@@ -338,28 +339,28 @@ export function DetailsTab() {
                           )}
 
                           {/* Right Column: Metadata */}
-                          <div className="bg-gray-50 dark:bg-gray-900/50 rounded-lg p-6 border border-gray-200 dark:border-gray-700">
-                            <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
-                              <Info className="h-5 w-5 mr-2 text-gray-600" />
+                          <div className={SECTION_CARD}>
+                            <h3 className={SECTION_TITLE}>
+                              <Info className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
                               {t('labels.metadata')}
                             </h3>
 
                             <div className="space-y-4">
-                              <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
+                              <div className={FIELD_VALUE}>
                                 <div className="flex items-start space-x-3">
                                   <Calendar className="h-5 w-5 text-gray-400 mt-0.5 flex-shrink-0" />
                                   <div>
-                                    <div className="text-sm font-medium text-gray-700 dark:text-gray-300">{t('labels.created')}</div>
+                                    <div className={FIELD_LABEL}>{t('labels.created')}</div>
                                     <div className="text-sm text-gray-900 dark:text-white">{getPoi()?.created_at ? formatDate(getPoi()!.created_at) : t('common.na')}</div>
                                   </div>
                                 </div>
                               </div>
 
-                              <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
+                              <div className={FIELD_VALUE}>
                                 <div className="flex items-start space-x-3">
                                   <Calendar className="h-5 w-5 text-gray-400 mt-0.5 flex-shrink-0" />
                                   <div>
-                                    <div className="text-sm font-medium text-gray-700 dark:text-gray-300">{t('labels.updated')}</div>
+                                    <div className={FIELD_LABEL}>{t('labels.updated')}</div>
                                     <div className="text-sm text-gray-900 dark:text-white">{getPoi()?.updated_at ? formatDate(getPoi()!.updated_at) : t('common.na')}</div>
                                   </div>
                                 </div>
@@ -370,14 +371,14 @@ export function DetailsTab() {
                                 const approvedAt = poi?.approved_at;
                                 if (!approvedAt) return null;
                                 return (
-                                  <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
+                                  <div className={FIELD_VALUE}>
                                     <div className="flex items-start space-x-3">
                                       <User className="h-5 w-5 text-gray-400 mt-0.5 flex-shrink-0" />
                                       <div>
-                                        <div className="text-sm font-medium text-gray-700 dark:text-gray-300">{t('labels.approved_at')}</div>
+                                        <div className={FIELD_LABEL}>{t('labels.approved_at')}</div>
                                         <div className="text-sm text-gray-900 dark:text-white">{formatDate(approvedAt)}</div>
                                         {poi?.approved_by && (
-                                          <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">{t('labels.by')}: {poi.approved_by}</div>
+                                          <div className={FIELD_HINT}>{t('labels.by')}: {poi.approved_by}</div>
                                         )}
                                       </div>
                                     </div>
@@ -395,23 +396,23 @@ export function DetailsTab() {
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                               {/* Detailed Address */}
                               {(poi?._homologData?.neighborhood || poi?._homologData?.street_name || poi?._homologData?.house_number || poi?._homologData?.postal_code) && (
-                                <div className="bg-gray-50 dark:bg-gray-900/50 rounded-lg p-6 border border-gray-200 dark:border-gray-700">
-                                  <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
-                                    <MapPin className="h-5 w-5 mr-2 text-red-600" />
+                                <div className={SECTION_CARD}>
+                                  <h3 className={SECTION_TITLE}>
+                                    <MapPin className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
                                     {t('labels.detailed_address')}
                                   </h3>
 
                                   <div className="space-y-4">
                                     {poi?._homologData?.neighborhood && (
-                                      <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                        <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.neighborhood')}</div>
+                                      <div className={FIELD_VALUE}>
+                                        <div className={FIELD_LABEL}>{t('labels.neighborhood')}</div>
                                         <div className="text-sm text-gray-900 dark:text-white">{poi?._homologData?.neighborhood}</div>
                                       </div>
                                     )}
 
                                     {poi?._homologData?.street_name && (
-                                      <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                        <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.street')}</div>
+                                      <div className={FIELD_VALUE}>
+                                        <div className={FIELD_LABEL}>{t('labels.street')}</div>
                                         <div className="text-sm text-gray-900 dark:text-white">
                                           {poi?._homologData?.street_name}
                                           {poi?._homologData?.house_number && `, ${poi?._homologData?.house_number}`}
@@ -420,15 +421,15 @@ export function DetailsTab() {
                                     )}
 
                                     {poi?._homologData?.postal_code && (
-                                      <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                        <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.postal_code')}</div>
+                                      <div className={FIELD_VALUE}>
+                                        <div className={FIELD_LABEL}>{t('labels.postal_code')}</div>
                                         <div className="text-sm text-gray-900 dark:text-white">{poi?._homologData?.postal_code}</div>
                                       </div>
                                     )}
 
                                     {poi?._homologData?.description && (
-                                      <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                        <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.description')}</div>
+                                      <div className={FIELD_VALUE}>
+                                        <div className={FIELD_LABEL}>{t('labels.description')}</div>
                                         <div className="text-sm text-gray-900 dark:text-white">{poi?._homologData?.description}</div>
                                       </div>
                                     )}
@@ -438,19 +439,19 @@ export function DetailsTab() {
 
                               {/* Extended Contact Info */}
                               {(poi?._homologData?.contact_email || poi?._homologData?.operator_name) && (
-                                <div className="bg-gray-50 dark:bg-gray-900/50 rounded-lg p-6 border border-gray-200 dark:border-gray-700">
-                                  <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
-                                    <Globe className="h-5 w-5 mr-2 text-blue-600" />
+                                <div className={SECTION_CARD}>
+                                  <h3 className={SECTION_TITLE}>
+                                    <Globe className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
                                     {t('labels.extended_contact')}
                                   </h3>
 
                                   <div className="space-y-4">
                                     {poi?._homologData?.contact_email && (
-                                      <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
+                                      <div className={FIELD_VALUE}>
                                         <div className="flex items-start space-x-3">
                                           <Globe className="h-5 w-5 text-gray-400 mt-0.5 flex-shrink-0" />
                                           <div className="flex-1">
-                                            <div className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{t('labels.email')}</div>
+                                            <div className={FIELD_LABEL}>{t('labels.email')}</div>
                                             <a
                                               href={`mailto:${poi?._homologData?.contact_email}`}
                                               className="text-sm text-tuggi-blue hover:text-tuggi-blue/80 underline break-all"
@@ -463,11 +464,11 @@ export function DetailsTab() {
                                     )}
 
                                     {poi?._homologData?.operator_name && (
-                                      <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
+                                      <div className={FIELD_VALUE}>
                                         <div className="flex items-start space-x-3">
                                           <User className="h-5 w-5 text-gray-400 mt-0.5 flex-shrink-0" />
                                           <div className="flex-1">
-                                            <div className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{t('labels.operator')}</div>
+                                            <div className={FIELD_LABEL}>{t('labels.operator')}</div>
                                             <div className="text-sm text-gray-900 dark:text-white">{poi?._homologData?.operator_name}</div>
                                           </div>
                                         </div>
@@ -485,28 +486,28 @@ export function DetailsTab() {
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                               {/* Brand Information */}
                               {poi?._homologData?.brand && (
-                                <div className="bg-gray-50 dark:bg-gray-900/50 rounded-lg p-6 border border-gray-200 dark:border-gray-700">
-                                  <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
-                                    <Star className="h-5 w-5 mr-2 text-yellow-600" />
+                                <div className={SECTION_CARD}>
+                                  <h3 className={SECTION_TITLE}>
+                                    <Star className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
                                     {t('labels.brand_information')}
                                   </h3>
 
                                   <div className="space-y-4">
-                                    <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                      <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.brand')}</div>
+                                    <div className={FIELD_VALUE}>
+                                      <div className={FIELD_LABEL}>{t('labels.brand')}</div>
                                       <div className="text-sm font-semibold text-gray-900 dark:text-white">{poi?._homologData?.brand}</div>
                                     </div>
 
                                     {poi?._homologData?.brand_wikidata && (
-                                      <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                        <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.wikidata_id')}</div>
+                                      <div className={FIELD_VALUE}>
+                                        <div className={FIELD_LABEL}>{t('labels.wikidata_id')}</div>
                                         <div className="text-sm text-gray-900 dark:text-white font-mono">{poi?._homologData?.brand_wikidata}</div>
                                       </div>
                                     )}
 
                                     {poi?._homologData?.brand_wikipedia && (
-                                      <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                        <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.wikipedia')}</div>
+                                      <div className={FIELD_VALUE}>
+                                        <div className={FIELD_LABEL}>{t('labels.wikipedia')}</div>
                                         <div className="text-sm text-gray-900 dark:text-white">{poi?._homologData?.brand_wikipedia}</div>
                                       </div>
                                     )}
@@ -516,16 +517,16 @@ export function DetailsTab() {
 
                               {/* Accessibility */}
                               {(poi?._homologData?.wheelchair_accessible || poi?._homologData?.wheelchair_toilets || poi?._homologData?.accessibility_notes || poi?._homologData?.has_wheelchair_access) && (
-                                <div className="bg-gray-50 dark:bg-gray-900/50 rounded-lg p-6 border border-gray-200 dark:border-gray-700">
-                                  <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
-                                    <Users className="h-5 w-5 mr-2 text-green-600" />
+                                <div className={SECTION_CARD}>
+                                  <h3 className={SECTION_TITLE}>
+                                    <Users className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
                                     {t('labels.accessibility')}
                                   </h3>
 
                                   <div className="space-y-4">
                                     {(poi?._homologData?.wheelchair_accessible || poi?._homologData?.has_wheelchair_access) && (
-                                      <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                        <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.wheelchair_access')}</div>
+                                      <div className={FIELD_VALUE}>
+                                        <div className={FIELD_LABEL}>{t('labels.wheelchair_access')}</div>
                                         <div className="text-sm text-gray-900 dark:text-white capitalize">
                                           {poi?._homologData?.wheelchair_accessible || (poi?._homologData?.has_wheelchair_access ? t('common.yes') : t('common.no'))}
                                         </div>
@@ -533,15 +534,15 @@ export function DetailsTab() {
                                     )}
 
                                     {poi?._homologData?.wheelchair_toilets && (
-                                      <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                        <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.wheelchair_toilets')}</div>
+                                      <div className={FIELD_VALUE}>
+                                        <div className={FIELD_LABEL}>{t('labels.wheelchair_toilets')}</div>
                                         <div className="text-sm text-gray-900 dark:text-white capitalize">{poi?._homologData?.wheelchair_toilets}</div>
                                       </div>
                                     )}
 
                                     {poi?._homologData?.accessibility_notes && (
-                                      <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                        <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.accessibility_notes')}</div>
+                                      <div className={FIELD_VALUE}>
+                                        <div className={FIELD_LABEL}>{t('labels.accessibility_notes')}</div>
                                         <div className="text-sm text-gray-900 dark:text-white">{poi?._homologData?.accessibility_notes}</div>
                                       </div>
                                     )}
@@ -553,16 +554,16 @@ export function DetailsTab() {
 
                         {/* Physical Characteristics */}
                         {(poi?._homologData?.height || poi?._homologData?.building_material || poi?._homologData?.building_colour || poi?._homologData?.architectural_style) && (
-                          <div className="bg-gray-50 dark:bg-gray-900/50 rounded-lg p-6 border border-gray-200 dark:border-gray-700">
-                            <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
-                              <Target className="h-5 w-5 mr-2 text-indigo-600" />
+                          <div className={SECTION_CARD}>
+                            <h3 className={SECTION_TITLE}>
+                              <Target className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
                               {t('labels.physical_characteristics')}
                             </h3>
 
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                               {poi?._homologData?.height && (
-                                <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                  <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.height')}</div>
+                                <div className={FIELD_VALUE}>
+                                  <div className={FIELD_LABEL}>{t('labels.height')}</div>
                                   <div className="text-sm font-semibold text-gray-900 dark:text-white">
                                     {Number(poi?._homologData?.height).toFixed(2)} m
                                   </div>
@@ -570,22 +571,22 @@ export function DetailsTab() {
                               )}
 
                               {poi?._homologData?.building_material && (
-                                <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                  <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.building_material')}</div>
+                                <div className={FIELD_VALUE}>
+                                  <div className={FIELD_LABEL}>{t('labels.building_material')}</div>
                                   <div className="text-sm text-gray-900 dark:text-white capitalize">{poi?._homologData?.building_material}</div>
                                 </div>
                               )}
 
                               {poi?._homologData?.building_colour && (
-                                <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                  <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.building_colour')}</div>
+                                <div className={FIELD_VALUE}>
+                                  <div className={FIELD_LABEL}>{t('labels.building_colour')}</div>
                                   <div className="text-sm text-gray-900 dark:text-white capitalize">{poi?._homologData?.building_colour}</div>
                                 </div>
                               )}
 
                               {poi?._homologData?.architectural_style && (
-                                <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                  <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.architectural_style')}</div>
+                                <div className={FIELD_VALUE}>
+                                  <div className={FIELD_LABEL}>{t('labels.architectural_style')}</div>
                                   <div className="text-sm text-gray-900 dark:text-white capitalize">{poi?._homologData?.architectural_style}</div>
                                 </div>
                               )}
@@ -595,26 +596,26 @@ export function DetailsTab() {
 
                         {/* Historical & Heritage - Two Column Layout */}
                         {(poi?._homologData?.heritage_status || poi?._homologData?.unesco_status || poi?._homologData?.landmark_type || poi?._homologData?.architect || poi?._homologData?.start_date || poi?._homologData?.historic_period) && (
-                          <div className="bg-gray-50 dark:bg-gray-900/50 rounded-lg p-6 border border-gray-200 dark:border-gray-700">
-                            <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
-                              <Calendar className="h-5 w-5 mr-2 text-amber-600" />
+                          <div className={SECTION_CARD}>
+                            <h3 className={SECTION_TITLE}>
+                              <Calendar className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
                               {t('labels.historical_heritage_details')}
                             </h3>
 
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                               {poi?._homologData?.heritage_status && (
-                                <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                  <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.heritage_status')}</div>
+                                <div className={FIELD_VALUE}>
+                                  <div className={FIELD_LABEL}>{t('labels.heritage_status')}</div>
                                   <div className="text-sm text-gray-900 dark:text-white capitalize">{poi?._homologData?.heritage_status}</div>
                                 </div>
                               )}
 
                               {poi?._homologData?.unesco_status && (
-                                <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                  <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.unesco_status')}</div>
+                                <div className={FIELD_VALUE}>
+                                  <div className={FIELD_LABEL}>{t('labels.unesco_status')}</div>
                                   <div className="text-sm font-semibold text-gray-900 dark:text-white capitalize">{poi?._homologData?.unesco_status}</div>
                                   {poi?._homologData?.unesco_inscription_date && (
-                                    <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                                    <div className={FIELD_HINT}>
                                       {t('labels.unesco_inscribed')}: {poi?._homologData?.unesco_inscription_date}
                                     </div>
                                   )}
@@ -622,11 +623,11 @@ export function DetailsTab() {
                               )}
 
                               {poi?._homologData?.landmark_type && (
-                                <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                  <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.landmark_type')}</div>
+                                <div className={FIELD_VALUE}>
+                                  <div className={FIELD_LABEL}>{t('labels.landmark_type')}</div>
                                   <div className="text-sm text-gray-900 dark:text-white capitalize">{poi?._homologData?.landmark_type}</div>
                                   {poi?._homologData?.landmark_level && (
-                                    <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                                    <div className={FIELD_HINT}>
                                       {t('labels.landmark_level')}: {poi?._homologData?.landmark_level}
                                     </div>
                                   )}
@@ -634,22 +635,22 @@ export function DetailsTab() {
                               )}
 
                               {poi?._homologData?.architect && (
-                                <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                  <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.architect')}</div>
+                                <div className={FIELD_VALUE}>
+                                  <div className={FIELD_LABEL}>{t('labels.architect')}</div>
                                   <div className="text-sm text-gray-900 dark:text-white">{poi?._homologData?.architect}</div>
                                 </div>
                               )}
 
                               {poi?._homologData?.start_date && (
-                                <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                  <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.start_date')}</div>
+                                <div className={FIELD_VALUE}>
+                                  <div className={FIELD_LABEL}>{t('labels.start_date')}</div>
                                   <div className="text-sm text-gray-900 dark:text-white">{poi?._homologData?.start_date}</div>
                                 </div>
                               )}
 
                               {poi?._homologData?.historic_period && (
-                                <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                  <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.historic_period')}</div>
+                                <div className={FIELD_VALUE}>
+                                  <div className={FIELD_LABEL}>{t('labels.historic_period')}</div>
                                   <div className="text-sm text-gray-900 dark:text-white capitalize">{poi?._homologData?.historic_period}</div>
                                 </div>
                               )}
@@ -663,30 +664,30 @@ export function DetailsTab() {
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                               {/* Type-Specific Information */}
                               {(poi?._homologData?.museum_type || poi?._homologData?.leisure_type || poi?._homologData?.monument_type) && (
-                                <div className="bg-gray-50 dark:bg-gray-900/50 rounded-lg p-6 border border-gray-200 dark:border-gray-700">
-                                  <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
-                                    <Target className="h-5 w-5 mr-2 text-blue-600" />
+                                <div className={SECTION_CARD}>
+                                  <h3 className={SECTION_TITLE}>
+                                    <Target className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
                                     {t('labels.type_specific_info')}
                                   </h3>
 
                                   <div className="space-y-4">
                                     {poi?._homologData?.museum_type && (
-                                      <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                        <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.museum_type')}</div>
+                                      <div className={FIELD_VALUE}>
+                                        <div className={FIELD_LABEL}>{t('labels.museum_type')}</div>
                                         <div className="text-sm text-gray-900 dark:text-white capitalize">{poi?._homologData?.museum_type}</div>
                                       </div>
                                     )}
 
                                     {poi?._homologData?.leisure_type && (
-                                      <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                        <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.leisure_type')}</div>
+                                      <div className={FIELD_VALUE}>
+                                        <div className={FIELD_LABEL}>{t('labels.leisure_type')}</div>
                                         <div className="text-sm text-gray-900 dark:text-white capitalize">{poi?._homologData?.leisure_type}</div>
                                       </div>
                                     )}
 
                                     {poi?._homologData?.monument_type && (
-                                      <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                        <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.monument_type')}</div>
+                                      <div className={FIELD_VALUE}>
+                                        <div className={FIELD_LABEL}>{t('labels.monument_type')}</div>
                                         <div className="text-sm text-gray-900 dark:text-white capitalize">{poi?._homologData?.monument_type}</div>
                                       </div>
                                     )}
@@ -696,23 +697,23 @@ export function DetailsTab() {
 
                               {/* Infrastructure & Facilities */}
                               {(poi?._homologData?.parking_capacity || poi?._homologData?.entrance_fee) && (
-                                <div className="bg-gray-50 dark:bg-gray-900/50 rounded-lg p-6 border border-gray-200 dark:border-gray-700">
-                                  <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
-                                    <Info className="h-5 w-5 mr-2 text-teal-600" />
+                                <div className={SECTION_CARD}>
+                                  <h3 className={SECTION_TITLE}>
+                                    <Info className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
                                     {t('labels.infrastructure_facilities')}
                                   </h3>
 
                                   <div className="space-y-4">
                                     {poi?._homologData?.parking_capacity && (
-                                      <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                        <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.parking_capacity')}</div>
+                                      <div className={FIELD_VALUE}>
+                                        <div className={FIELD_LABEL}>{t('labels.parking_capacity')}</div>
                                         <div className="text-sm text-gray-900 dark:text-white">{poi?._homologData?.parking_capacity}</div>
                                       </div>
                                     )}
 
                                     {poi?._homologData?.entrance_fee && (
-                                      <div className="bg-white dark:bg-gray-800 rounded-md p-4 border border-gray-200 dark:border-gray-700">
-                                        <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">{t('labels.entrance_fee')}</div>
+                                      <div className={FIELD_VALUE}>
+                                        <div className={FIELD_LABEL}>{t('labels.entrance_fee')}</div>
                                         <div className="text-sm text-gray-900 dark:text-white capitalize">{poi?._homologData?.entrance_fee}</div>
                                       </div>
                                     )}
@@ -724,7 +725,7 @@ export function DetailsTab() {
 
                         {/* Additional Flags */}
                         {poi?._homologData?.is_building && (
-                          <div className="bg-gray-50 dark:bg-gray-900/50 rounded-lg p-6 border border-gray-200 dark:border-gray-700">
+                          <div className={SECTION_CARD}>
                             <div className="flex items-center gap-2">
                               <CheckCircle className="h-5 w-5 text-green-600" />
                               <span className="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200">

@@ -4203,7 +4203,6 @@
         "body": "Este evento está vinculado ao anfitrião {venue}, que é quem narra. Trigger points não se aplicam."
       },
       "tabs": {
-        "create": "Criar",
         "details": "Detalhes",
         "description": "Descrição e Mídia",
         "trigger_points": "Trigger Points",
@@ -4467,8 +4466,7 @@
         }
       },
       "sidebar": {
-        "navigation": "Navegação",
-        "engine_description": "Configure e monetize seus pontos de interesse com facilidade."
+        "navigation": "Navegação"
       },
       "languages": {
         "pt-br": "🇧🇷 Português (BR)",
