@@ -533,3 +533,26 @@ test('audit logs: the filters in the rail, the dense table, named pagers, the en
   assert.doesNotMatch(source, /max-w-2xl mx-4/, 'the old centered modal')
   assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
 })
+
+/** Two selects (line 5): full width with the row of filters under the bar, both in the URL. */
+test('cancellations: full width with a row of filters, the dense table, named pagers, no Container', () => {
+  const source = read('components/admin/AdminCancellationsPageContent.tsx')
+  assert.match(source, /className=\{PAGE\}/)
+  assert.match(source, /className=\{PAGE_COLUMN\}/)
+  assert.match(source, /className=\{TOOLBAR\}/)
+  assert.match(source, /<h1 className=\{TOOLBAR_LABEL\}>/)
+  assert.match(source, /<div className=\{ICON_BOX\}>/)
+  assert.equal(source.match(/cn\(SIDEBAR_SELECT, 'w-auto min-w-\[160px\]'\)/g)?.length, 2)
+  const reset = source.match(/<button\b[^>]*CLEAR_FILTERS[^>]*>/)?.[0] ?? ''
+  assert.match(reset, /aria-label=/, 'icon-only reset without an accessible name')
+  assert.match(source, /className=\{`\$\{PANEL\} overflow-hidden`\}/)
+  assert.match(source, /<DenseTableScroller>/)
+  assert.match(source, /<th scope="row" className=\{cn\(ROW_HEAD,/)
+  assert.match(source, /role="alert" className=\{cn\(ERROR_PANEL/)
+  const pagers = source.match(/<button\b(?:(?!<button)[\s\S])*?className=\{PAGER_BUTTON\}/g) ?? []
+  assert.equal(pagers.length, 2)
+  for (const pager of pagers) assert.match(pager, /aria-label=/)
+  assert.doesNotMatch(source, OLD_FRAMES)
+  assert.doesNotMatch(source, /\bSIDEBAR\b|\bSIDEBAR_PANEL\b|\bPAGE_ROW\b|text-tuggi-orange/)
+  assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
+})
