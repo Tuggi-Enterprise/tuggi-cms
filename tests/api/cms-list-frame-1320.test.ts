@@ -562,6 +562,26 @@ test('coupons: the drawer is RecordShell in the drawer strings, fields of page-s
   assert.match(drawer, /grant_kind === 'minutes'\s+\? \{ grant_kind: form\.grant_kind, grant_minutes: form\.grant_minutes, duration_days: null \}/)
 })
 
+/**
+ * #1320 lote 8: the drawer of places and events is a record drawer of section 2, the third hand
+ * written copy of the header gone. Publication stays at the foot of the rail on a monitor and goes
+ * under the form on a phone, where the rail is a strip.
+ */
+test('places and events: the drawer is RecordShell with RecordTabs, Esc by useDialogShell, the footer of the pattern', () => {
+  const drawer = read('components/entity-management/EntityManagementDrawer.tsx')
+  assert.match(drawer, /className=\{DRAWER_OVERLAY\}/)
+  assert.match(drawer, /className=\{DRAWER_PANEL\}/)
+  assert.match(drawer, /<RecordShell\b[\s\S]*?role="dialog"[\s\S]*?aria-modal="true"[\s\S]*?aria-labelledby="entity-drawer-title"/)
+  assert.match(drawer, /useDialogShell\(isOpen, onClose\)/)
+  assert.match(drawer, /<RecordTabs\b[\s\S]*?footer=\{isDesktop \? railFooter : null\}/)
+  assert.match(drawer, /\{!isDesktop && railFooter \? /, 'publication lost below lg')
+  assert.match(drawer, /<div className="p-4 lg:p-8 space-y-6">/)
+  assert.match(drawer, /className=\{SAVE_ACTION\}/)
+  assert.match(drawer, /className=\{SECONDARY_ACTION\}/)
+  assert.doesNotMatch(drawer, /<header\b|<aside\b|text-2xl font-extrabold|animate-pulse/, 'the old hand-written header and rail')
+  assert.doesNotMatch(drawer, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
+})
+
 test('audit logs: the filters in the rail, the dense table, named pagers, the entry in a record drawer', () => {
   const source = read('components/admin/AdminAuditLogsPageContent.tsx')
   assert.doesNotMatch(source, OLD_FRAMES)

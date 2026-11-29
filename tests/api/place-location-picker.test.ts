@@ -497,9 +497,11 @@ test('the detected-location lookup stays the only reverse geocoder in the CMS cl
 test('publishing lives in the sidebar, and only where the Save button also is', () => {
   const drawer = code('components/entity-management/EntityManagementDrawer.tsx')
 
-  // The slot is in the <aside>, pinned to the bottom.
+  // The slot is the footer of the tab rail (`RecordTabs`, pinned to the bottom) on a monitor, and
+  // the foot of the details form on a phone, where the rail is a strip (#1320 lote 8).
   assert.match(drawer, /sidebarFooter && activeTab === 'details'/)
-  assert.match(drawer, /<div className="mt-auto">\{sidebarFooter\}<\/div>/)
+  assert.match(drawer, /\{showPublishing && sidebarFooter\}/)
+  assert.match(drawer, /footer=\{isDesktop \? railFooter : null\}/)
 
   // The footer with Save is rendered under the same condition. Splitting them would let the
   // operator tick `Approved` on a tab with no way to persist it, and lose it on close.
