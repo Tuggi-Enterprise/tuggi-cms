@@ -166,6 +166,11 @@ export const FIELD_INPUT =
 export const FIELD_INPUT_INVALID = 'border-red-600 bg-red-50/50 focus:ring-red-600'
 export const FIELD_HINT = 'mt-1 ml-1 text-xs text-gray-500 dark:text-gray-400'
 export const FIELD_ERROR = 'mt-1 ml-1 text-xs text-red-700 dark:text-red-400'
+/** The ` *` of a required label (section 2, Campos). */
+export const FIELD_REQUIRED = 'text-red-700 dark:text-red-400'
+/** A warning inside a record, amber with its dark pair (`AppCampaignFormDrawer`). */
+export const FIELD_WARNING =
+  'flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300'
 
 /** Native checkbox and radio, painted blue without a forms plugin. */
 export const CHECKBOX = 'h-4 w-4 rounded border-gray-300 accent-tuggi-blue'

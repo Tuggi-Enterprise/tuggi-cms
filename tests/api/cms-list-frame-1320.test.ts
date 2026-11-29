@@ -538,6 +538,30 @@ test('app campaigns: the record is RecordShell in the drawer strings, Esc and fo
   assert.doesNotMatch(drawer, /max-w-3xl|fixed inset-0 z-50/, 'the old hand-written drawer')
 })
 
+/**
+ * #1320 lote 8: the coupon drawer is a record drawer of section 2. It opens over the client record
+ * too (#911), so it needs `useDialogShell` and the Escape stack: one key closes only the coupon
+ * (`tests/ct/client-record-911.spec.tsx`). The writes are the ones it had; no rule of the coupon moved.
+ */
+test('coupons: the drawer is RecordShell in the drawer strings, fields of page-shell, the writes as they were', () => {
+  const drawer = read('components/admin/CouponFormDrawer.tsx')
+  assert.match(drawer, /className=\{DRAWER_OVERLAY\}/)
+  assert.match(drawer, /className=\{DRAWER_PANEL\}/)
+  assert.match(drawer, /<RecordShell\b[\s\S]*?role="dialog"[\s\S]*?aria-modal="true"/)
+  assert.match(drawer, /useDialogShell\(isOpen, requestClose\)/)
+  assert.match(drawer, /<main className="flex-1 overflow-y-auto p-4 lg:p-8">/)
+  assert.match(drawer, /className=\{SAVE_ACTION\}/)
+  assert.match(drawer, /className=\{cn\(SECONDARY_ACTION, /)
+  assert.match(drawer, /className=\{CHECKBOX\}/)
+  const labels = drawer.match(/<label htmlFor="coupon-[\w-]+" className=\{FIELD_LABEL\}>/g) ?? []
+  assert.ok(labels.length >= 10, `${labels.length} labelled fields`)
+  assert.doesNotMatch(drawer, /fixed inset-0 z-50|max-w-xl|focus:ring-tuggi-blue\/30/, 'the old hand-written drawer')
+  assert.doesNotMatch(drawer, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
+  assert.match(drawer, /fetch\(`\/api\/admin\/coupons\/\$\{coupon\.id\}`, \{\s+method: 'PATCH'/)
+  assert.match(drawer, /fetch\('\/api\/admin\/coupons', \{\s+method: 'POST'/)
+  assert.match(drawer, /grant_kind === 'minutes'\s+\? \{ grant_kind: form\.grant_kind, grant_minutes: form\.grant_minutes, duration_days: null \}/)
+})
+
 test('audit logs: the filters in the rail, the dense table, named pagers, the entry in a record drawer', () => {
   const source = read('components/admin/AdminAuditLogsPageContent.tsx')
   assert.doesNotMatch(source, OLD_FRAMES)

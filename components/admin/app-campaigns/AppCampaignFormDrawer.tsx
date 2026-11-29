@@ -24,6 +24,8 @@ import {
   FIELD_HINT,
   FIELD_INPUT,
   FIELD_LABEL,
+  FIELD_REQUIRED,
+  FIELD_WARNING,
   SAVE_ACTION,
   SECONDARY_ACTION,
 } from '@/components/ui/page-shell'
@@ -177,12 +179,8 @@ function exampleKey(f: FormState): 'plans' | 'gift' | 'caravan' {
   return 'plans'
 }
 
-/** The required mark of a label (padrao-paginas-cms §2, Campos). */
-const REQUIRED = 'text-red-700 dark:text-red-400'
 /** A note on the light ground of the record, with its dark pair. */
 const NOTE = 'text-xs text-gray-500 dark:text-gray-400'
-const WARNING =
-  'flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300'
 const OUTLINE_ACTION =
   'inline-flex items-center gap-1.5 rounded-xl border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800'
 
@@ -338,7 +336,7 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <div className="md:col-span-2">
               <label htmlFor="campaign-name" className={FIELD_LABEL}>
-                {t('form.internalName')} <span className={REQUIRED}>*</span>
+                {t('form.internalName')} <span className={FIELD_REQUIRED}>*</span>
               </label>
               <input id="campaign-name" type="text" value={form.internal_name} onChange={(e) => set('internal_name', e.target.value)} className={FIELD_INPUT} />
               <p className={FIELD_HINT}>{t('form.internalNameHelp')}</p>
@@ -471,7 +469,7 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
                   )
                 })}
               </div>
-              <p className={cn('mt-3', WARNING)}>
+              <p className={cn('mt-3', FIELD_WARNING)}>
                 <AlertTriangle size={14} className="mt-0.5 shrink-0" />
                 {t('form.never')}
               </p>
@@ -581,7 +579,7 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
                 {CAMPAIGN_DESTINATIONS.find((d) => d.path === form.destination)?.id && (
                   <div>
                     <label htmlFor="campaign-destination-id" className={FIELD_LABEL}>
-                      {t('form.destinationId')} <span className={REQUIRED}>*</span>
+                      {t('form.destinationId')} <span className={FIELD_REQUIRED}>*</span>
                     </label>
                     <input
                       id="campaign-destination-id"
@@ -597,7 +595,7 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
             ) : (
               <div>
                 <label htmlFor="campaign-coupon" className={FIELD_LABEL}>
-                  {t('form.coupon')} <span className={REQUIRED}>*</span>
+                  {t('form.coupon')} <span className={FIELD_REQUIRED}>*</span>
                 </label>
                 {coupons !== null && coupons.length === 0 ? (
                   <p className="text-sm text-gray-500 dark:text-gray-400">{t('form.couponsEmpty')}</p>
@@ -617,7 +615,7 @@ export function AppCampaignFormDrawer({ campaign, onClose, onSaved }: AppCampaig
                     ))}
                   </select>
                 )}
-                <p className={cn('mt-2', WARNING)}>
+                <p className={cn('mt-2', FIELD_WARNING)}>
                   <AlertTriangle size={14} className="mt-0.5 shrink-0" />
                   {t('form.couponHelp')}
                 </p>

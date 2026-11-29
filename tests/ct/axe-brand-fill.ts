@@ -18,10 +18,13 @@ export async function settle(page: Page) {
   )
 }
 
-/** No axe violation inside the mounted component, `tags` narrowing the rules when given. */
-export async function axeClean(page: Page, tags?: string[]) {
+/**
+ * No axe violation inside the mounted component, `tags` narrowing the rules when given and
+ * `include` narrowing the scan to one part of it (the drawer on top of another).
+ */
+export async function axeClean(page: Page, tags?: string[], include = '#root') {
   await settle(page)
-  const builder = new AxeBuilder({ page }).include('#root')
+  const builder = new AxeBuilder({ page }).include(include)
   const axe = await (tags ? builder.withTags(tags) : builder).analyze()
   const violations = axe.violations
     .map((v) =>

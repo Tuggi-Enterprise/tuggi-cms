@@ -11,8 +11,9 @@
 import { test, expect } from '@playwright/experimental-ct-react'
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { ClientRecordModal, ContractPage, GlobalCouponsList, type AppUserRow } from './client-record-911-helpers'
+import { ClientRecordModal, ClosableClientRecordModal, ContractPage, GlobalCouponsList, type AppUserRow } from './client-record-911-helpers'
 import { contractState, detailInCuration } from './fixtures/partnerships'
+import { axeClean } from './axe-brand-fill'
 
 const CLIENT_ID = 'client-0005'
 
@@ -318,6 +319,39 @@ test.describe('#911 §8 — Cupons', () => {
     await expect(page.getByRole('button', { name: 'Novo cupom' })).toBeVisible()
     await expect(page.getByText('Nenhum cupom — crie o primeiro.')).toBeVisible()
     await expect(page.getByText('Nenhum cupom para este cliente.')).toHaveCount(0)
+  })
+})
+
+// #1320 lote 8: the coupon drawer is a record drawer (`RecordShell`) that opens over the client
+// record. One Escape closes only the coupon and gives focus back to "Novo cupom"; the second closes
+// the record. Before the stack in `useDialogShell`, one key closed both.
+test.describe('#1320 — the coupon drawer over the client record', () => {
+  test('Escape closes only the coupon, the second Escape closes the record', async ({ mount, page }) => {
+    await mockRecord(page)
+    await mount(<ClosableClientRecordModal clientId={CLIENT_ID} />)
+    const newCoupon = page.getByRole('button', { name: 'Novo cupom' })
+    await newCoupon.click()
+    const coupon = page.getByRole('dialog', { name: 'Criar cupom' })
+    await expect(coupon).toBeVisible()
+    await expect(coupon.getByRole('button', { name: 'Cancelar' }).first()).toBeFocused()
+
+    await page.keyboard.press('Escape')
+    await expect(coupon).toHaveCount(0)
+    await expect(page.getByRole('dialog')).toHaveCount(1)
+    await expect(newCoupon).toBeFocused()
+
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'record closed' })).toBeVisible()
+  })
+
+  test('the coupon drawer has labelled fields and passes axe once it stops sliding', async ({ mount, page }) => {
+    await mockRecord(page)
+    await mount(<ClosableClientRecordModal clientId={CLIENT_ID} />)
+    await page.getByRole('button', { name: 'Novo cupom' }).click()
+    const coupon = page.getByRole('dialog', { name: 'Criar cupom' })
+    await expect(coupon.getByLabel('Código *')).toBeVisible()
+    await axeClean(page, ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'], '[aria-labelledby="coupon-drawer-title"]')
   })
 })
 
