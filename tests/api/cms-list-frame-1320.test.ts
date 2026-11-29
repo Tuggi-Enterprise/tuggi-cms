@@ -687,3 +687,30 @@ test('coupon redemptions: full width, a row of filters, hours and days as two fa
   assert.doesNotMatch(source, /\bSIDEBAR\b|\bPAGE_ROW\b|text-tuggi-orange|rounded-lg border border-gray-200 bg-white p-4/)
   assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
 })
+
+/**
+ * Route review, a queue with no filter (line 7, BR-ROTA-006 item 3: no priority by rule): full
+ * width, the total of the bar is what waits, and a version opens in a record drawer over the queue.
+ */
+test('route review: a full-width queue, pending total in the bar, the dense table, the version in RecordShell', () => {
+  const source = read('components/admin/route-review/RouteReviewPageContent.tsx')
+  assert.match(source, /className=\{PAGE\}/)
+  assert.match(source, /className=\{PAGE_COLUMN\}/)
+  assert.match(source, /className=\{TOOLBAR\}/)
+  assert.match(source, /<h1 className=\{TOOLBAR_LABEL\}>/)
+  assert.match(source, /<div className=\{ICON_BOX\}>/)
+  assert.match(source, /<span className=\{TOOLBAR_COUNT\}>\{loading \|\| listError \? ' ' : items\.length\}<\/span>/)
+  assert.match(source, /className=\{`\$\{PANEL\} overflow-hidden`\}/)
+  assert.match(source, /<DenseTableScroller>/)
+  assert.match(source, /<th scope="row" className=\{cn\(ROW_HEAD,/)
+  assert.match(source, /role="alert" className=\{ERROR_PANEL\}/)
+  assert.match(source, /className=\{DRAWER_OVERLAY\}/)
+  assert.match(source, /className=\{DRAWER_PANEL\}/)
+  assert.match(source, /<RecordShell\b/)
+  assert.match(source, /useDialogShell\(true, onClose\)/)
+  assert.match(source, /<section aria-labelledby="rr-stops" className=\{SECTION_CARD\}>/)
+  assert.match(source, /className=\{SAVE_ACTION\}/)
+  assert.doesNotMatch(source, OLD_FRAMES)
+  assert.doesNotMatch(source, /variant="cta"|\bSIDEBAR\b|\bPAGE_ROW\b|text-tuggi-orange|lg:grid-cols-\[minmax/)
+  assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
+})

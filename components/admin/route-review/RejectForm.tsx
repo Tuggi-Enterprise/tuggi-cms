@@ -49,7 +49,7 @@ export function RejectForm({ busy, onReject, initialReason = '', fieldId = 'rout
         if (parsed.ok) onReject(parsed.reason)
       }}
     >
-      <label htmlFor={fieldId} className="block text-xs font-semibold text-gray-700">
+      <label htmlFor={fieldId} className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
         {labels?.label ?? t('reject_label')}
       </label>
       <textarea

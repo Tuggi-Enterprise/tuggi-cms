@@ -14,7 +14,8 @@ import { RouteReviewPageContent } from '@/components/admin/route-review/RouteRev
 const g = globalThis as unknown as { process?: { env: Record<string, string | undefined> } }
 g.process ??= { env: {} }
 
-const messages = { PartnerBrand: ptMessages.PartnerBrand, Pages: { RouteReview: ptMessages.Pages.RouteReview } }
+// `Common.actions` names the close of the review drawer (#1320 lote 6).
+const messages = { PartnerBrand: ptMessages.PartnerBrand, Pages: { RouteReview: ptMessages.Pages.RouteReview }, Common: { actions: ptMessages.Common.actions } }
 
 export function PartnerBrandPageHost() {
   return (

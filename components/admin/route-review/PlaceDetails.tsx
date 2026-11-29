@@ -68,19 +68,19 @@ export function PlaceDetailsList({ details, stop }: { details: PlaceDetails; sto
   const titleId = `rr-place-${stop}`
   return (
     <div className="mt-2" role="group" aria-labelledby={titleId}>
-      <p id={titleId} className="text-[10px] font-bold uppercase tracking-wider text-gray-500">{t('title')}</p>
+      <p id={titleId} className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">{t('title')}</p>
       <dl className="mt-1 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5 text-xs">
         {entries.map(([key, value]) => (
           <div key={key} className="contents">
-            <dt className="font-semibold text-gray-600">{keyLabel(key)}</dt>
+            <dt className="font-semibold text-gray-600 dark:text-gray-400">{keyLabel(key)}</dt>
             {key === 'tips' && Array.isArray(value) ? (
-              <dd className="text-gray-800">
+              <dd className="text-gray-800 dark:text-gray-200">
                 <ul className="list-disc space-y-0.5 pl-4">
                   {value.map((tip, n) => <li key={n} className="whitespace-pre-line">{tip}</li>)}
                 </ul>
               </dd>
             ) : (
-              <dd className="whitespace-pre-line text-gray-800">{render(key, value)}</dd>
+              <dd className="whitespace-pre-line text-gray-800 dark:text-gray-200">{render(key, value)}</dd>
             )}
           </div>
         ))}
@@ -94,7 +94,7 @@ export function RouteGoodFor({ values }: { values: string[] }) {
   const { keyLabel, render } = usePlaceDetailLabels()
   if (values.length === 0) return null
   return (
-    <p className="mt-2 text-xs text-gray-700">
+    <p className="mt-2 text-xs text-gray-700 dark:text-gray-300">
       <span className="font-semibold">{keyLabel('good_for')}:</span> {render('good_for', values)}
     </p>
   )

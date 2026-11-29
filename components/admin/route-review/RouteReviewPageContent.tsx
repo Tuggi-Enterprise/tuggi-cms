@@ -13,16 +13,41 @@
  * An author who publishes for a partner carries the badge "Parceiro" in the queue and in the header,
  * with the link to the record (#1261, `docs/design/spec-tuggi-do-parceiro-onda-2-2026-11.md` §2.2).
  *
- * Content follows `docs/design/spec-diario-de-bordo-2026-11.md` §9; the shell, table and states
- * follow `AdminStoryFeedbackPageContent`.
+ * Content follows `docs/design/spec-diario-de-bordo-2026-11.md` §9. The frame is a full-width queue
+ * (padrao-paginas-cms 1.1, line 7, #1320 lote 6): no filter, the total of the bar is what waits, the
+ * dense table in its panel, and a version opens in a record drawer (`RecordShell`) over the queue.
  */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode, type RefObject } from 'react'
 import Link from 'next/link'
-import { AlertCircle, CheckCircle, Inbox, Info, MessageCircle } from 'lucide-react'
+import { CheckCircle, Inbox, Info, MessageCircle, RefreshCw } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { Container } from '@/components/ui/Container'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
+import { CELL, DIM, DenseTableScroller, HEAD_SOLO, HEAD_SOLO_NUM, ROW_HEAD } from '@/components/ui/dense-table'
+import {
+  CARD,
+  DRAWER_OVERLAY,
+  DRAWER_PANEL,
+  ERROR_PANEL,
+  ICON_BOX,
+  PAGE,
+  PAGE_COLUMN,
+  PANEL,
+  SAVE_ACTION,
+  SECONDARY_ACTION,
+  SECTION_CARD,
+  SECTION_TITLE,
+  SPINNER,
+  STATE_PANEL,
+  TABLE_ROW,
+  TOOLBAR,
+  TOOLBAR_COUNT,
+  TOOLBAR_LABEL,
+  TOOLBAR_ROW,
+} from '@/components/ui/page-shell'
+import { RecordShell } from '@/components/admin/clients/shared/RecordShell'
+import { useDialogShell } from '@/lib/hooks/use-dialog-shell'
 import { formatDate } from '@/lib/contract/snapshot'
 import { appUserLabel } from '@/lib/format/user-identity'
 import { partnerBrandHref } from '@/lib/partner-brand/brand'
@@ -57,7 +82,7 @@ const CHANGE_CLASS: Record<string, string> = {
   removed: 'bg-red-100 text-red-800',
   edited: 'bg-amber-100 text-amber-900',
   moved: 'bg-blue-100 text-blue-800',
-  same: 'bg-gray-100 text-gray-700',
+  same: 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300',
 }
 
 /**
@@ -81,9 +106,9 @@ function ToldByNotice({ handle }: { handle: string }) {
 
 function PhotoBadge({ verdict, check }: { verdict?: PhotoVerdict; check: PhotoCheck }) {
   const t = useTranslations('Pages.RouteReview')
-  if (check.state === 'loading') return <span className="text-[10px] text-gray-500">{t('photo_checking')}</span>
+  if (check.state === 'loading') return <span className="text-[10px] text-gray-500 dark:text-gray-400">{t('photo_checking')}</span>
   if (check.state === 'failed' || !verdict || verdict.status === 'unchecked') {
-    return <span className="text-[10px] text-gray-600">{t('photo_unchecked')}</span>
+    return <span className="text-[10px] text-gray-600 dark:text-gray-400">{t('photo_unchecked')}</span>
   }
   if (verdict.status === 'flagged') {
     return (
@@ -92,7 +117,7 @@ function PhotoBadge({ verdict, check }: { verdict?: PhotoVerdict; check: PhotoCh
       </span>
     )
   }
-  return <span className="text-[10px] text-green-800">{t('photo_clean')}</span>
+  return <span className="text-[10px] text-green-800 dark:text-green-400">{t('photo_clean')}</span>
 }
 
 /** One version under review, without fetching: what the curator reads and the two decisions. */
@@ -105,10 +130,10 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
   const removed = diff.stops.filter((s) => s.change === 'removed')
 
   return (
-    <div className="space-y-5">
-      <header>
-        <h2 className="text-lg font-bold text-gray-900">{revision.name}</h2>
-        <p className="text-xs text-gray-600">
+    <div className="space-y-6">
+      {/* The name is the title of the drawer (RecordShell); the header keeps who, which version, when. */}
+      <header className={SECTION_CARD}>
+        <p className="text-xs text-gray-600 dark:text-gray-400">
           {appUserLabel({ nickname: item.author_nickname, user_id: item.author_user_id })}
           {partner && (
             <>
@@ -129,9 +154,9 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
           </p>
         )}
         {revision.description ? (
-          <p className="mt-2 whitespace-pre-line text-sm text-gray-800">{revision.description}</p>
+          <p className="mt-2 whitespace-pre-line text-sm text-gray-800 dark:text-gray-200">{revision.description}</p>
         ) : (
-          <p className="mt-2 text-sm italic text-gray-500">{t('no_description')}</p>
+          <p className="mt-2 text-sm italic text-gray-500 dark:text-gray-400">{t('no_description')}</p>
         )}
         <RouteGoodFor values={revision.good_for} />
         {(revision.filter_flag_reason || item.report_count > 0) && (
@@ -142,59 +167,59 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
             {item.report_count > 0 && <span className="rounded bg-amber-100 px-2 py-0.5 font-bold text-amber-900">{t('reports', { count: item.report_count })}</span>}
           </p>
         )}
-        <p className="mt-1 text-xs text-gray-500">{t('filter_note')}</p>
+        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t('filter_note')}</p>
       </header>
 
-      <section aria-labelledby="rr-map">
-        <h3 id="rr-map" className="mb-2 text-xs font-bold uppercase tracking-wider text-gray-500">{t('map_title')}</h3>
+      <section aria-labelledby="rr-map" className={SECTION_CARD}>
+        <h3 id="rr-map" className={SECTION_TITLE}>{t('map_title')}</h3>
         <RevisionMap line={detail.line} segments={revision.uncovered_segments} stops={revision.stops} />
       </section>
 
-      <section aria-labelledby="rr-diff">
-        <h3 id="rr-diff" className="mb-2 text-xs font-bold uppercase tracking-wider text-gray-500">{t('diff_title')}</h3>
+      <section aria-labelledby="rr-diff" className={SECTION_CARD}>
+        <h3 id="rr-diff" className={SECTION_TITLE}>{t('diff_title')}</h3>
         {diff.first ? (
-          <p className="text-sm text-gray-600">{t('diff_first')}</p>
+          <p className="text-sm text-gray-600 dark:text-gray-400">{t('diff_first')}</p>
         ) : (
           <div className="space-y-2">
-            {diff.fields.length === 0 && <p className="text-sm text-gray-600">{t('diff_none')}</p>}
+            {diff.fields.length === 0 && <p className="text-sm text-gray-600 dark:text-gray-400">{t('diff_none')}</p>}
             {diff.fields.length > 0 && (
               <table className="w-full table-fixed text-sm">
-                <thead className="text-left text-xs text-gray-500">
+                <thead className="text-left text-xs text-gray-500 dark:text-gray-400">
                   <tr><th className="w-28 py-1">{t('field')}</th><th className="py-1">{t('before')}</th><th className="py-1">{t('after')}</th></tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100 align-top">
+                <tbody className="divide-y divide-gray-100 dark:divide-gray-800 align-top">
                   {diff.fields.map((f) => (
                     <tr key={f.field}>
-                      <td className="py-1 font-semibold text-gray-700">{t(`fields.${f.field}`)}</td>
-                      <td className="whitespace-pre-line py-1 text-red-800 line-through decoration-red-300">{f.before ?? t('empty_value')}</td>
-                      <td className="whitespace-pre-line py-1 text-green-900">{f.after ?? t('empty_value')}</td>
+                      <td className="py-1 font-semibold text-gray-700 dark:text-gray-300">{t(`fields.${f.field}`)}</td>
+                      <td className="whitespace-pre-line py-1 text-red-800 dark:text-red-300 line-through decoration-red-300">{f.before ?? t('empty_value')}</td>
+                      <td className="whitespace-pre-line py-1 text-green-900 dark:text-green-300">{f.after ?? t('empty_value')}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             )}
-            {diff.lineChanged && <p className="text-sm font-semibold text-amber-900">{t('line_changed')}</p>}
+            {diff.lineChanged && <p className="text-sm font-semibold text-amber-900 dark:text-amber-300">{t('line_changed')}</p>}
           </div>
         )}
       </section>
 
-      <section aria-labelledby="rr-stops">
-        <h3 id="rr-stops" className="mb-2 text-xs font-bold uppercase tracking-wider text-gray-500">{t('stops_title')}</h3>
-        <ol className="divide-y divide-gray-100 rounded-lg border border-gray-200 bg-white">
+      <section aria-labelledby="rr-stops" className={SECTION_CARD}>
+        <h3 id="rr-stops" className={SECTION_TITLE}>{t('stops_title')}</h3>
+        <ol className="divide-y divide-gray-100 dark:divide-gray-800">
           {revision.stops.map((s, i) => {
             const change = changeOf.get(`${s.kind}:${s.ref}`) ?? 'same'
             const promotedId = detail.promoted[s.ref]
             return (
               <li key={`${s.kind}:${s.ref}`} className="p-3">
                 <div className="flex items-start gap-2">
-                  <span className="w-6 shrink-0 text-right text-xs font-bold tabular-nums text-gray-500">{i + 1}</span>
+                  <span className="w-6 shrink-0 text-right text-xs font-bold tabular-nums text-gray-500 dark:text-gray-400">{i + 1}</span>
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-2 text-sm">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">{s.kind === 'annotation' ? t('annotation') : t('story')}</span>
-                      <span className="font-semibold text-gray-900">{s.title ?? t('no_text')}</span>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">{s.kind === 'annotation' ? t('annotation') : t('story')}</span>
+                      <span className="font-semibold text-gray-900 dark:text-white">{s.title ?? t('no_text')}</span>
                       {!diff.first && change !== 'same' && <span className={`rounded px-1.5 text-[10px] font-bold ${CHANGE_CLASS[change]}`}>{t(`changes.${change}`)}</span>}
                     </p>
-                    {s.description && <p className="mt-1 whitespace-pre-line text-sm text-gray-700">{s.description}</p>}
+                    {s.description && <p className="mt-1 whitespace-pre-line text-sm text-gray-700 dark:text-gray-300">{s.description}</p>}
                     <PlaceDetailsList details={s.place_details} stop={i + 1} />
                     {s.photo_keys.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-2">
@@ -204,7 +229,7 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
                               // eslint-disable-next-line @next/next/no-img-element
                               <img src={detail.photoUrls[key]} alt={t('photo_alt', { stop: i + 1, n: n + 1 })} className="h-28 w-28 rounded object-cover" />
                             ) : (
-                              <div className="flex h-28 w-28 items-center justify-center rounded bg-gray-100 text-[10px] text-gray-500">{t('photo_unavailable')}</div>
+                              <div className="flex h-28 w-28 items-center justify-center rounded bg-gray-100 dark:bg-gray-800 text-[10px] text-gray-500 dark:text-gray-400">{t('photo_unavailable')}</div>
                             )}
                             <figcaption><PhotoBadge verdict={photoCheck.state === 'done' ? photoCheck.byKey[key] : undefined} check={photoCheck} /></figcaption>
                           </figure>
@@ -214,9 +239,9 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
                     {s.kind === 'annotation' && (
                       <div className="mt-2">
                         {promotedId ? (
-                          <span className="text-xs font-semibold text-green-800">{t('promote.already')}</span>
+                          <span className="text-xs font-semibold text-green-800 dark:text-green-400">{t('promote.already')}</span>
                         ) : !canPromote(s) ? (
-                          <span className="text-xs text-gray-500">{t('promote.cannot')}</span>
+                          <span className="text-xs text-gray-500 dark:text-gray-400">{t('promote.cannot')}</span>
                         ) : promoting === s.ref ? (
                           <PromoteForm
                             formId={s.ref}
@@ -242,7 +267,7 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
             )
           })}
           {removed.map((s) => (
-            <li key={`removed:${s.kind}:${s.ref}`} className="flex gap-2 p-3 text-sm text-gray-500">
+            <li key={`removed:${s.kind}:${s.ref}`} className="flex gap-2 p-3 text-sm text-gray-500 dark:text-gray-400">
               <span className="w-6" />
               <span className={`rounded px-1.5 text-[10px] font-bold ${CHANGE_CLASS.removed}`}>{t('changes.removed')}</span>
               <span className="line-through">{s.title ?? t('no_text')}</span>
@@ -252,15 +277,15 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
       </section>
 
       {notice && (
-        <p role="status" className="rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-800">{notice}</p>
+        <p role="status" className={cn(CARD, 'px-4 py-3 text-sm text-gray-800 dark:text-gray-200')}>{notice}</p>
       )}
 
-      <section aria-labelledby="rr-decision" className="grid gap-4 border-t border-gray-200 pt-4 lg:grid-cols-2">
+      <section aria-labelledby="rr-decision" className={cn(SECTION_CARD, 'grid gap-4 lg:grid-cols-2')}>
         <h3 id="rr-decision" className="sr-only">{t('decision')}</h3>
         <div>
-          <Button type="button" variant="cta" onClick={onApprove} disabled={busy}>
-            <CheckCircle size={16} className="mr-1" /> {busy ? t('approving') : t('approve')}
-          </Button>
+          <button type="button" onClick={onApprove} disabled={busy} className={SAVE_ACTION}>
+            <CheckCircle className="h-4 w-4" aria-hidden="true" /> {busy ? t('approving') : t('approve')}
+          </button>
         </div>
         <RejectForm busy={busy} onReject={onReject} />
       </section>
@@ -369,95 +394,168 @@ export function RouteReviewPageContent() {
   }
 
   const item = items.find((i) => i.revision_id === selected) ?? null
+  const close = () => {
+    setSelected(null)
+    setDetail(null)
+    setDetailError(null)
+  }
 
   return (
-    <div className="py-6">
-      <Container fullWidth>
-        <div className="mb-4">
-          <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900">
-            <Inbox size={22} className="text-tuggi-orange" /> {t('title')}
-          </h1>
-          <p className="text-sm text-gray-500">{t('subtitle')}</p>
+    <div className={PAGE}>
+      {/* A div, not a main: the layout of the admin group already has the page's main. */}
+      <div className={PAGE_COLUMN}>
+        <div className={TOOLBAR}>
+          <div className={TOOLBAR_ROW}>
+            <div className="flex flex-wrap items-center gap-x-8 gap-y-3 pl-2">
+              <div className="flex items-center gap-3">
+                <div className={ICON_BOX}>
+                  <Inbox className="h-5 w-5 text-tuggi-blue" aria-hidden="true" />
+                </div>
+                <div className="flex flex-col">
+                  <h1 className={TOOLBAR_LABEL}>{t('title')}</h1>
+                  {/* A queue: the total is what waits for a decision (padrao-paginas-cms 1.1, line 7). */}
+                  <span className={TOOLBAR_COUNT}>{loading || listError ? ' ' : items.length}</span>
+                </div>
+              </div>
+              <div className="hidden h-8 w-px bg-gray-200 dark:bg-gray-800 lg:block" aria-hidden="true" />
+              <p className="max-w-md text-[11px] leading-relaxed text-gray-600 dark:text-gray-400">{t('subtitle')}</p>
+            </div>
+          </div>
         </div>
 
         {notice && !selected && (
-          <p role="status" className="mb-4 rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800">{notice}</p>
+          <p role="status" className={cn(CARD, 'mb-6 px-4 py-3 text-sm text-gray-800 dark:text-gray-200')}>{notice}</p>
         )}
 
-        <div className="grid gap-6 lg:grid-cols-[minmax(320px,2fr)_3fr]">
-          <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-            <table className="min-w-full divide-y divide-gray-200 text-sm">
-              <thead className="bg-gray-50 text-xs uppercase tracking-wider text-gray-500">
-                <tr>
-                  <th className="px-3 py-2 text-left">{t('headers.route')}</th>
-                  <th className="px-3 py-2 text-left">{t('headers.author')}</th>
-                  <th className="px-3 py-2 text-left">{t('headers.version')}</th>
-                  <th className="px-3 py-2 text-right">{t('headers.submitted')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {loading ? (
-                  <tr><td colSpan={4} className="px-3 py-8 text-center text-gray-500">{t('loading')}</td></tr>
-                ) : listError ? (
+        {loading ? (
+          <div role="status" className={`${STATE_PANEL} flex flex-col items-center`}>
+            <div className={SPINNER} />
+            <p className="mt-4 text-xs font-semibold uppercase tracking-widest text-gray-500 dark:text-gray-400">{t('loading')}</p>
+          </div>
+        ) : listError ? (
+          <div role="alert" className={ERROR_PANEL}>
+            <p className="text-sm text-red-800 dark:text-red-300">{t(`errors.${listError}`)}</p>
+            <button type="button" onClick={() => void loadQueue()} className={cn(SECONDARY_ACTION, 'mt-4 inline-flex items-center gap-2')}>
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              {t('retry')}
+            </button>
+          </div>
+        ) : items.length === 0 ? (
+          <div className={STATE_PANEL}>
+            <div className="mb-4 inline-flex rounded-2xl bg-gray-100 dark:bg-gray-800 p-4 dark:bg-gray-800">
+              <Inbox className="h-8 w-8 text-gray-500 dark:text-gray-400" aria-hidden="true" />
+            </div>
+            <p className="text-gray-500 dark:text-gray-400">{t('empty')}</p>
+          </div>
+        ) : (
+          <section className={`${PANEL} overflow-hidden`}>
+            <DenseTableScroller>
+              <table className="w-full border-collapse">
+                <caption className="sr-only">{t('title')}</caption>
+                <thead>
                   <tr>
-                    <td colSpan={4} className="px-3 py-8 text-center">
-                      <span role="alert" className="inline-flex items-center gap-2 text-red-700"><AlertCircle size={16} /> {t(`errors.${listError}`)}</span>
-                      <button type="button" onClick={() => void loadQueue()} className="ml-2 font-semibold text-tuggi-blue hover:underline">{t('retry')}</button>
-                    </td>
+                    <th scope="col" className={cn(HEAD_SOLO, 'left-0 z-20')}>{t('headers.route')}</th>
+                    <th scope="col" className={HEAD_SOLO}>{t('headers.author')}</th>
+                    <th scope="col" className={HEAD_SOLO}>{t('headers.version')}</th>
+                    <th scope="col" className={HEAD_SOLO_NUM}>{t('headers.submitted')}</th>
                   </tr>
-                ) : items.length === 0 ? (
-                  <tr><td colSpan={4} className="px-3 py-8 text-center text-gray-500">{t('empty')}</td></tr>
-                ) : (
-                  items.map((i) => (
+                </thead>
+                <tbody>
+                  {items.map((i) => (
                     <tr
                       key={i.revision_id}
                       onClick={() => void open(i.revision_id)}
                       aria-selected={selected === i.revision_id}
-                      className={`cursor-pointer hover:bg-gray-50 ${selected === i.revision_id ? 'bg-blue-50' : ''}`}
+                      className={cn(TABLE_ROW, 'cursor-pointer', selected === i.revision_id && 'bg-tuggi-blue/5')}
                     >
-                      <td className="px-3 py-2">
-                        <button type="button" className="text-left font-semibold text-gray-900 hover:text-tuggi-blue" onClick={(e) => { e.stopPropagation(); void open(i.revision_id) }}>
+                      <th scope="row" className={cn(ROW_HEAD, 'max-w-[240px] whitespace-normal sm:max-w-none')}>
+                        <button
+                          type="button"
+                          className="text-left text-sm font-bold text-gray-900 dark:text-white hover:text-tuggi-blue dark:text-white"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void open(i.revision_id)
+                          }}
+                        >
                           {i.name}
                         </button>
                         {(i.filter_flag_reason || i.report_count > 0) && (
                           <span className="ml-2 rounded bg-red-100 px-1 text-[10px] font-bold text-red-800">{t('has_signal')}</span>
                         )}
-                      </td>
-                      <td className="px-3 py-2 text-gray-700">
+                      </th>
+                      <td className={CELL}>
                         {appUserLabel({ nickname: i.author_nickname, user_id: i.author_user_id })}
                         {i.author_partner && <> <PartnerBadge /></>}
                       </td>
-                      <td className="px-3 py-2 text-gray-700">{i.live_revision_no ? t('edit_of', { no: i.live_revision_no }) : t('first_submission')}</td>
-                      <td className="px-3 py-2 text-right text-xs text-gray-500">{formatDate(i.submitted_at)}</td>
+                      <td className={CELL}>{i.live_revision_no ? t('edit_of', { no: i.live_revision_no }) : t('first_submission')}</td>
+                      <td className={cn(CELL, 'whitespace-nowrap text-right text-xs', DIM)}>{formatDate(i.submitted_at)}</td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  ))}
+                </tbody>
+              </table>
+            </DenseTableScroller>
+          </section>
+        )}
+      </div>
 
-          <div className="rounded-lg border border-gray-200 bg-white p-4">
-            {!selected ? (
-              <p className="text-sm text-gray-500">{t('select_hint')}</p>
-            ) : detailError ? (
-              <p role="alert" className="text-sm text-red-700">{t(`errors.${detailError}`)}</p>
-            ) : !detail || !item ? (
-              <p className="text-sm text-gray-500">{t('loading')}</p>
-            ) : (
-              <RevisionReview
-                item={item}
-                detail={detail}
-                photoCheck={photoCheck}
-                busy={busy}
-                notice={notice}
-                onApprove={() => void decide('approve')}
-                onReject={(reason) => void decide('reject', { reason })}
-                onPromote={(id, values) => void promote(id, values)}
-              />
-            )}
-          </div>
-        </div>
-      </Container>
+      {selected && (
+        <ReviewDrawer title={detail?.revision.name ?? item?.name ?? t('title')} onClose={close}>
+          {detailError ? (
+            <div role="alert" className={ERROR_PANEL}>
+              <p className="text-sm text-red-800 dark:text-red-300">{t(`errors.${detailError}`)}</p>
+              <button type="button" onClick={() => void open(selected)} className={cn(SECONDARY_ACTION, 'mt-4 inline-flex items-center gap-2')}>
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                {t('retry')}
+              </button>
+            </div>
+          ) : !detail || !item ? (
+            <div role="status" className="flex items-center justify-center py-24">
+              <div className={SPINNER} />
+              <span className="sr-only">{t('loading')}</span>
+            </div>
+          ) : (
+            <RevisionReview
+              item={item}
+              detail={detail}
+              photoCheck={photoCheck}
+              busy={busy}
+              notice={notice}
+              onApprove={() => void decide('approve')}
+              onReject={(reason) => void decide('reject', { reason })}
+              onPromote={(id, values) => void promote(id, values)}
+            />
+          )}
+        </ReviewDrawer>
+      )}
+    </div>
+  )
+}
+
+/** The record of one version, a drawer over the queue (padrao-paginas-cms §2): Esc, focus, no scroll behind. */
+function ReviewDrawer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const tActions = useTranslations('Common.actions')
+  const closeRef = useDialogShell(true, onClose) as RefObject<HTMLButtonElement | null>
+  return (
+    <div
+      className={DRAWER_OVERLAY}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <RecordShell
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="rr-title"
+        className={DRAWER_PANEL}
+        icon={<Inbox className="h-5 w-5 text-tuggi-blue" aria-hidden="true" />}
+        title={title}
+        titleId="rr-title"
+        closeLabel={tActions('back')}
+        onClose={onClose}
+        closeRef={closeRef}
+      >
+        <main className="flex-1 overflow-y-auto p-4 lg:p-8">{children}</main>
+      </RecordShell>
     </div>
   )
 }

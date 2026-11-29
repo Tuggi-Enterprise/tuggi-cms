@@ -63,6 +63,8 @@ test('BR-ROTA-006 item 3: the curator reads what the place has, the tips and who
   await expect(c.getByText('Bom para quem:')).toBeVisible()
   await expect(c.getByText('Em casal, Em família')).toBeVisible()
 
+  // The version opens in a drawer that slides in (#1320 lote 6): axe measures the colours once it stops.
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
   const axe = await new AxeBuilder({ page }).include('[aria-labelledby="rr-stops"]').analyze()
   expect(axe.violations.map((v) => v.id)).toEqual([])
 
