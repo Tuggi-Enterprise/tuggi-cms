@@ -28,10 +28,18 @@ import type { UserDetailLinkedClient } from '@/lib/services/dashboard-service'
  * message that used to be printed raw, becomes the generic `link_error`.
  */
 const LINK_ERRORS: Record<string, string> = {
-  unauthorized: 'link_error_forbidden',
-  forbidden: 'link_error_forbidden',
   client_not_found: 'link_error_client_not_found',
   app_user_not_found: 'link_error_user_not_found',
+}
+
+/**
+ * The gate answers by status, not by code: `withAuth` sends `Unauthorized - Authentication required`
+ * (401) and `Forbidden - ...` (403), sentences that no code table matches. So 401 and 403 are read
+ * from the status, before the body (#1323, security review of item 8).
+ */
+export function linkErrorKey(status: number, code: string): string {
+  if (status === 401 || status === 403) return 'link_error_forbidden'
+  return LINK_ERRORS[code] ?? 'link_error'
 }
 
 interface ClientOption {
@@ -99,7 +107,7 @@ export const LinkedClientSection = ({
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         const code = typeof data?.error === 'string' ? data.error : ''
-        setError(t(LINK_ERRORS[code] ?? 'link_error'))
+        setError(t(linkErrorKey(res.status, code)))
         return
       }
       setConfirmingRemove(false)
