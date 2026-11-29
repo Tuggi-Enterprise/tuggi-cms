@@ -60,6 +60,7 @@ import {
   type PushReportPeriod,
   type PushReportSend,
 } from '@/lib/notifications/push-report'
+import { REPORT_ICON, REPORT_PAGE, REPORT_TITLE } from '@/components/ui/page-shell'
 
 const CARD =
   'overflow-hidden rounded-3xl border border-gray-200 bg-white/70 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/70'
@@ -296,10 +297,10 @@ function PushReportPage() {
   const WEEK_COLUMNS = 8
 
   return (
-    <div className="cms-width p-6 space-y-4 min-h-screen bg-gray-50 dark:bg-gray-950">
+    <div className={REPORT_PAGE}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="flex items-center text-lg font-semibold text-gray-900 dark:text-white">
-          <Bell className="mr-2 h-5 w-5 text-tuggi-purple" />
+        <h1 className={REPORT_TITLE}>
+          <Bell className={REPORT_ICON} aria-hidden="true" />
           {t('title')}
         </h1>
         <div className="flex flex-wrap items-center gap-2">

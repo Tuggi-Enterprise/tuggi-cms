@@ -34,6 +34,7 @@ import { CompetitorTopPosts } from './CompetitorTopPosts'
 import { CompetitorGrowth } from './CompetitorGrowth'
 import { MarketComparison } from './MarketComparison'
 import { socialQueries, type SocialView } from './shared'
+import { REPORT_ICON, REPORT_PAGE, REPORT_TITLE } from '@/components/ui/page-shell'
 
 export function viewOf(raw: string | null): SocialView {
   return raw === 'posts' || raw === 'competitors' ? raw : 'overview'
@@ -104,10 +105,10 @@ export function SocialPageContent() {
   }
 
   return (
-    <div className="cms-width min-h-screen space-y-6 bg-gray-50 p-6 dark:bg-gray-950 lg:p-8">
+    <div className={REPORT_PAGE}>
       <div>
-        <h1 className="flex items-center text-2xl font-bold text-gray-900 dark:text-white">
-          <Share2 className="mr-3 h-8 w-8 text-tuggi-purple" aria-hidden="true" />
+        <h1 className={REPORT_TITLE}>
+          <Share2 className={REPORT_ICON} aria-hidden="true" />
           {t('title')}
         </h1>
         <div className="mt-1 flex flex-wrap items-end justify-between gap-3">

@@ -103,6 +103,14 @@ test('the users page has no Container around the list', () => {
 const REPORTS = [
   'app/[locale]/dashboard/reports/catalog/page.tsx',
   'app/[locale]/dashboard/reports/geography/page.tsx',
+  'app/[locale]/dashboard/reports/acquisition/page.tsx',
+  'components/dashboard/reports/engagement/EngagementReport.tsx',
+  'components/dashboard/reports/revenue/RevenueReport.tsx',
+  'app/[locale]/dashboard/reports/users/page.tsx',
+  'app/[locale]/dashboard/reports/push/page.tsx',
+  'app/[locale]/dashboard/reports/ranking/page.tsx',
+  'app/[locale]/dashboard/reports/route-progress/page.tsx',
+  'components/admin/social/SocialPageContent.tsx',
 ]
 const DASHBOARDS = ['app/[locale]/dashboard/page.tsx', 'components/clients/coordinator/CoordinatorOverview.tsx']
 /** The classes section 0 and section 6 name as losers: the old ground, the dead purple, the list spacing. */

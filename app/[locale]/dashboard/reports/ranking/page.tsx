@@ -49,6 +49,7 @@ import {
   type SessionMeteringRow,
 } from '@/lib/ranking/scoreboard'
 import { UNKNOWN_VALUE } from '@/lib/format/unknown'
+import { REPORT_ICON, REPORT_PAGE, REPORT_TITLE } from '@/components/ui/page-shell'
 
 type Tab = 'scoreboard' | 'metering'
 
@@ -229,14 +230,14 @@ export default function RankingReportPage() {
   }
 
   return (
-    <div className="cms-width p-6 space-y-4 min-h-screen bg-gray-50 dark:bg-gray-950">
-      {/* AN INTERNAL REPORT HAS NO HEADLINE — §11.2. The typographic ruler is that **the `h1` is
-          never larger than the value of a `StatCard`**: the biggest type on the screen is a datum,
-          and it used to be the other way round. The stamp comes up to this line because it is a
+    <div className={REPORT_PAGE}>
+      {/* The `h1` of every report (padrao-paginas-cms section 3, #1320): `text-2xl`, which keeps the
+          ruler of §11.2, **the `h1` is never larger than the value of a `StatCard`** (`text-2xl` or
+          `text-3xl`): the biggest type on the screen is a datum. The stamp comes up to this line because it is a
           caption of the title, not a sixth block stacked between the header and the numbers. */}
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h1 className="flex items-center text-lg font-semibold text-gray-900 dark:text-white">
-          <Trophy className="mr-2 h-5 w-5 text-tuggi-purple" />
+        <h1 className={REPORT_TITLE}>
+          <Trophy className={REPORT_ICON} aria-hidden="true" />
           {t('reports.ranking.title')}
         </h1>
         {/* THE STAMP IS THE PERIOD THE QUERY SERVED, not the one the `<select>` shows: a control

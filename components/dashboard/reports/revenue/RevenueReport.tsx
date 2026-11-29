@@ -24,6 +24,7 @@ import {
   type RevenueReport as RevenueData,
   type TierKey,
 } from '@/lib/revenue/monthly'
+import { REPORT_ICON, REPORT_PAGE, REPORT_TITLE } from '@/components/ui/page-shell'
 
 /**
  * The Revenue page (#1157, spec-cms-relatorio-engajamento-2026-11 §D6): four tiles of the chosen
@@ -212,11 +213,11 @@ export function RevenueReport({ months, today, month, onMonthChange, report, fai
   }
 
   return (
-    <div className="cms-width p-6 lg:p-8 space-y-6 min-h-screen bg-gray-50 dark:bg-gray-950" data-testid="revenue-report">
+    <div className={REPORT_PAGE} data-testid="revenue-report">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center">
-            <Banknote className="mr-3 h-8 w-8 text-tuggi-purple" aria-hidden="true" />
+          <h1 className={REPORT_TITLE}>
+            <Banknote className={REPORT_ICON} aria-hidden="true" />
             {r('title')}
           </h1>
           <p className={DIM}>{r('subtitle')}</p>

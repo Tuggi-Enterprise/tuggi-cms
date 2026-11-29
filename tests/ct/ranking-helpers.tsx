@@ -21,6 +21,7 @@ import type {
   RankingRow,
 } from '@/lib/ranking/scoreboard'
 import { FIELD_ROWS, ROWS, WEEK } from './ranking-fixtures'
+import { REPORT_ICON, REPORT_PAGE, REPORT_TITLE } from '@/components/ui/page-shell'
 
 const WEEK_LABEL = 'Semana de 31/08 a 06/09 · UTC'
 
@@ -100,10 +101,10 @@ export function RankingScoreboardHarness({
  * `app/[locale]/dashboard/reports/ranking/page.tsx`: the same wrapper classes, the same `h1`, the
  * same `ReportTabs`, the same `<select>` and the same switch.
  *
- * IT IS A REPRODUCTION, AND THAT IS ITS ONE WEAKNESS. The four classes §11.2 changed in the page
- * — `space-y-4`, `p-6`, `text-lg`, `h-5 w-5` — are pinned against the page's own source in
- * `tests/api/ranking-surface.test.ts`, so the frame cannot drift here while the page keeps the
- * old one and the measurement keeps going green.
+ * IT IS A REPRODUCTION, AND THAT IS ITS ONE WEAKNESS. The frame and the `h1` are read from
+ * `components/ui/page-shell.ts` here and in the page, and `tests/api/cms-list-frame-1320.test.ts`
+ * pins the page to the same constants, so the frame cannot drift here while the page keeps another
+ * one and the measurement keeps going green.
  */
 export function RankingPageHarness({
   rows = FIELD_ROWS,
@@ -124,10 +125,10 @@ export function RankingPageHarness({
   const served = { period: asked, label: periodLabel }
 
   return (
-    <div className="cms-width p-6 space-y-4 min-h-screen bg-gray-50">
+    <div className={REPORT_PAGE}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h1 className="flex items-center text-lg font-semibold text-gray-900">
-          <Trophy className="mr-2 h-5 w-5 text-tuggi-purple" />
+        <h1 className={REPORT_TITLE}>
+          <Trophy className={REPORT_ICON} aria-hidden="true" />
           {t('reports.ranking.title')}
         </h1>
         <p className="text-[11px] font-medium text-gray-600">

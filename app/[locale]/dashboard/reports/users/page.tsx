@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl'
 import { ReportTabs } from '@/components/dashboard/ReportTabs'
 import { UsersAll } from '@/components/dashboard/reports/UsersAll'
 import { UsersPremium } from '@/components/dashboard/reports/UsersPremium'
+import { REPORT_ICON, REPORT_PAGE, REPORT_TITLE, REPORT_SUBTITLE } from '@/components/ui/page-shell'
 
 export default function UsersReportPage() {
   const t = useTranslations('Pages.Dashboard')
@@ -19,13 +20,13 @@ export default function UsersReportPage() {
   ]
 
   return (
-    <div className="cms-width p-6 lg:p-8 space-y-6 min-h-screen bg-gray-50 dark:bg-gray-950">
+    <div className={REPORT_PAGE}>
       <div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center">
-          <Users className="mr-3 h-8 w-8 text-tuggi-purple" />
+        <h1 className={REPORT_TITLE}>
+          <Users className={REPORT_ICON} aria-hidden="true" />
           {t('reports.users.title')}
         </h1>
-        <p className="text-gray-500">{t('reports.users.subtitle')}</p>
+        <p className={REPORT_SUBTITLE}>{t('reports.users.subtitle')}</p>
       </div>
 
       <ReportTabs tabs={tabs} active={tab} onChange={setTab} />
