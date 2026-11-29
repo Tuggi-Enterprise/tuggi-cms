@@ -255,6 +255,10 @@ for (const size of [
     const main = dialog.locator('main')
     // The record's own scroll box does not scroll sideways; a wide table scrolls inside its card.
     expect(await main.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
-    if (CAPTURE) await page.screenshot({ path: `${CAPTURE}/ficha-acesso-${size.name}.png` })
+    if (CAPTURE) {
+      // The tab bar and the slide-in run 300 ms; a capture inside them paints the previous tab blue.
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: `${CAPTURE}/ficha-acesso-${size.name}.png` })
+    }
   })
 }

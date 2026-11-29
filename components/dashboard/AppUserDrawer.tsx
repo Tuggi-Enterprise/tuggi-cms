@@ -188,7 +188,9 @@ function UserHours({ detail }: { detail: UserDetail }) {
 
   return (
     <div className="space-y-3">
-      <StatCardRow columns={6} className="gap-3">
+      {/* Three to a row from md (#1320): six in one line of the 830 px record cut "CONSUMIDO" and
+          "ÚLTIMA CONCESSÃO". */}
+      <StatCardRow columns={3} className="gap-3">
         {cards.map((card) => (
           <StatCard
             key={card.key}

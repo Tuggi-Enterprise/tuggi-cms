@@ -466,7 +466,8 @@ test('the app user record: drawer strings, one set of tabs, sections in cards, a
   const panel = read('components/admin/credit/CreditPanel.tsx')
   assert.doesNotMatch(panel, /role="tablist"|role="tab"/, 'a second, hand-written tab bar inside the record')
   assert.ok((panel.match(/className=\{SECTION_CARD\}/g) ?? []).length >= 2)
-  assert.equal(panel.match(/<div className="overflow-x-auto">\s*<table/g)?.length, 2, 'a ledger table without its own scroll at 390 px')
+  // Since #1320 lote 10 the own scroll is the dense table's scroll box (`overflow-auto`).
+  assert.equal(panel.match(/<DenseTableScroller\b[^>]*>\s*<table/g)?.length, 2, 'a ledger table without its own scroll at 390 px')
 })
 
 /**
@@ -1175,4 +1176,22 @@ test('app users: the eight numbers are compact StatCards, two to a row at 390 an
   assert.equal(row.match(/<StatCard\b/g)?.length, 8)
   assert.equal(row.match(/size="compact"/g)?.length, 8, 'a StatCard of the normal size is left')
   assert.match(read('components/ui/StatCard.tsx'), /4: 'grid-cols-2 md:grid-cols-4'/)
+})
+
+test('access and balance: three hours cards to a row, the grants and the usage in the dense table, Revoke secondary', () => {
+  const drawer = read('components/dashboard/AppUserDrawer.tsx')
+  assert.match(drawer, /<StatCardRow columns=\{3\} className="gap-3">/)
+  assert.doesNotMatch(drawer, /columns=\{6\}/, 'six cards in one line of the record')
+  assert.match(read('components/ui/StatCard.tsx'), /3: 'grid-cols-2 md:grid-cols-3'/)
+  const panel = read('components/admin/credit/CreditPanel.tsx')
+  assert.match(panel, /from '@\/components\/ui\/dense-table'/)
+  assert.equal(panel.match(/<DenseTableScroller\b/g)?.length, 2)
+  assert.equal(panel.match(/<th scope="col" className=\{HEAD_SOLO\}>/g)?.length, 11)
+  assert.equal(panel.match(/<tr key=\{[\w.]+\} className=\{TABLE_ROW\}>/g)?.length, 2)
+  assert.doesNotMatch(panel, /<thead className=|text-xs uppercase text-gray-700/, 'the hand-written black header')
+  assert.match(panel, /onClick=\{\(\) => onRevoke\(grant\)\} className=\{cn\(SECONDARY_ACTION, /)
+  assert.match(panel, /onClick=\{onLoadMore\} className=\{SECONDARY_ACTION\}/)
+  assert.doesNotMatch(panel, /<Button size="sm" variant="outline"/, 'the outline button of the old table')
+  // The writes are the ones they were.
+  assert.match(panel, /fetch\(`\/api\/admin\/users\/\$\{userId\}\/credit\/revoke`/)
 })

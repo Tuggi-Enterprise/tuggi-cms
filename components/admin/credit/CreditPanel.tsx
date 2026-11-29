@@ -38,8 +38,9 @@ import { History, Hourglass } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import {
-  FIELD_HINT, FIELD_INPUT, FIELD_LABEL, SAVE_ACTION, SECONDARY_ACTION, SECTION_CARD, SECTION_TITLE,
+  FIELD_HINT, FIELD_INPUT, FIELD_LABEL, SAVE_ACTION, SECONDARY_ACTION, SECTION_CARD, SECTION_TITLE, TABLE_ROW,
 } from '@/components/ui/page-shell'
+import { CELL, DIM, DenseTableScroller, HEAD_SOLO, ICON_CELL } from '@/components/ui/dense-table'
 import { formatDuration } from '@/lib/format/duration'
 import { GRANT_SOURCES, missionOf } from '@/lib/credit/entitlement'
 import { DialogShell } from './DialogShell'
@@ -288,69 +289,70 @@ function GrantsTable({
 
   const day = (iso: string) => new Date(iso).toLocaleDateString(locale)
 
-  // Its own horizontal scroll at 390 px, instead of the whole record's (#1323).
+  // The dense table of the Value tab (DS-COMPONENTE-081, #1320), with its own scroll at 390 px
+  // instead of the whole record's (#1323).
   return (
-    <div className="overflow-x-auto">
-    <table className="w-full text-left text-sm">
-      <thead className="text-xs uppercase text-gray-700 dark:text-gray-400">
-        <tr>
-          <th className="py-2 pr-3">{t('grants.col_when')}</th>
-          <th className="py-2 pr-3">{t('grants.col_type')}</th>
-          <th className="py-2 pr-3">{t('grants.col_amount')}</th>
-          <th className="py-2 pr-3">{t('grants.col_source')}</th>
-          <th className="py-2 pr-3">{t('grants.col_status')}</th>
-          <th className="py-2" />
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-        {grants.map((grant) => (
-          <tr key={grant.id} className="text-gray-900 dark:text-white">
-            <td className="py-2 pr-3 whitespace-nowrap">{when.format(new Date(grant.granted_at))}</td>
-            <td className="py-2 pr-3">
-              {grant.grant_type === 'minutes' ? t('grants.type_minutes') : t('grants.type_until')}
-            </td>
-            <td className="py-2 pr-3">
-              {grant.grant_type === 'minutes'
-                ? formatDuration(grant.minutes_granted ?? 0)
-                : t('grants.until_value', {
-                    date: grant.ends_at ? day(grant.ends_at) : '',
-                  })}
-            </td>
-            {/* Source and who granted it, one column (#977). A self-service port stores NULL
-                on purpose; the line says so in words, never blank, never a dash that reads as
-                missing data. */}
-            <td className="py-2 pr-3">
-              <span className="block">{sourceLabel(grant.source)}</span>
-              {/* Which mission paid it: same-instant mission grants read as duplicates without it (#978). */}
-              {grant.source === 'mission' && missionOf(grant.source_ref) ? (
-                <span className="block text-xs text-gray-700 dark:text-gray-400">{missionOf(grant.source_ref)}</span>
-              ) : null}
-              <span className="block text-xs text-gray-700 dark:text-gray-400">
-                {grant.granted_by_email || t('grants.by_system')}
-              </span>
-            </td>
-            <td className="py-2 pr-3">
-              {grant.invalidated_at ? (
-                <span title={grant.invalidation_reason ?? undefined}>
-                  {t('grants.status_revoked')}
-                  {grant.invalidation_reason ? ` · ${grant.invalidation_reason}` : ''}
-                </span>
-              ) : (
-                t('grants.status_valid')
-              )}
-            </td>
-            <td className="py-2 text-right">
-              {isAdmin && !grant.invalidated_at ? (
-                <Button size="sm" variant="outline" onClick={() => onRevoke(grant)}>
-                  {t('grants.revoke_cta')}
-                </Button>
-              ) : null}
-            </td>
+    <DenseTableScroller label={t('tabs.grants')} maxHeightClassName="max-h-96">
+      <table className="w-full">
+        <thead>
+          <tr>
+            <th scope="col" className={HEAD_SOLO}>{t('grants.col_when')}</th>
+            <th scope="col" className={HEAD_SOLO}>{t('grants.col_type')}</th>
+            <th scope="col" className={HEAD_SOLO}>{t('grants.col_amount')}</th>
+            <th scope="col" className={HEAD_SOLO}>{t('grants.col_source')}</th>
+            <th scope="col" className={HEAD_SOLO}>{t('grants.col_status')}</th>
+            <th scope="col" className={HEAD_SOLO}><span className="sr-only">{t('grants.revoke_cta')}</span></th>
           </tr>
-        ))}
-      </tbody>
-    </table>
-    </div>
+        </thead>
+        <tbody>
+          {grants.map((grant) => (
+            <tr key={grant.id} className={TABLE_ROW}>
+              <td className={cn(CELL, 'whitespace-nowrap')}>{when.format(new Date(grant.granted_at))}</td>
+              <td className={cn(CELL, 'whitespace-nowrap')}>
+                {grant.grant_type === 'minutes' ? t('grants.type_minutes') : t('grants.type_until')}
+              </td>
+              <td className={cn(CELL, 'whitespace-nowrap')}>
+                {grant.grant_type === 'minutes'
+                  ? formatDuration(grant.minutes_granted ?? 0)
+                  : t('grants.until_value', {
+                      date: grant.ends_at ? day(grant.ends_at) : '',
+                    })}
+              </td>
+              {/* Source and who granted it, one column (#977). A self-service port stores NULL
+                  on purpose; the line says so in words, never blank, never a dash that reads as
+                  missing data. */}
+              <td className={cn(CELL, 'min-w-48')}>
+                <span className="block">{sourceLabel(grant.source)}</span>
+                {/* Which mission paid it: same-instant mission grants read as duplicates without it (#978). */}
+                {grant.source === 'mission' && missionOf(grant.source_ref) ? (
+                  <span className={cn('block text-xs', DIM)}>{missionOf(grant.source_ref)}</span>
+                ) : null}
+                <span className={cn('block text-xs', DIM)}>
+                  {grant.granted_by_email || t('grants.by_system')}
+                </span>
+              </td>
+              <td className={CELL}>
+                {grant.invalidated_at ? (
+                  <span title={grant.invalidation_reason ?? undefined}>
+                    {t('grants.status_revoked')}
+                    {grant.invalidation_reason ? ` · ${grant.invalidation_reason}` : ''}
+                  </span>
+                ) : (
+                  t('grants.status_valid')
+                )}
+              </td>
+              <td className={cn(ICON_CELL, 'text-right')}>
+                {isAdmin && !grant.invalidated_at ? (
+                  <button type="button" onClick={() => onRevoke(grant)} className={cn(SECONDARY_ACTION, 'whitespace-nowrap')}>
+                    {t('grants.revoke_cta')}
+                  </button>
+                ) : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </DenseTableScroller>
   )
 }
 
@@ -374,38 +376,38 @@ function ConsumptionTable({
 
   return (
     <div className="space-y-3">
-      <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
-        <thead className="text-xs uppercase text-gray-700 dark:text-gray-400">
-          <tr>
-            <th className="py-2 pr-3">{t('grants.col_when')}</th>
-            <th className="py-2 pr-3">{t('usage.col_session')}</th>
-            <th className="py-2 pr-3">{t('usage.col_blocks')}</th>
-            <th className="py-2 pr-3">{t('usage.col_minutes')}</th>
-            <th className="py-2">{t('usage.col_origin')}</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-          {sessions.map((session) => (
-            <tr key={session.session_id} className="text-gray-900 dark:text-white">
-              <td className="py-2 pr-3">
-                {new Date(session.first_consumed_at).toLocaleString(locale)} –{' '}
-                {new Date(session.last_consumed_at).toLocaleTimeString(locale)}
-              </td>
-              {/* Six characters, so two sessions of the same day can be told apart. */}
-              <td className="py-2 pr-3 font-mono text-xs">…{session.session_id.slice(-6)}</td>
-              <td className="py-2 pr-3">{session.blocks}</td>
-              <td className="py-2 pr-3">{formatDuration(session.minutes)}</td>
-              <td className="py-2">{usageLabel(session)}</td>
+      <DenseTableScroller label={t('tabs.consumption')} maxHeightClassName="max-h-96">
+        <table className="w-full">
+          <thead>
+            <tr>
+              <th scope="col" className={HEAD_SOLO}>{t('grants.col_when')}</th>
+              <th scope="col" className={HEAD_SOLO}>{t('usage.col_session')}</th>
+              <th scope="col" className={HEAD_SOLO}>{t('usage.col_blocks')}</th>
+              <th scope="col" className={HEAD_SOLO}>{t('usage.col_minutes')}</th>
+              <th scope="col" className={HEAD_SOLO}>{t('usage.col_origin')}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-      </div>
+          </thead>
+          <tbody>
+            {sessions.map((session) => (
+              <tr key={session.session_id} className={TABLE_ROW}>
+                <td className={cn(CELL, 'whitespace-nowrap')}>
+                  {new Date(session.first_consumed_at).toLocaleString(locale)} –{' '}
+                  {new Date(session.last_consumed_at).toLocaleTimeString(locale)}
+                </td>
+                {/* Six characters, so two sessions of the same day can be told apart. */}
+                <td className={cn(CELL, 'font-mono text-xs')}>…{session.session_id.slice(-6)}</td>
+                <td className={CELL}>{session.blocks}</td>
+                <td className={cn(CELL, 'whitespace-nowrap')}>{formatDuration(session.minutes)}</td>
+                <td className={CELL}>{usageLabel(session)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </DenseTableScroller>
       {sessions.length < total ? (
-        <Button size="sm" variant="outline" onClick={onLoadMore}>
+        <button type="button" onClick={onLoadMore} className={SECONDARY_ACTION}>
           {t('usage.load_more')}
-        </Button>
+        </button>
       ) : null}
     </div>
   )
