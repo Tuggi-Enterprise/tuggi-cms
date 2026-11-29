@@ -178,8 +178,23 @@ const PARTNER_WITHOUT_INPUT = "partner_place_requires_partner_input";
  */
 const CREATOR_TYPE = "creator";
 const NAME_ONLY_KIND = "partner_name_only";
+const CREATOR_PLACE_ORIGIN = "creator_place";
 function isNameOnlyCreatorPlace(poi: { type?: unknown; partner_client_id?: unknown } | null | undefined): boolean {
     return poi?.type === CREATOR_TYPE && !poi?.partner_client_id;
+}
+
+/**
+ * #1340, BR-B2B-016 items 9 and 10: the name row of a partner's place on the free tier (the one
+ * `core.cms_apply_name_only_description` writes) keeps the trail of the creator place, one row at a time: the row its
+ * TTS pass writes and the translations made from it keep `NAME_ONLY_KIND` (`nameOnlySource`). Before this, the TTS
+ * pass wrote `tts_only` over it, `core.attraction_has_own_story` read a story, and the CMS answered `blocked` when
+ * the partner started paying. When the row ages and what the other voice does stay as they were.
+ *
+ * Not under `force`: on a partner's place that is the CMS asking for the paid story (`PartnerDescriptionGate`, with
+ * `partner_input`), and the name row is exactly what it replaces. The creator place ignores `force` instead.
+ */
+function isNameOnlyRow(meta: unknown): boolean {
+    return (meta as { kind?: unknown } | null)?.kind === NAME_ONLY_KIND;
 }
 
 /** The row `core.import_event_upsert` writes: the source's text, in the source's language (BR-EVENTO-009 item 3). */
@@ -350,6 +365,12 @@ async function processPOIItem(
         console.log(`${LOG_PREFIX} Creator place (BR-ROTA-009 item 1.e): force ignored, only its name is spoken.`);
         force = false;
     }
+    /**
+     * The name-only row the text of this pass comes from, when it comes from one: the creator place always,
+     * a partner's free tier row when the lookup or the translation source finds it (`isNameOnlyRow`). The row
+     * written then keeps `NAME_ONLY_KIND`, with the origin it had and `via` the pass that voiced or translated it.
+     */
+    let nameOnlySource: { origin?: unknown } | null = nameOnlyPlace ? { origin: CREATOR_PLACE_ORIGIN } : null;
 
     /**
      * TEXTO QUE JÁ EXISTE E SÓ PRECISA DE VOZ — capturado aqui e reusado lá embaixo.
@@ -623,6 +644,10 @@ async function processPOIItem(
             generationMeta = imported
                 ? { kind: "tts_only", grounded: null, source_description_hash: imported.description_hash }
                 : { kind: "tts_only", grounded: null, ...(storedFromAuthor ? { source_kind: AUTHOR_TEXT_KIND } : {}) };
+            // #1340: the stored text is the row `rowBeforeLock` kept; voicing a partner's name row keeps it one.
+            if (isNameOnlyRow(rowBeforeLock?.generation_meta)) {
+                nameOnlySource ??= rowBeforeLock!.generation_meta as { origin?: unknown };
+            }
         }
 
         // 3.1 Check existing descriptions for potential translation source
@@ -672,6 +697,10 @@ async function processPOIItem(
                     result = { description: sameName.description, facts_pack_json: sameName.facts_pack_json };
                     generationMeta = { kind: "tts_only", grounded: null };
                 } else if (source) {
+                    // #1340: the translation of a partner's name row is still the name row (see `isNameOnlyRow`).
+                    if (isNameOnlyRow(source.generation_meta)) {
+                        nameOnlySource ??= source.generation_meta as { origin?: unknown };
+                    }
                     console.log(
                         `${LOG_PREFIX} Translating from existing ${source.language} to ${language}...`,
                     );
@@ -727,8 +756,16 @@ async function processPOIItem(
                 );
                 throw new Error(PARTNER_WITHOUT_INPUT);
             }
-            // The row stays the name-only one, whatever voiced or translated it (see `isNameOnlyCreatorPlace`).
-            generationMeta = { ...generationMeta, kind: NAME_ONLY_KIND, origin: "creator_place", via: generationMeta?.kind ?? null };
+        }
+        // The row stays the name-only one, whatever voiced or translated it (`isNameOnlyCreatorPlace`, `isNameOnlyRow`).
+        if (result && nameOnlySource) {
+            const origin = typeof nameOnlySource.origin === "string" ? nameOnlySource.origin : null;
+            generationMeta = {
+                ...generationMeta,
+                kind: NAME_ONLY_KIND,
+                ...(origin ? { origin } : {}),
+                via: generationMeta?.kind ?? null,
+            };
         }
 
         const partnerClientId = poiDataFromDB?.partner_client_id ?? null;

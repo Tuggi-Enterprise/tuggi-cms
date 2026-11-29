@@ -1,0 +1,8 @@
+{
+  "description": "the name row of a free tier partner place as generate-description leaves it after its TTS pass (#1340, BR-B2B-016 item 10); the Deno test proves the function writes this generation_meta, and tests/api/partner-name-row-after-tts-1340.test.ts proves the CMS still replaces it by the paid story",
+  "row": {
+    "description": "Bar do Zé",
+    "audio_url": "https://storage.example/name-pt-br-male.mp3",
+    "generation_meta": { "kind": "partner_name_only", "grounded": null, "via": "tts_only" }
+  }
+}

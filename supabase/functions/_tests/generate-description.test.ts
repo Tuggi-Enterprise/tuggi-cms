@@ -647,3 +647,109 @@ Deno.test('#1337: both reads of the attraction (single and batch) bring type in 
   const source = await Deno.readTextFile(new URL('../generate-description/index.ts', import.meta.url));
   assertEquals(source.split('entity_kind, type, partner_client_id').length - 1, 2);
 });
+
+// ── #1340: the name row of a partner's free tier keeps its trail (BR-B2B-016 item 10) ───────────────────────────
+const PARTNER_PLACE_ID = '88888888-8888-4888-8888-888888888888';
+const AFTER_TTS = JSON.parse(
+  await Deno.readTextFile(new URL('./fixtures/partner-name-row/after-tts.json', import.meta.url)),
+).row as { description: string; generation_meta: Record<string, unknown> };
+/** The row `core.cms_apply_name_only_description` writes: the name, `updated_at` now, no audio, no origin. */
+const PARTNER_NAME_ROW = {
+  id: 'partner-name-row', updated_at: new Date().toISOString(), facts_pack_json: [], description: PLACE_NAME,
+  audio_url: null as string | null, generation_meta: { kind: 'partner_name_only' },
+  name: PLACE_NAME, verification_status: 'approved', is_original: false, generation_kind: null,
+};
+
+function partnerPlaceScenario(asked: Record<string, unknown> | null, candidates: unknown[]) {
+  authorScenario(asked, candidates);
+  scenario.tables.attractions = {
+    name: PLACE_NAME, city: 'Búzios', state: 'RJ', country: 'Brazil', entity_kind: 'place', type: null,
+    partner_client_id: '77777777-7777-4777-8777-777777777777',
+  };
+}
+const askedAboutPartner = (language: string, gender: 'male' | 'female', extra: Record<string, unknown> = {}) =>
+  request({ poi_id: PARTNER_PLACE_ID, language, gender, ...extra });
+
+Deno.test('BR-B2B-016 item 10 (#1340): the TTS of the name row of a free tier partner keeps partner_name_only', async () => {
+  partnerPlaceScenario({ ...PARTNER_NAME_ROW }, []);
+  ttsAndGemini('A story about the bar the model found on the web.');
+  try {
+    const response = await handler(askedAboutPartner('pt-br', 'male'));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals((writtenText()?.values as Record<string, unknown>).description, PLACE_NAME);
+    assert(fetchCalls.some((u) => u.includes('texttospeech.googleapis.com')), JSON.stringify(fetchCalls));
+    assert(!searchedTheWeb(), 'the Master pack ran');
+    // The CMS side of the same row (tests/api/partner-name-row-after-tts-1340.test.ts) is seeded with this fixture.
+    assertEquals(writtenMeta(), AFTER_TTS.generation_meta);
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-B2B-016 item 10 (#1340): a translation of the name row of a free tier partner keeps partner_name_only', async () => {
+  partnerPlaceScenario(null, [{ ...NAME_CANDIDATE, generation_meta: { kind: 'partner_name_only' } }]);
+  ttsAndGemini("Zé's Bar");
+  try {
+    const response = await handler(askedAboutPartner('en-us', 'male', { generate_audio: false }));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals((writtenText()?.values as Record<string, unknown>).description, "Zé's Bar");
+    assertEquals([writtenMeta().kind, writtenMeta().via, writtenMeta().source_language], ['partner_name_only', 'translation', 'pt-br']);
+    assertEquals(writtenMeta().origin, undefined);
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-B2B-016 item 1 (#1340): the TTS of the paid story of a partner is tts_only, as before', async () => {
+  partnerPlaceScenario({ ...PARTNER_NAME_ROW, description: 'Meu avô abriu a cantina em 1962.', generation_meta: { kind: 'partner_story_script' } }, []);
+  ttsAndGemini('A story about the bar the model found on the web.');
+  try {
+    const response = await handler(askedAboutPartner('pt-br', 'male'));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals((writtenText()?.values as Record<string, unknown>).description, 'Meu avô abriu a cantina em 1962.');
+    assertEquals(writtenMeta().kind, 'tts_only');
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-B2B-016 item 1 (#1340): a translation of the paid story of a partner is a translation, as before', async () => {
+  partnerPlaceScenario(null, [{
+    description: 'Meu avô abriu a cantina em 1962.', facts_pack_json: [], language: 'pt-br', is_original: false,
+    generation_kind: null, generation_meta: { kind: 'partner_story_script' },
+  }]);
+  ttsAndGemini('My grandfather opened the canteen in 1962.');
+  try {
+    const response = await handler(askedAboutPartner('en-us', 'male', { generate_audio: false }));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals([writtenMeta().kind, writtenMeta().source_language], ['translation', 'pt-br']);
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-B2B-016 item 1 (#1340): force with the partner input over the name row writes the paid story, not the name', async () => {
+  partnerPlaceScenario({ ...PARTNER_NAME_ROW }, []);
+  ttsAndGemini('<master_description>Meu avô Aurélio abriu a cantina em 1962, no galpão do mercado.</master_description>');
+  try {
+    const response = await handler(askedAboutPartner('pt-br', 'male', {
+      force: true,
+      generate_audio: false,
+      audio_duration: 12,
+      partner_input: {
+        name: PLACE_NAME, city: 'Búzios', socialHandle: null, withOffer: false,
+        blocks: [{ id: 'story_founder', label: 'Who founded it?', answer: 'Meu avô Aurélio, em 1962.' }],
+      },
+    }));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assert(((writtenText()?.values as Record<string, unknown>).description as string).includes('1962'));
+    assertEquals(writtenMeta().kind, 'partner_story');
+  } finally {
+    reset();
+  }
+});
