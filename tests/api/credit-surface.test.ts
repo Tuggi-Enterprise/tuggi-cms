@@ -288,20 +288,12 @@ test('an unreadable body is treated as no answer, not as a refusal', async () =>
 // BR-MONETIZACAO-065 / DS-COMPONENTE-013 — the result names the stacking
 // ---------------------------------------------------------------------------
 
-test('BR-MONETIZACAO-065: stacking is decided by the dates as displayed, not by instants', () => {
-  const asDate = (iso: string) => new Date(iso).toISOString().slice(0, 10)
-
-  // The route asks for a duration in whole days counted from now, so the instants almost
-  // never coincide — comparing them would light the warning on every single grant.
-  assert.equal(
-    periodWasStacked('2026-09-12T23:59:59.000Z', '2026-09-12T14:03:11.000Z', asDate),
-    false
-  )
-  assert.equal(
-    periodWasStacked('2026-09-12T23:59:59.000Z', '2026-10-30T14:03:11.000Z', asDate),
-    true
-  )
-  assert.equal(periodWasStacked(null, '2026-10-30T14:03:11.000Z', asDate), false)
+test('BR-MONETIZACAO-065: stacking is the writer\'s answer, forwarded by the route, never the dates', () => {
+  // #1323: comparing the picked and effective dates said "added" whenever the end landed on
+  // another day, which a duration rounded up did on grants that stacked on nothing.
+  assert.equal(periodWasStacked({ stacked: false }), false)
+  assert.equal(periodWasStacked({ stacked: true }), true)
+  assert.equal(periodWasStacked(undefined), false)
 })
 
 // ---------------------------------------------------------------------------

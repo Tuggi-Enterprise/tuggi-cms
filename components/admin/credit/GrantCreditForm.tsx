@@ -26,7 +26,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { CHECKBOX, FIELD_HINT, FIELD_INPUT, FIELD_LABEL } from '@/components/ui/page-shell'
 import { formatDuration, MINUTE_OPTIONS } from '@/lib/format/duration'
-import { formatDateInput, toDateInput } from './period'
+import { formatDateInput } from './period'
 import type { GrantDraft } from './types'
 
 const HOUR_STEPS = [1, 5, 10]
@@ -52,13 +52,15 @@ interface Props {
    * same day next year, the last one the route accepts (`maxPeriodDate`).
    */
   maxUntil: string
+  /** Earliest day, as `YYYY-MM-DD`: tomorrow, the first one the route accepts (`minPeriodDate`). */
+  minUntil: string
   /** The licence read: `null` while it loads, `true` when it failed (#1323). */
   tiersFailed?: boolean | null
   onRetryTiers?: () => void
   disabled?: boolean
 }
 
-export function GrantCreditForm({ draft, onChange, tiers, tiersFailed, onRetryTiers, maxUntil, disabled }: Props) {
+export function GrantCreditForm({ draft, onChange, tiers, tiersFailed, onRetryTiers, minUntil, maxUntil, disabled }: Props) {
   const t = useTranslations('Pages.AppUsers.credit')
   const locale = useLocale()
   const ids = useId()
@@ -182,7 +184,7 @@ export function GrantCreditForm({ draft, onChange, tiers, tiersFailed, onRetryTi
               className={FIELD_INPUT}
               type="date"
               value={draft.endsAt}
-              min={toDateInput(new Date())}
+              min={minUntil}
               max={maxUntil}
               onChange={(event) => set({ endsAt: event.target.value })}
             />

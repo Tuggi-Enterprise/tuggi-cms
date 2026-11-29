@@ -74,18 +74,11 @@ export function retryTargets(results: RunResult[], grantedIds: string[]): GrantT
 /**
  * Does the result have to say that the period was STACKED?
  *
- * `drive.apply_non_renewing_pass` adds the duration on top of live access, so the date the
- * operator picked and the date the tourist got are frequently different (BR-MONETIZACAO-065,
- * and the confirmation/result split of `DS-COMPONENTE-013`). The comparison is between the
- * two dates **as they are displayed**, not between instants: the route asks for a duration
- * in whole days counted from now, so the two instants almost never coincide, and comparing
- * instants would light the warning on every single grant. Card #333.
+ * The credit route forwards `stacked` from `drive.apply_non_renewing_pass`, the one writer that
+ * knows whether live access was there (BR-MONETIZACAO-065 item 4, `DS-COMPONENTE-013`). It used to
+ * be deduced by comparing the picked and the effective dates as displayed, and a duration rounded
+ * up to the next day lit "added to what was there" on grants that added to nothing (#1323).
  */
-export function periodWasStacked(
-  requestedEndsAt: string | null | undefined,
-  effectiveEndsAt: string | null | undefined,
-  toDisplayDate: (iso: string) => string
-): boolean {
-  if (!requestedEndsAt || !effectiveEndsAt) return false
-  return toDisplayDate(effectiveEndsAt) !== toDisplayDate(requestedEndsAt)
+export function periodWasStacked(envelope: { stacked?: unknown } | null | undefined): boolean {
+  return envelope?.stacked === true
 }

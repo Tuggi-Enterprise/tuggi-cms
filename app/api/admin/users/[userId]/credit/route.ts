@@ -24,6 +24,10 @@
  * 4. **BR-MONETIZACAO-017 is enforced here**, which is the divergence that rule names:
  *    the old handler took `subscription_end_date` straight from the body, accepted a
  *    date in the past, and accepted `null` — an indefinite grant, in silence.
+ * 5. **The period ends ON the picked day** (#1323). The writer takes whole days and adds
+ *    them to now, so the end keeps the hour of the grant. The duration is the number of
+ *    whole days that fit before the last second of the picked day: rounding up put the end
+ *    on the day after, and the screen then read that extra day as stacking.
  *
  * The route authenticates itself: `/api/*` is outside the proxy matcher, so `withAuth`
  * is the whole gate (`lib/auth-middleware.ts`), and it is the one that calls
@@ -67,6 +71,15 @@ export function maxPeriodEnd(from: Date): Date {
   const max = new Date(from.getTime())
   max.setFullYear(max.getFullYear() + MAX_PERIOD_YEARS)
   return max
+}
+
+/**
+ * Whole days from `now` that do not pass `endsAt`. `drive.apply_non_renewing_pass` takes days,
+ * not an instant, so `now + days` is the end the tourist gets when nothing is stacked: on the
+ * picked day, between the hour of the grant and its last second (no DST in the operator zone).
+ */
+export function periodDurationDays(endsAt: Date, now: Date): number {
+  return Math.floor((endsAt.getTime() - now.getTime()) / DAY_MS)
 }
 
 export const GET = withAuth<{ userId: string }>(
@@ -189,6 +202,9 @@ async function grantUntil(
   const now = new Date()
   if (endsAt.getTime() <= now.getTime()) return badRequest('until_past')
   if (endsAt.getTime() > maxPeriodEnd(now).getTime()) return badRequest('until_too_far')
+  // A day that ends before a whole day has passed is today: the writer cannot end a period
+  // on it, and the field starts tomorrow (`minPeriodDate`).
+  if (periodDurationDays(endsAt, now) < 1) return badRequest('until_past')
 
   // A uuid is a shape, not a licence. `drive.subscription_tiers` has Free, Premium and Pro
   // all active, so the shape check alone accepted a period on `free` — which writes a paid
@@ -214,7 +230,10 @@ async function grantUntil(
   // Two calls, in this order, with two different clients — one click for the operator.
   // The period is applied by its existing owner (service_role only), and the ledger row
   // is recorded afterwards by the operator's own client, so `granted_by` is a person.
-  const durationDays = Math.ceil((endsAt.getTime() - now.getTime()) / DAY_MS)
+  // Point 5 of the header: whole days that fit before `endsAt`, so `now + days` lands on the
+  // picked day, at the hour of the grant. The duration is counted from now as the act asks
+  // (BR-MONETIZACAO-017); what stacking does to the end is the writer's (BR-MONETIZACAO-065).
+  const durationDays = periodDurationDays(endsAt, now)
 
   const { data: applied, error: applyError } = await getSupabaseService()
     .schema('drive')
@@ -290,5 +309,11 @@ async function grantUntil(
     description: `Granted unlimited access until ${effectiveEndsAt} (source ${CMS_SOURCE}) to app user ${userId}.`,
   })
 
-  return NextResponse.json({ ...data, requested_ends_at: endsAt.toISOString() })
+  // `stacked` is the writer's own answer (BR-MONETIZACAO-065 item 4): the screen says "added to
+  // what was there" from this, never from comparing the two dates.
+  return NextResponse.json({
+    ...data,
+    requested_ends_at: endsAt.toISOString(),
+    stacked: applied?.stacked === true,
+  })
 }

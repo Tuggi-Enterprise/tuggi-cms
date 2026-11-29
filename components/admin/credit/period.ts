@@ -56,6 +56,14 @@ export function maxPeriodDate(now: Date = new Date()): string {
   return toDateInput(max)
 }
 
+/**
+ * The first day the field offers: tomorrow. The credit route asks the writer for whole days that
+ * fit before the end of the picked day, and today fits none, so it is refused as `until_past`.
+ */
+export function minPeriodDate(now: Date = new Date()): string {
+  return toDateInput(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))
+}
+
 /** The picked day as the operator reads it; empty while the field holds no date. */
 export function formatDateInput(value: string, locale: string): string {
   const date = parseDateInput(value)

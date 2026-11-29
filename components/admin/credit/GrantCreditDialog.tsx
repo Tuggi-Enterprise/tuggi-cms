@@ -41,7 +41,7 @@ import {
   type RunResult,
 } from './outcome'
 import { tierGrantsAccess } from '@/lib/credit/tiers'
-import { formatDateInput, maxPeriodDate, periodEndIso } from './period'
+import { formatDateInput, maxPeriodDate, minPeriodDate, periodEndIso } from './period'
 import type { EntitlementState, GrantDraft, GrantTarget } from './types'
 
 /** Above this many recipients the list no longer fits the modal without scrolling. */
@@ -99,6 +99,7 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
 
   // The field's value space, not an instant: `YYYY-MM-DD` of the last day the route accepts.
   const maxUntil = useMemo(() => maxPeriodDate(), [])
+  const minUntil = useMemo(() => minPeriodDate(), [])
   /** Every date on this screen is read the same way, and comparisons use this, not instants. */
   const displayDate = (iso: string): string => new Date(iso).toLocaleDateString(locale)
   /** The picked day, read in the operator's zone (`new Date('YYYY-MM-DD')` is UTC midnight). */
@@ -201,7 +202,10 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
   const composeIsValid =
     draft.grantType === 'minutes'
       ? totalMinutes > 0
-      : periodEndIso(draft.endsAt) !== null && draft.endsAt <= maxUntil && Boolean(draft.tierId)
+      : periodEndIso(draft.endsAt) !== null &&
+        draft.endsAt >= minUntil &&
+        draft.endsAt <= maxUntil &&
+        Boolean(draft.tierId)
 
   const needsTypedConfirmation = queue.length > TYPED_CONFIRMATION_THRESHOLD
   const confirmWord = t('batch.confirm_word')
@@ -279,11 +283,7 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
                 : // The result says what HAPPENED: the effective date, and — when the
                   // period stacked on live access — that it was added to what was there.
                   t(
-                    periodWasStacked(
-                      envelope.requested_ends_at,
-                      envelope.ends_at,
-                      displayDate
-                    )
+                    periodWasStacked(envelope)
                       ? 'result.granted_until_stacked'
                       : 'result.granted_until',
                     { date: envelope.ends_at ? displayDate(envelope.ends_at) : '' }
@@ -364,6 +364,7 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
             setTiersFailed(null)
             setTiersAttempt((n) => n + 1)
           }}
+          minUntil={minUntil}
           maxUntil={maxUntil}
         />
       ) : null}
