@@ -51,6 +51,8 @@ const GROUPS = [
   'app/[locale]/clients/layout.tsx',
   // #1320 lote 7b: the dashboard group (`my-clients`, `marketing/*`, the reports).
   'app/[locale]/dashboard/layout.tsx',
+  // #1320 lote 10: the last rail page whose window scrolled; now the rail sticks like the others.
+  'app/[locale]/finance/layout.tsx',
 ]
 
 test('the rail and the content stack below lg: full width, the 18/82 split only from lg', () => {
@@ -1149,4 +1151,20 @@ test('partner messages: the list in the dense table, the blocks in section cards
   // The writes are the ones of #1264.
   assert.match(source, /call\(`\$\{API\}\/\$\{id\}\/decision`, \{\s+method: 'POST'/)
   assert.match(source, /action === 'refuse' \|\| action === 'cancel' \? \{ action, reason \} : action === 'schedule' \? \{ action, local_send_at: sendAt \} : \{ action \}/)
+})
+
+/**
+ * #1320 lote 10: the six findings of the design's validation by image. Form only: the reads, the
+ * writes and the routes are the ones they were.
+ */
+test('the rail sticks at top-0 like the summary bar, so both start on the same line in every rail page', () => {
+  assert.match(shell.SIDEBAR_PANEL, /(^| )lg:sticky( |$)/)
+  assert.match(shell.SIDEBAR_PANEL, /(^| )lg:top-0( |$)/)
+  assert.match(shell.TOOLBAR, /(^| )lg:top-0( |$)/)
+  assert.doesNotMatch(shell.SIDEBAR_PANEL, /lg:top-24/, 'the offset made for a window that scrolls')
+  // What sits above the rail at rest (Header 3.5rem, PAGE lg:p-8 2rem, PAGE_ROW pt-6 1.5rem) plus 2rem of air.
+  assert.match(shell.SIDEBAR_PANEL, /lg:max-h-\[calc\(100vh-9rem\)\]/)
+  const finance = read('app/[locale]/finance/layout.tsx')
+  assert.match(finance, /hasModule\(MODULES\.FINANCE\)/, 'the gate of the module is still there')
+  assert.match(finance, /router\.replace\('\/dashboard'\)/)
 })

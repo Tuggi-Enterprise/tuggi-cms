@@ -14,6 +14,7 @@ import { useRouter } from '@/navigation'
 import { Header } from '@/components/ui/Header'
 import { useCmsUser } from '@/lib/hooks/useCmsUser'
 import { MODULES } from '@/lib/modules'
+import { GROUP_FRAME, GROUP_MAIN } from '@/components/ui/page-shell'
 
 export default function FinanceLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
@@ -26,10 +27,12 @@ export default function FinanceLayout({ children }: { children: React.ReactNode 
 
   if (!isLoading && !allowed) return null
 
+  // The frame of the POIs group: the window does not scroll, `main` does, so the rail sticks
+  // under the `Header` on the same line as the other pages (#1320).
   return (
-    <>
+    <div className={GROUP_FRAME}>
       <Header />
-      <main className="min-h-screen bg-gray-50/50 dark:bg-gray-950">{children}</main>
-    </>
+      <main className={GROUP_MAIN}>{children}</main>
+    </div>
   )
 }

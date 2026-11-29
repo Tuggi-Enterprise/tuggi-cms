@@ -54,9 +54,15 @@ export const DASHBOARD_PAGE = 'cms-width flex min-h-screen flex-col gap-4 bg-gra
 export const TOOL_CANVAS = 'overflow-hidden lg:h-[620px]'
 export const TOOL_MAP = 'relative h-[460px] min-w-0 lg:h-auto lg:flex-1'
 
-/** The glass card of the rail, with its own scroll on a monitor (`FinancePageContent`). */
+/**
+ * The glass card of the rail, with its own scroll on a monitor (`FinancePageContent`). Every page
+ * with a rail sits in `GROUP_FRAME`, where `main` scrolls under the `Header`, so the rail sticks at
+ * `top-0` like `TOOLBAR` and both start on the same line (#1320). The height is the window less
+ * what sits above the rail at rest (the 56 px `Header`, the `lg:p-8` of `PAGE` and the `pt-6` of
+ * `PAGE_ROW`, 7rem) and 2rem of air below it, so the foot of the rail is on screen before scrolling.
+ */
 export const SIDEBAR_PANEL =
-  'custom-scrollbar rounded-3xl border border-gray-200 bg-white/70 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/70 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto'
+  'custom-scrollbar rounded-3xl border border-gray-200 bg-white/70 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/70 lg:sticky lg:top-0 lg:max-h-[calc(100vh-9rem)] lg:overflow-y-auto'
 
 /**
  * Inside the rail card (`events/page.tsx`): the "Filtros" title, the icon-only reset that needs an
