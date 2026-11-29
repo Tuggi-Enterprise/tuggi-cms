@@ -1,8 +1,8 @@
 /**
  * The push campaign screens (#1318, BR-COMUNICACAO-019 item 12; #1319 spec-cms-reguas-de-push-2026-11
- * §10) painted in a browser with the API simulated: the list in the list frame of padrao-paginas-cms
- * §1 and the campaign in the record drawer of §2, at 1440 and 390 with no horizontal overflow of
- * the page and axe clean in light and dark, plus the behaviours of the ready lists (§8 and §10.8)
+ * §10) painted in a browser with the API simulated: the list in the full-width frame of
+ * padrao-paginas-cms §1.1 (#1320) and the campaign in the record drawer of §2, at 1440 and 390 with
+ * no horizontal overflow of the page and axe clean in light and dark, plus the behaviours of the ready lists (§8 and §10.8)
  * that need a DOM.
  *
  * Set PUSH_CAMPAIGN_SHOTS=<dir> to write the captures of the list and of one campaign of each kind.
@@ -82,7 +82,7 @@ async function openDrawer(page: Page, id: string, name: string) {
 }
 
 for (const width of [1440, 390]) {
-  test(`#1319 spec 10.8 item 1, BR-COMUNICACAO-019 12.k: the list in the list frame at ${width} px, two bands, no raw kind, ended never reads On`, async ({ mount, page }, testInfo) => {
+  test(`#1320 spec 10.8 item 1, BR-COMUNICACAO-019 12.k: the list at full width at ${width} px, two bands, no raw kind, ended never reads On`, async ({ mount, page }, testInfo) => {
     await page.setViewportSize({ width, height: 1000 })
     await mockApi(page)
     await mount(<PushCampaignListHarness />)
@@ -100,12 +100,19 @@ for (const width of [1440, 390]) {
     await expect(page.getByText('Com push ligado agora: 2.004 pessoas')).toBeVisible()
     await expect(page.locator('#root')).not.toContainText(/weekly_|ranking_|nearby_|fixed_text/)
 
-    // The rail: BellRing in the blue box beside the h1, the base, the volume note and the report link.
-    const icon = page.locator('aside svg.lucide-bell-ring')
-    await expect(icon).toHaveCount(1)
+    // No rail (padrao-paginas-cms 1.1): BellRing in the blue box beside the h1, in the summary bar.
+    await expect(page.locator('aside')).toHaveCount(0)
+    const icon = page.locator('svg.lucide-bell-ring').first()
     await expect(icon.locator('..')).toHaveClass(/bg-tuggi-blue\/10/)
-    await expect(page.getByText(/Não há teto de volume/)).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Ver todos os envios no relatório de push' })).toBeVisible()
+    const bar = page.locator('div.rounded-3xl', { has: h1 }).first()
+    await expect(bar.locator('svg.lucide-bell-ring')).toHaveCount(1)
+    await expect(bar.getByText('Com push ligado agora: 2.004 pessoas')).toBeVisible()
+    await expect(bar.getByText(/Todo push que o app manda sozinho/)).toBeVisible()
+    // The operator's order: the volume note and the report link on top, between the bar and the table.
+    const note = page.getByText(/Não há teto de volume/)
+    const reportLink = page.getByRole('link', { name: 'Ver todos os envios no relatório de push' })
+    await expect(note).toBeVisible()
+    await expect(reportLink).toBeVisible()
     // The summary bar: the total and "New campaign"; the table in a rounded-3xl panel.
     await expect(page.locator('span.text-2xl').getByText(String(LIST.campaigns.length), { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Nova régua' })).toBeVisible()
@@ -123,20 +130,26 @@ for (const width of [1440, 390]) {
     const band = page.getByRole('columnheader', { name: 'Dia e hora marcados' })
     expect(await band.evaluate((el) => getComputedStyle(el).textTransform)).toBe('uppercase')
 
-    const rail = await page.locator('aside').first().boundingBox()
     const table = await panel.boundingBox()
+    const barBox = await bar.boundingBox()
+    const noteBox = await note.boundingBox()
+    const linkBox = await reportLink.boundingBox()
+    for (const above of [noteBox, linkBox]) {
+      expect((barBox?.y ?? 0) + (barBox?.height ?? 0)).toBeLessThanOrEqual(above?.y ?? 0)
+      expect((above?.y ?? 0) + (above?.height ?? 0)).toBeLessThanOrEqual(table?.y ?? 0)
+    }
     if (width === 1440) {
-      expect(Math.abs((rail?.width ?? 0) - 248)).toBeLessThanOrEqual(2)
-      expect((table?.x ?? 0)).toBeGreaterThan((rail?.x ?? 0) + (rail?.width ?? 0))
+      // The table takes the page's width: 1440 less the p-8 on each side.
+      expect(Math.abs((table?.width ?? 0) - 1376)).toBeLessThanOrEqual(2)
+      expect(Math.abs((barBox?.width ?? 0) - 1376)).toBeLessThanOrEqual(2)
     } else {
-      // The rail stacks above the content and the table scrolls inside its own box.
-      expect((rail?.y ?? 0) + (rail?.height ?? 0)).toBeLessThanOrEqual(table?.y ?? 0)
+      // The table scrolls inside its own box.
       const scroller = page.getByRole('region', { name: 'Réguas de push, com enviados e abertos dos últimos 7 dias' })
       expect(await scroller.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
     }
     await noPageOverflow(page)
     await axeClean(page)
-    await shot(page, testInfo, `lote1-lista-${width}.png`)
+    await shot(page, testInfo, `lote2b-lista-${width}.png`)
   })
 
   test(`#1319 spec 10.8 items 5 and 7, BR-COMUNICACAO-019 12.b: the Thursday drawer at ${width} px, four tabs, every section`, async ({ mount, page }, testInfo) => {

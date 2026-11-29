@@ -23,6 +23,12 @@ export const PAGE = 'cms-width flex min-h-screen flex-col bg-gray-50 p-6 dark:bg
 export const PAGE_ROW = 'flex flex-1 flex-col gap-8 pt-6 lg:flex-row'
 export const SIDEBAR = 'w-full flex-shrink-0 lg:w-[18%]'
 export const MAIN = 'w-full min-w-0 lg:w-[82%]'
+/**
+ * Full-width frame (section 1.1): the one child of `PAGE` on a page with no rail, `PAGE_ROW`
+ * without the row. A rail exists only with filters or navigation inside; title, description,
+ * figures and links go in the summary bar ("Escolha da moldura pelo contexto").
+ */
+export const PAGE_COLUMN = 'flex flex-1 flex-col pt-6'
 
 /** The glass card of the rail, with its own scroll on a monitor (`FinancePageContent`). */
 export const SIDEBAR_PANEL =

@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Search, ChevronLeft, ChevronRight, Plus, Eye, Edit2, Trash2, AlertCircle, Users, Shield, UserCheck, Filter, RotateCcw } from 'lucide-react'
+import { Search, ChevronLeft, ChevronRight, Plus, Eye, Edit2, Trash2, AlertCircle, Users, Shield, UserCheck, RotateCcw, UserCog } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { CmsUser } from '@/lib/supabase'
@@ -9,14 +9,10 @@ import { cn } from '@/lib/utils'
 import {
   CLEAR_FILTERS,
   ICON_BOX,
-  MAIN,
-  PAGE_ROW,
+  PAGE_COLUMN,
+  PRIMARY_ACTION,
   SEARCH_INPUT,
-  SIDEBAR,
-  SIDEBAR_HEADING,
-  SIDEBAR_PANEL,
   SIDEBAR_SELECT,
-  SIDEBAR_TITLE,
   TOOLBAR,
   TOOLBAR_COUNT,
   TOOLBAR_LABEL,
@@ -105,93 +101,20 @@ export function UsersListAdmin({ onCreateNew }: UsersListAdminProps) {
 
   const clearFilters = () => { setSearch(''); setRole('all'); setIsActive('all'); }
 
+  const filtered = search !== '' || role !== 'all' || isActive !== 'all'
+
   return (
-    <div className={cn(PAGE_ROW, 'animate-in fade-in duration-500')}>
-      {/* Rail: the list frame of /pois (page-shell.ts) */}
-      <div className={SIDEBAR}>
-        <div className={SIDEBAR_PANEL}>
-          <div className="p-6">
-            <div className="flex items-center justify-between mb-6">
-              <div className="flex items-center gap-3">
-                <div className={ICON_BOX}>
-                  <Filter className="h-5 w-5 text-tuggi-blue" />
-                </div>
-                <h2 className={SIDEBAR_TITLE}>
-                  Filters
-                </h2>
+    // Full width with a filter row (padrao-paginas-cms 1.1, line 5): the CMS team fits in one
+    // screen and has a search and two selects, which a row under the bar holds without a rail.
+    <div className={cn(PAGE_COLUMN, 'animate-in fade-in duration-500')}>
+      {/* Stats Summary Bar */}
+      <div className={cn(TOOLBAR, 'mb-6')}>
+        <div className={TOOLBAR_ROW}>
+          <div className="flex flex-wrap items-center gap-x-8 gap-y-3 pl-2">
+            <div className="flex items-center gap-3">
+              <div className={ICON_BOX}>
+                <UserCog className="h-5 w-5 text-tuggi-blue" aria-hidden="true" />
               </div>
-              {(search || role !== 'all' || isActive !== 'all') && (
-                <button
-                  onClick={clearFilters}
-                  className={CLEAR_FILTERS}
-                  title="Clear All"
-                  aria-label="Clear All"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-
-            {/* Search Bar */}
-            <div className="mb-6">
-              <div className="relative group">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Search className="h-4 w-4 text-gray-400 group-focus-within:text-tuggi-blue transition-colors" />
-                </div>
-                <input
-                  type="text"
-                  placeholder="Search Users..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className={SEARCH_INPUT}
-                />
-              </div>
-            </div>
-
-            {/* Filters List */}
-            <div className="space-y-5">
-              <div>
-                <h3 className={SIDEBAR_HEADING}>Access Role</h3>
-                <div className="space-y-2">
-                  <select
-                    value={role}
-                    onChange={(e) => setRole(e.target.value as any)}
-                    className={SIDEBAR_SELECT}
-                  >
-                    <option value="all">All Roles</option>
-                    <option value="admin">Admin</option>
-                    <option value="client">Client</option>
-                    <option value="editor">Editor</option>
-                    <option value="viewer">Viewer</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <h3 className={SIDEBAR_HEADING}>Status</h3>
-                <div className="space-y-2">
-                  <select
-                    value={isActive}
-                    onChange={(e) => setIsActive(e.target.value as any)}
-                    className={SIDEBAR_SELECT}
-                  >
-                    <option value="all">All Status</option>
-                    <option value="true">Active Only</option>
-                    <option value="false">Locked Only</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Content Column */}
-      <div className={MAIN}>
-        {/* Stats Summary Bar */}
-        <div className={TOOLBAR}>
-          <div className={TOOLBAR_ROW}>
-            <div className="flex items-center gap-8 pl-2">
               <div className="flex flex-col">
                 <h1 className={TOOLBAR_LABEL}>Total Users</h1>
                 <div className="flex items-center gap-2">
@@ -199,28 +122,71 @@ export function UsersListAdmin({ onCreateNew }: UsersListAdminProps) {
                   <div className="w-1.5 h-1.5 rounded-full bg-tuggi-blue animate-pulse" />
                 </div>
               </div>
-
-              <div className="h-8 w-px bg-gray-200 dark:bg-gray-800" />
-
-              <div className="flex items-center gap-4">
-                <button
-                  onClick={onCreateNew}
-                  className="flex items-center gap-2 px-5 py-2.5 rounded-2xl font-semibold text-xs bg-tuggi-blue text-white hover:bg-tuggi-blue/90 shadow-lg shadow-tuggi-blue/20 transition-all duration-300"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  New User
-                </button>
-              </div>
             </div>
+            <div className="hidden h-8 w-px bg-gray-200 dark:bg-gray-800 lg:block" aria-hidden="true" />
+            <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Workspace Management</p>
+          </div>
 
-            <div className="flex items-center gap-3 pr-2">
-              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest px-4">Workspace Management</p>
-            </div>
+          <div className="flex flex-wrap items-center gap-4 pr-2">
+            <button type="button" onClick={onCreateNew} className={PRIMARY_ACTION}>
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              New User
+            </button>
           </div>
         </div>
+      </div>
 
-        {/* Content Table */}
-        <div className="bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl rounded-3xl border border-gray-200 dark:border-gray-800 shadow-2xl shadow-black/5 overflow-hidden">
+      {/* Filter row: search, role and status, the reset at the end once a filter is on */}
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <div className="relative w-full sm:w-72">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500"
+            aria-hidden="true"
+          />
+          <input
+            type="text"
+            placeholder="Search Users..."
+            aria-label="Search Users..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className={SEARCH_INPUT}
+          />
+        </div>
+        <label className="sr-only" htmlFor="cms-users-role">Access Role</label>
+        <select
+          id="cms-users-role"
+          value={role}
+          onChange={(e) => setRole(e.target.value as any)}
+          className={cn(SIDEBAR_SELECT, 'w-auto min-w-[160px]')}
+        >
+          <option value="all">All Roles</option>
+          <option value="admin">Admin</option>
+          <option value="client">Client</option>
+          <option value="editor">Editor</option>
+          <option value="viewer">Viewer</option>
+        </select>
+        <label className="sr-only" htmlFor="cms-users-status">Status</label>
+        <select
+          id="cms-users-status"
+          value={isActive}
+          onChange={(e) => setIsActive(e.target.value as any)}
+          className={cn(SIDEBAR_SELECT, 'w-auto min-w-[160px]')}
+        >
+          <option value="all">All Status</option>
+          <option value="true">Active Only</option>
+          <option value="false">Locked Only</option>
+        </select>
+        {filtered && (
+          <button type="button" onClick={clearFilters} className={CLEAR_FILTERS} title="Clear All" aria-label="Clear All">
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      {/* Content Table */}
+      <div className="bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl rounded-3xl border border-gray-200 dark:border-gray-800 shadow-2xl shadow-black/5 overflow-hidden">
+        {/* The table scrolls inside its panel at 390; the page never does. */}
+        <div className="overflow-x-auto">
           <table className="w-full text-left">
             <thead>
               <tr className="bg-gray-50/50 dark:bg-gray-800/50 border-b border-gray-100 dark:border-gray-800">
@@ -289,30 +255,30 @@ export function UsersListAdmin({ onCreateNew }: UsersListAdminProps) {
             </tbody>
           </table>
         </div>
-
-        {/* Pagination bar */}
-        {pagination.pages > 1 && (
-          <div className="flex flex-col md:flex-row items-center justify-between gap-6 py-10 font-sans">
-            <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest">Rendering {users.length} of {pagination.total} account records</p>
-            <div className="flex items-center gap-2">
-              <button onClick={() => fetchUsers(page - 1)} disabled={page === 1} className="p-3 bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl disabled:opacity-20 hover:shadow-lg transition-all"><ChevronLeft className="w-4 h-4 text-gray-400" /></button>
-              <div className="flex gap-1.5">
-                {[...Array(pagination.pages)].map((_, i) => (
-                  <button
-                    key={i}
-                    onClick={() => fetchUsers(i + 1)}
-                    className={cn(
-                      "w-10 h-10 rounded-2xl font-bold text-xs transition-all",
-                      page === i + 1 ? "bg-tuggi-blue text-white shadow-lg" : "bg-white text-gray-500 hover:bg-gray-50"
-                    )}
-                  >{i + 1}</button>
-                ))}
-              </div>
-              <button onClick={() => fetchUsers(page + 1)} disabled={page === pagination.pages} className="p-3 bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl disabled:opacity-20 hover:shadow-lg transition-all"><ChevronRight className="w-4 h-4 text-gray-400" /></button>
-            </div>
-          </div>
-        )}
       </div>
+
+      {/* Pagination bar */}
+      {pagination.pages > 1 && (
+        <div className="flex flex-col md:flex-row items-center justify-between gap-6 py-10 font-sans">
+          <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest">Rendering {users.length} of {pagination.total} account records</p>
+          <div className="flex items-center gap-2">
+            <button onClick={() => fetchUsers(page - 1)} disabled={page === 1} className="p-3 bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl disabled:opacity-20 hover:shadow-lg transition-all"><ChevronLeft className="w-4 h-4 text-gray-400" /></button>
+            <div className="flex gap-1.5">
+              {[...Array(pagination.pages)].map((_, i) => (
+                <button
+                  key={i}
+                  onClick={() => fetchUsers(i + 1)}
+                  className={cn(
+                    "w-10 h-10 rounded-2xl font-bold text-xs transition-all",
+                    page === i + 1 ? "bg-tuggi-blue text-white shadow-lg" : "bg-white text-gray-500 hover:bg-gray-50"
+                  )}
+                >{i + 1}</button>
+              ))}
+            </div>
+            <button onClick={() => fetchUsers(page + 1)} disabled={page === pagination.pages} className="p-3 bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-2xl disabled:opacity-20 hover:shadow-lg transition-all"><ChevronRight className="w-4 h-4 text-gray-400" /></button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

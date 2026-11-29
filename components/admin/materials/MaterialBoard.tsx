@@ -17,18 +17,13 @@
  * `orders` array, so no arrangement of props can make the figures count one set and the columns
  * another.
  *
- * ── THE PAGE SITS IN THE GRID THE REST OF THE CMS SITS IN ──────────────────────────────────
+ * ── FULL WIDTH, NO RAIL (#1320) ────────────────────────────────────────────────────────────
  *
- * `/admin/clients`, `/places` and `/events` all draw the same shell: an 18% rail on the left,
- * sticky under the header, and 82% of content whose title bar is a rounded card that sticks to
- * the top. This screen was the one that did not — a bare `h1` on the grey background — and it
- * read as a page from another product. The shell here is that one, token for token
- * (`DirectoryFilterRail`, `ClientDirectory`), because a second set of paddings and radii would
- * be a second design system.
- *
- * BELOW `lg` THE RAIL IS NOT A RAIL — 18% of a phone is 70px. The figures panel moves above the
- * board instead, which is the same answer `DirectoryFilterRail` gives with its sheet, minus the
- * portal: there is nothing to interact with here, only numbers to read.
+ * A board is line 7 of the frame choice in docs/design/padrao-paginas-cms.md: the columns need
+ * the width, and the only thing a rail here ever carried was the figures, which are numbers to
+ * read and nothing to filter. So the page is `PAGE` with `PAGE_COLUMN` (section 1.1): the summary
+ * bar with the title, the count of cards on the board and the search, the figures in one row
+ * right under it, at every width, then the town table and the board.
  */
 
 import { useCallback, useMemo, useState } from 'react'
@@ -44,8 +39,19 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core'
+import { Package, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { MAIN, SIDEBAR } from '@/components/ui/page-shell'
+import {
+  ICON_BOX,
+  PAGE,
+  PAGE_COLUMN,
+  SEARCH_INPUT,
+  SECONDARY_ACTION,
+  TOOLBAR,
+  TOOLBAR_COUNT,
+  TOOLBAR_LABEL,
+  TOOLBAR_ROW,
+} from '@/components/ui/page-shell'
 import { cn } from '@/lib/utils'
 import { MaterialCard } from '@/components/admin/materials/MaterialCard'
 import {
@@ -140,102 +146,103 @@ export function MaterialBoard({
   }
 
   return (
-    <div className="cms-width flex min-h-screen flex-col bg-gray-50 p-4 dark:bg-gray-950 lg:p-8">
-      <div className="flex flex-1 flex-col gap-6 pt-2 lg:flex-row lg:gap-8 lg:pt-6">
-        {/* ── The rail: the numbers, read without moving the eye off the board ───────────── */}
-        <div className={cn(SIDEBAR, 'hidden lg:block')}>
-          {!loading && (
-            <div className="sticky top-24">
-              <MaterialFigures summary={summary} truncated={truncated} />
-            </div>
-          )}
-        </div>
-
-        {/* ── The queue ─────────────────────────────────────────────────────────────────── */}
-        {/* `w-full` under `lg`: `18% + 82% + gap-8 + p-8` is wider than a phone, and the
-            remainder was the board hanging off the right edge of the screen. */}
-        <div className={MAIN}>
-          <div className="sticky top-0 z-30 mb-4 rounded-3xl border border-gray-200 bg-white/80 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/80 lg:mb-8">
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3 lg:gap-4 lg:p-4">
-              <div className="lg:pl-2">
-                <h1 className="text-lg font-semibold tracking-tight text-gray-900 dark:text-white lg:text-xl">
-                  {t('title')}
-                </h1>
-                <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('subtitle')}</p>
+    <div className={PAGE}>
+      <div className={PAGE_COLUMN}>
+        {/* ── The bar: what the page is, how many cards are on the board, the search ──────── */}
+        <div className={cn(TOOLBAR, 'mb-6')}>
+          <div className={TOOLBAR_ROW}>
+            <div className="flex flex-wrap items-center gap-x-8 gap-y-3 pl-2">
+              <div className="flex items-center gap-3">
+                <div className={ICON_BOX}>
+                  <Package className="h-5 w-5 text-tuggi-blue" aria-hidden="true" />
+                </div>
+                <div className="flex flex-col">
+                  <h1 className={TOOLBAR_LABEL}>{t('title')}</h1>
+                  <span className={TOOLBAR_COUNT}>
+                    {loading ? '\u00a0' : truncated ? t('atLeast', { count: visible.length }) : visible.length}
+                  </span>
+                </div>
               </div>
+              <div className="hidden h-8 w-px bg-gray-200 dark:bg-gray-800 lg:block" aria-hidden="true" />
+              <p className="max-w-md text-[11px] leading-relaxed text-gray-600 dark:text-gray-400">{t('subtitle')}</p>
+            </div>
 
-              <div className="flex flex-wrap items-center gap-2 lg:gap-3">
-                <label htmlFor="material-search" className="sr-only">
-                  {t('searchLabel')}
-                </label>
+            <div className="flex w-full flex-wrap items-center gap-3 pr-2 sm:w-auto">
+              <label htmlFor="material-search" className="sr-only">
+                {t('searchLabel')}
+              </label>
+              <div className="relative w-full sm:w-72">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500"
+                  aria-hidden="true"
+                />
                 <input
                   id="material-search"
                   type="search"
                   value={term}
                   onChange={(event) => setTerm(event.target.value)}
                   placeholder={t('searchPlaceholder')}
-                  className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:ring-2 focus:ring-tuggi-blue/30 dark:border-gray-700 dark:bg-gray-800 dark:text-white sm:w-64"
+                  className={SEARCH_INPUT}
                 />
-                <Button type="button" variant="outline" onClick={onReload} disabled={loading}>
-                  {t('reload')}
-                </Button>
               </div>
+              <button type="button" onClick={onReload} disabled={loading} className={cn(SECONDARY_ACTION, 'disabled:opacity-50')}>
+                {t('reload')}
+              </button>
             </div>
           </div>
-
-          {loading ? (
-            <p role="status" className="p-8 text-center text-sm text-gray-500 dark:text-gray-400">
-              {t('loading')}
-            </p>
-          ) : (
-            <>
-              {/* Below `lg` the rail is hidden, so the same panel rides above the board. */}
-              <div className="mb-6 lg:hidden">
-                <MaterialFigures summary={summary} truncated={truncated} />
-              </div>
-
-              {truncated && (
-                <p
-                  role="status"
-                  className="mb-4 rounded-2xl border border-gray-200 bg-white/70 p-3 text-sm text-gray-900 dark:border-gray-800 dark:bg-gray-900/70 dark:text-gray-200"
-                >
-                  {t('truncated')}
-                </p>
-              )}
-
-              <MaterialDestinations summary={summary} />
-
-              <p className="mb-2 text-[11px] leading-snug text-gray-500 dark:text-gray-400">
-                {t('dragHint')}
-              </p>
-
-              <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd}>
-                {/* The board scrolls sideways inside its own container; the page never does. */}
-                <div className="flex gap-3 overflow-x-auto pb-4">
-                  {MATERIAL_COLUMNS.map((column) => (
-                    <DroppableColumn key={column} id={column} count={columns[column].length}>
-                      {columns[column].map((order) => (
-                        <DraggableCard
-                          key={order.id}
-                          order={order}
-                          locale={locale}
-                          busy={busy}
-                          onMove={onMove}
-                          refusal={refusal?.id === order.id ? refusal.message : null}
-                        />
-                      ))}
-                      {columns[column].length === 0 && (
-                        <p className="px-1 py-4 text-xs text-gray-500 dark:text-gray-400">
-                          {term ? t('emptyFiltered') : t('empty')}
-                        </p>
-                      )}
-                    </DroppableColumn>
-                  ))}
-                </div>
-              </DndContext>
-            </>
-          )}
         </div>
+
+        {loading ? (
+          <p role="status" className="p-8 text-center text-sm text-gray-500 dark:text-gray-400">
+            {t('loading')}
+          </p>
+        ) : (
+          <>
+            {/* The figures right under the bar, in one row at every width (no rail: nothing to
+                filter here, padrao-paginas-cms 1.1 line 7). */}
+            <MaterialFigures summary={summary} truncated={truncated} />
+
+            {truncated && (
+              <p
+                role="status"
+                className="mb-4 rounded-2xl border border-gray-200 bg-white/70 p-3 text-sm text-gray-900 dark:border-gray-800 dark:bg-gray-900/70 dark:text-gray-200"
+              >
+                {t('truncated')}
+              </p>
+            )}
+
+            <MaterialDestinations summary={summary} />
+
+            <p className="mb-2 text-[11px] leading-snug text-gray-500 dark:text-gray-400">
+              {t('dragHint')}
+            </p>
+
+            <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd}>
+              {/* The board scrolls sideways inside its own container; the page never does. */}
+              <div className="flex gap-3 overflow-x-auto pb-4">
+                {MATERIAL_COLUMNS.map((column) => (
+                  <DroppableColumn key={column} id={column} count={columns[column].length}>
+                    {columns[column].map((order) => (
+                      <DraggableCard
+                        key={order.id}
+                        order={order}
+                        locale={locale}
+                        busy={busy}
+                        onMove={onMove}
+                        refusal={refusal?.id === order.id ? refusal.message : null}
+                      />
+                    ))}
+                    {columns[column].length === 0 && (
+                      <p className="px-1 py-4 text-xs text-gray-500 dark:text-gray-400">
+                        {term ? t('emptyFiltered') : t('empty')}
+                      </p>
+                    )}
+                  </DroppableColumn>
+                ))}
+              </div>
+            </DndContext>
+          </>
+        )}
       </div>
     </div>
   )

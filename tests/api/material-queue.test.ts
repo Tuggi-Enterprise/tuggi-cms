@@ -327,16 +327,22 @@ test('the card reaches the contract and the QR, and both know the way back', () 
   assert.ok(pt.Materials.card.contract, 'sem rótulo do contrato')
 })
 
-test('the screen sits in the same grid as the rest of the CMS', () => {
+test('#1320: the board is full width, the figures sit under the bar, never in a rail', () => {
   const board = code('components/admin/materials/MaterialBoard.tsx')
-  // The rail and the content column, the same split `/admin/clients` and `/places` draw…
-  assert.match(board, /w-\[18%\]/)
-  assert.match(board, /lg:w-\[82%\]/)
-  // …and the sticky rounded title bar over the content.
-  assert.match(board, /sticky top-0 z-30 mb-4 rounded-3xl/)
-  // Below `lg` the rail is not a rail: the same panel rides above the board.
-  assert.match(board, /lg:hidden/)
+  // padrao-paginas-cms 1.1: PAGE with PAGE_COLUMN, nothing of the rail frame left.
+  assert.match(board, /<div className=\{PAGE\}>\s*<div className=\{PAGE_COLUMN\}>/)
+  assert.doesNotMatch(board, /\bSIDEBAR\b|\bMAIN\b|w-\[(18|82)%\]/)
+  // One figures panel at every width: the copy hidden on a monitor and the one hidden on a phone
+  // were the rail's two halves.
+  assert.equal(board.match(/<MaterialFigures /g)?.length, 1)
+  assert.doesNotMatch(board, /lg:hidden|hidden lg:block[^"]*"[^>]*>\s*\{!loading/)
+  // The search stays in the bar, with its label.
+  assert.match(board, /htmlFor="material-search"/)
+  assert.match(board, /className=\{SEARCH_INPUT\}/)
   assert.ok(pt.Materials.subtitle, 'sem subtítulo na barra')
+  // The figures are a row, not a stack.
+  const summary = code('components/admin/materials/MaterialSummary.tsx')
+  assert.match(summary, /lg:grid-cols-5/)
 })
 
 test('the esteira stays pt-only — #408', () => {

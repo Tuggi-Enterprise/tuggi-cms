@@ -61,8 +61,9 @@ function AdminUsersContent() {
     return null
   }
 
-  // The list frame of the CMS (docs/design/padrao-paginas-cms.md section 1): no Container frame and no
-  // breadcrumb bar, the `Header` is the way around and the `h1` is the label of the summary bar.
+  // The full-width list of the CMS (docs/design/padrao-paginas-cms.md section 1.1): no Container frame,
+  // no breadcrumb bar and no rail; the `Header` is the way around and the `h1` is the label of the
+  // summary bar. `UsersListAdmin` brings `PAGE_COLUMN`, the one child of `PAGE`.
   return (
     <div className={PAGE}>
       <UsersListAdmin

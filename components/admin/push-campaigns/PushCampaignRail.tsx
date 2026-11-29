@@ -4,7 +4,7 @@
  * The rail of the campaign drawer (#1318; spec 3.7, 10.5): the live preview of the field focused last,
  * "send me a test" with exactly what the preview shows, and the last 7 days read from the same
  * list row as `/admin/push-campaigns`, so list and drawer never disagree. A column of the record,
- * not a landmark: the drawer is one dialog, and the list behind already has its rail.
+ * not a landmark: the drawer is one dialog.
  */
 
 import { useState } from 'react'
