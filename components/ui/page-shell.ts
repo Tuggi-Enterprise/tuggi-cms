@@ -1,0 +1,91 @@
+/**
+ * The classes of a CMS work page, one owner for each string of docs/design/padrao-paginas-cms.md
+ * (#1319): the list frame (section 1), the record drawer (section 2) and what every page shares
+ * (section 0). The strings are copied from the reference pages as they are, with the three changes
+ * the document names (gray-500 text, `accent-tuggi-blue`, `text-primary-800` on light ground) and
+ * the `dark:` pair §0 asks of every color, which the section title, label, hint and error of the
+ * record lacked: `gray-500` on the dark card measures 3.6:1 (axe, #1319).
+ *
+ * Born with what the push campaigns use; the next page that migrates adds what it needs, copied
+ * from the reference, instead of writing the string by hand. The dense table stays in
+ * `dense-table.tsx` (DS-COMPONENTE-081) and the drawer frame in `RecordShell` and `RecordTabs`.
+ */
+
+/** List frame: the page, the row of rail and content, the rail and the content (`pois/page.tsx`, `lg:` from `FinancePageContent`). */
+export const PAGE = 'cms-width flex min-h-screen flex-col bg-gray-50 p-6 dark:bg-gray-950 lg:p-8'
+export const PAGE_ROW = 'flex flex-1 flex-col gap-8 pt-6 lg:flex-row'
+export const SIDEBAR = 'w-full flex-shrink-0 lg:w-[18%]'
+export const MAIN = 'w-full min-w-0 lg:w-[82%]'
+
+/** The glass card of the rail, with its own scroll on a monitor (`FinancePageContent`). */
+export const SIDEBAR_PANEL =
+  'custom-scrollbar rounded-3xl border border-gray-200 bg-white/70 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/70 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto'
+
+/** The panel around a dense table (`ClientProfitabilityTable`); the caller adds `overflow-hidden`. */
+export const PANEL =
+  'rounded-3xl border border-gray-200 bg-white/70 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/70'
+
+/** The summary bar on top of the content (`events/page.tsx`), its small label and its total. */
+export const TOOLBAR =
+  'mb-8 rounded-3xl border border-gray-200 bg-white/80 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/80 lg:sticky lg:top-0 lg:z-30'
+export const TOOLBAR_LABEL = 'mb-1 block text-[10px] font-bold uppercase leading-none tracking-widest text-gray-500 dark:text-gray-400'
+export const TOOLBAR_COUNT = 'text-2xl font-bold leading-none text-gray-900 dark:text-white'
+
+/** The blue square around the menu icon of the page (`FinancePageContent`). */
+export const ICON_BOX = 'rounded-xl bg-tuggi-blue/10 p-2'
+
+/** Title and description of a page whose `h1` sits in the rail (`FinancePageContent`). */
+export const PAGE_TITLE = 'min-w-0 text-xl font-semibold tracking-tight text-gray-900 dark:text-white'
+export const PAGE_SUBTITLE = 'mt-3 text-[11px] leading-relaxed text-gray-600 dark:text-gray-400'
+
+/** A tag on a card or a row (`events/page.tsx` `renderCard`), dark blue ink on light ground (DS-COR-002). */
+export const TAG =
+  'rounded-full border border-tuggi-blue/10 bg-tuggi-blue/5 px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-primary-800 dark:text-tuggi-blue'
+
+/** The state pill (`events/page.tsx` `statusPill`): `base` plus one tone, joined with `cn`. */
+export const STATUS_PILL = {
+  base: 'rounded-lg border px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest',
+  on: 'border-green-500/20 bg-green-500/10 text-green-700 dark:text-green-400',
+  scheduled: 'border-tuggi-blue/20 bg-tuggi-blue/10 text-primary-800 dark:text-tuggi-blue',
+  off: 'border-gray-200 bg-gray-100 text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300',
+} as const
+
+/** The main action of the summary bar (`events/page.tsx`, "Novo evento"). */
+export const PRIMARY_ACTION =
+  'flex items-center gap-2 px-5 py-2.5 rounded-2xl font-semibold text-xs bg-tuggi-blue text-white hover:bg-tuggi-blue/90 shadow-lg shadow-tuggi-blue/20 transition-all duration-300'
+/** Save in a form (`EntityManagementDrawer`). */
+export const SAVE_ACTION =
+  'inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded-xl text-white bg-tuggi-blue hover:bg-tuggi-blue/90 shadow-lg shadow-tuggi-blue/20 disabled:opacity-50 transition-all'
+/** Cancel, discard, retry (`EntityManagementDrawer`). */
+export const SECONDARY_ACTION =
+  'px-4 py-2 border border-gray-300 dark:border-gray-600 text-sm font-medium rounded-xl text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors'
+
+/** Empty and loading in a list (`pois/page.tsx`), and the spinner inside it. */
+export const STATE_PANEL =
+  'bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl rounded-3xl border border-gray-200 dark:border-gray-800 p-16 text-center'
+export const SPINNER = 'animate-spin rounded-full h-12 w-12 border-b-2 border-tuggi-blue'
+/** A read that failed, with `role="alert"` and a retry (`FinancePageContent` shape). */
+export const ERROR_PANEL = 'rounded-3xl border border-red-200 bg-red-50 px-5 py-6 dark:border-red-900 dark:bg-red-950/40'
+
+/** The record drawer: the veil and the panel (`AppUserDrawer`). Dialogs open inside the veil. */
+export const DRAWER_OVERLAY = 'fixed inset-0 z-[100] flex justify-end bg-black/50 backdrop-blur-sm'
+export const DRAWER_PANEL = 'w-full lg:w-[85vw] shadow-2xl animate-in slide-in-from-right duration-300'
+
+/** A section of a record and its title (`PlaceFormModal` `sectionCard`, `sectionTitle`). */
+export const SECTION_CARD = 'bg-white dark:bg-gray-800/40 rounded-2xl p-6 border border-gray-100 dark:border-gray-700/50 shadow-sm'
+export const SECTION_TITLE = 'text-xs font-black text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-5 flex items-center gap-2'
+
+/**
+ * The field of a record (`PlaceFormModal` `fieldLabel`, `fieldInput`). The invalid look is added
+ * with `cn(FIELD_INPUT, FIELD_INPUT_INVALID)`, never by string concatenation: the order of the CSS
+ * would decide which border wins.
+ */
+export const FIELD_LABEL = 'block text-[10px] font-black text-gray-500 dark:text-gray-400 uppercase tracking-tighter mb-1.5 ml-1'
+export const FIELD_INPUT =
+  'w-full px-4 py-3 bg-gray-50 dark:bg-gray-900/50 border border-transparent rounded-xl focus:bg-white dark:focus:bg-gray-900 focus:ring-2 focus:ring-tuggi-blue transition-all dark:text-white font-medium outline-none'
+export const FIELD_INPUT_INVALID = 'border-red-600 bg-red-50/50 focus:ring-red-600'
+export const FIELD_HINT = 'mt-1 ml-1 text-xs text-gray-500 dark:text-gray-400'
+export const FIELD_ERROR = 'mt-1 ml-1 text-xs text-red-700 dark:text-red-400'
+
+/** Native checkbox and radio, painted blue without a forms plugin. */
+export const CHECKBOX = 'h-4 w-4 rounded border-gray-300 accent-tuggi-blue'

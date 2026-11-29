@@ -2,44 +2,53 @@
 
 /**
  * The list of push campaigns, `/admin/push-campaigns` (#1318, BR-COMUNICACAO-019 12 and 12.k;
- * spec-cms-reguas-de-push-2026-11 §2).
+ * spec-cms-reguas-de-push-2026-11 §2 and §10.2), in the list frame of padrao-paginas-cms §1.
  *
- * Two bands, scheduled then act, one row per campaign with its status, when it goes out and the
- * sends and opens of the last 7 days. The whole row opens the campaign; keyboard and screen reader
- * use the link of the name. No switch here: turning on and off lives on the page, where the warning
- * of the requested campaigns and the audience volume are.
+ * Rail with the title, the audience base and the volume note; summary bar with the total and "New
+ * campaign"; the dense table in a panel, two bands (scheduled then act), one row per campaign with
+ * its status, when it goes out and the sends and opens of the last 7 days. A row opens the campaign
+ * in a drawer over the list (`?editId=<id>`, `?mode=new`); keyboard and screen reader use the link
+ * of the name. No switch here: on and off live in the drawer, beside the warning of the requested
+ * campaigns and the audience volume.
  */
 
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { useLocale, useTranslations } from 'next-intl'
-import { AlertCircle, BellRing, Loader2, Plus } from 'lucide-react'
+import { BellRing, Plus, RefreshCw } from 'lucide-react'
 import { Link, useRouter } from '@/navigation'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Container } from '@/components/ui/Container'
-import { DIM } from '@/components/ui/dense-table'
-import { PageHeader } from '@/components/ui/PageHeader'
+import { cn } from '@/lib/utils'
+import { CELL, DIM, DenseTableScroller, HEAD_SOLO, HEAD_SOLO_NUM, NUM, ROW_HEAD } from '@/components/ui/dense-table'
 import {
-  LIST_ROW_LINK,
-  LIST_TABLE,
-  LIST_TBODY,
-  LIST_TD,
-  LIST_TD_NUM,
-  LIST_TH,
-  LIST_TH_NUM,
-  LIST_THEAD,
-  LIST_WRAP,
-} from '@/components/ui/list-table'
+  ERROR_PANEL,
+  ICON_BOX,
+  MAIN,
+  PAGE,
+  PAGE_ROW,
+  PAGE_SUBTITLE,
+  PAGE_TITLE,
+  PANEL,
+  PRIMARY_ACTION,
+  SECONDARY_ACTION,
+  SIDEBAR,
+  SIDEBAR_PANEL,
+  SPINNER,
+  STATE_PANEL,
+  TAG,
+  TOOLBAR,
+  TOOLBAR_COUNT,
+  TOOLBAR_LABEL,
+} from '@/components/ui/page-shell'
 import {
   OPEN_RATE_MIN_BASE,
   QUIET_FROM_HOUR,
   QUIET_UNTIL_HOUR,
-  campaignStatus,
   sortCampaigns,
-  todayInSaoPaulo,
   type PushCampaignRow,
 } from '@/lib/notifications/push-campaigns'
-import { campaignName, shortDay, triggerText, type Translate } from './labels'
+import { campaignName, triggerText, type Translate } from './labels'
+import { StatusCell } from './shared'
+import { PushCampaignDrawer } from './PushCampaignDrawer'
 
 interface ListAnswer {
   campaigns: PushCampaignRow[]
@@ -49,37 +58,11 @@ interface ListAnswer {
 type Load = { state: 'loading' } | { state: 'error'; code?: string } | { state: 'ready'; data: ListAnswer }
 
 const COLUMNS = 5
-/**
- * The band row (spec 9.5): white and in sentence case, so it never reads as a second row of
- * column heads, which sit on `bg-gray-50` in capitals.
- */
-const BAND = 'bg-white px-4 pb-2 pt-5 text-left text-sm font-semibold text-gray-900 dark:bg-gray-900 dark:text-white'
-/**
- * The name column stays stuck to the left at 390 px, on an opaque background so the cells that
- * scroll under it never show through. No vertical rule after it: in a list it marks no group.
- */
-const NAME_CELL = `${LIST_TD} sticky left-0 z-10 bg-white text-left group-hover:bg-gray-50 dark:bg-gray-900 dark:group-hover:bg-gray-800/50`
-const NAME_HEAD = `${LIST_TH} sticky left-0 z-10 bg-gray-50 dark:bg-gray-800`
-
-export function StatusCell({ row, t, locale }: { row: Pick<PushCampaignRow, 'is_active' | 'starts_on' | 'ends_on'>; t: Translate; locale: string }) {
-  const status = campaignStatus(row, todayInSaoPaulo())
-  const dot =
-    status.kind === 'on' ? 'bg-green-600' : status.kind === 'starts' ? 'bg-tuggi-blue' : 'bg-gray-400'
-  const text =
-    status.kind === 'on'
-      ? t('status.on')
-      : status.kind === 'off'
-        ? t('status.off')
-        : status.kind === 'starts'
-          ? t('status.starts_on', { date: shortDay(locale, status.date) })
-          : t('status.ended_on', { date: shortDay(locale, status.date) })
-  return (
-    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap ${status.kind === 'on' || status.kind === 'starts' ? 'text-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400'}`}>
-      <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
-      {text}
-    </span>
-  )
-}
+const LIST_PATH = '/admin/push-campaigns'
+/** The band row (spec 10.2): the card title of the report, larger and darker than a column head. */
+const BAND =
+  'bg-white/95 px-3 pb-2 pt-5 text-left text-xs font-black uppercase tracking-widest text-gray-700 dark:bg-gray-900/95 dark:text-gray-300'
+const ROW = 'group cursor-pointer border-t border-gray-100 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/50'
 
 /** Opens with the rate beside it only from the base of 30 sends (DS-COMPONENTE-100); null is "no data". */
 export function OpenedValue({ sent, opened, t, locale }: { sent: number | null; opened: number | null; t: Translate; locale: string }) {
@@ -109,8 +92,12 @@ export function PushCampaignListContent() {
   const t = useTranslations('Pages.PushCampaigns')
   const locale = useLocale()
   const router = useRouter()
+  const searchParams = useSearchParams()
   const [load, setLoad] = useState<Load>({ state: 'loading' })
   const [attempt, setAttempt] = useState(0)
+
+  const editId = searchParams.get('editId')
+  const drawerOpen = editId !== null || searchParams.get('mode') === 'new'
 
   useEffect(() => {
     let alive = true
@@ -133,36 +120,65 @@ export function PushCampaignListContent() {
   }, [load, t, locale])
 
   const base = load.state === 'ready' ? load.data.base_count : undefined
+  const total = load.state === 'ready' ? load.data.campaigns.length : null
+
+  const open = useCallback((id: string) => router.replace(`${LIST_PATH}?editId=${encodeURIComponent(id)}`, { scroll: false }), [router])
+  const openNew = useCallback(() => router.replace(`${LIST_PATH}?mode=new`, { scroll: false }), [router])
+  const close = useCallback(() => router.replace(LIST_PATH, { scroll: false }), [router])
+  // The list reloads behind the drawer (status, name), and a new campaign trades mode=new for its id.
+  const onSaved = useCallback(
+    (id: string) => {
+      setAttempt((n) => n + 1)
+      if (editId !== id) open(id)
+    },
+    [editId, open]
+  )
+
+  const retry = () => {
+    setLoad({ state: 'loading' })
+    setAttempt((n) => n + 1)
+  }
+
+  const newButton = (extra?: string) => (
+    <button type="button" onClick={openNew} className={cn(PRIMARY_ACTION, extra)}>
+      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+      {t('list.new')}
+    </button>
+  )
 
   const row = (campaign: PushCampaignRow) => {
     const name = campaignName(t, campaign)
-    const href = `/admin/push-campaigns/${campaign.id}`
     return (
-      <tr
-        key={campaign.id}
-        onClick={() => router.push(href)}
-        className={`group ${LIST_ROW_LINK}`}
-      >
-        <th scope="row" className={`${NAME_CELL} max-w-[170px] whitespace-normal font-normal sm:max-w-none`}>
+      <tr key={campaign.id} onClick={() => open(campaign.id)} className={ROW}>
+        <th
+          scope="row"
+          className={`${ROW_HEAD} max-w-[170px] whitespace-normal font-normal sm:max-w-none group-hover:bg-gray-50 dark:group-hover:bg-gray-800/50`}
+        >
           <span className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2">
-            <Link href={href} className="text-sm font-semibold text-gray-900 hover:underline dark:text-white" onClick={(e) => e.stopPropagation()}>
+            <Link
+              href={`${LIST_PATH}?editId=${encodeURIComponent(campaign.id)}`}
+              replace
+              scroll={false}
+              className="text-sm font-bold text-gray-900 hover:text-tuggi-blue dark:text-white"
+              onClick={(e) => e.stopPropagation()}
+            >
               {name}
             </Link>
             {campaign.is_requested ? (
-              <Badge variant="outline" className="whitespace-nowrap font-medium" title={t('status.requested_hint')}>
+              <span className={cn(TAG, 'whitespace-nowrap')} title={t('status.requested_hint')}>
                 {t('status.requested')}
-              </Badge>
+              </span>
             ) : null}
           </span>
         </th>
-        <td className={LIST_TD}>
+        <td className={CELL}>
           <StatusCell row={campaign} t={t} locale={locale} />
         </td>
-        <td className={`${LIST_TD} whitespace-nowrap`}>{triggerText(t, locale, campaign)}</td>
-        <td className={LIST_TD_NUM}>
+        <td className={`${CELL} whitespace-nowrap`}>{triggerText(t, locale, campaign)}</td>
+        <td className={NUM}>
           <Count value={campaign.sent_7d} t={t} locale={locale} />
         </td>
-        <td className={LIST_TD_NUM}>
+        <td className={NUM}>
           <OpenedValue sent={campaign.sent_7d} opened={campaign.opened_7d} t={t} locale={locale} />
         </td>
       </tr>
@@ -170,55 +186,83 @@ export function PushCampaignListContent() {
   }
 
   return (
-    <div className="cms-width">
-      <Container className="py-8">
-        <PageHeader
-          icon={BellRing}
-          title={t('list.title')}
-          description={t('list.subtitle')}
-          actions={
-            <Button onClick={() => router.push('/admin/push-campaigns/new')} className="w-full sm:w-auto">
-              <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              {t('list.new')}
-            </Button>
-          }
-        >
-          <p className={`mt-1 text-xs ${DIM}`} aria-live="polite">
-            {base === undefined ? ' ' : base === null ? t('list.base_count_unknown') : t('list.base_count', { count: base })}
-          </p>
-          <p className={`mt-1 text-xs ${DIM}`}>{t('list.volume_note', { from: QUIET_FROM_HOUR, until: QUIET_UNTIL_HOUR })}</p>
-        </PageHeader>
+    <div className={PAGE}>
+      <div className={PAGE_ROW}>
+        <aside className={SIDEBAR}>
+          <div className={SIDEBAR_PANEL}>
+            <div className="p-6">
+              <div className="flex items-center gap-3">
+                <div className={ICON_BOX}>
+                  <BellRing className="h-5 w-5 text-tuggi-blue" aria-hidden="true" />
+                </div>
+                <h1 className={PAGE_TITLE}>{t('list.title')}</h1>
+              </div>
+              <p className={PAGE_SUBTITLE}>{t('list.subtitle')}</p>
+            </div>
+            <div className="space-y-3 border-t border-gray-200 p-6 dark:border-gray-800">
+              <p className="text-sm font-semibold text-gray-900 dark:text-white" aria-live="polite">
+                {base === undefined ? ' ' : base === null ? t('list.base_count_unknown') : t('list.base_count', { count: base })}
+              </p>
+              <p className="text-[11px] leading-relaxed text-gray-600 dark:text-gray-400">
+                {t('list.volume_note', { from: QUIET_FROM_HOUR, until: QUIET_UNTIL_HOUR })}
+              </p>
+              <Link href="/dashboard/reports/push" className="inline-block text-sm font-semibold text-primary-800 hover:underline dark:text-tuggi-blue">
+                {t('list.report_link')}
+              </Link>
+            </div>
+          </div>
+        </aside>
 
-        <div>
+        {/* A div, not a main: the layout of the admin group already has the page's main. */}
+        <div className={MAIN}>
+          <div className={TOOLBAR}>
+            <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+              <div className="pl-2">
+                <span className={TOOLBAR_LABEL}>{t('list.title')}</span>
+                <span className={TOOLBAR_COUNT}>{total ?? ' '}</span>
+              </div>
+              <div className="pr-2">{newButton()}</div>
+            </div>
+          </div>
+
           {load.state === 'loading' ? (
-            <p className={`flex items-center text-sm ${DIM}`}>
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-              {t('page.loading')}
-            </p>
+            <div role="status" className={`${STATE_PANEL} flex flex-col items-center`}>
+              <div className={SPINNER} />
+              <p className="mt-4 text-xs font-semibold uppercase tracking-widest text-gray-500">{t('page.loading')}</p>
+            </div>
           ) : load.state === 'error' ? (
-            <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-              <AlertCircle size={16} className="shrink-0" aria-hidden="true" />
-              <span>{load.code === 'forbidden' ? t('list.forbidden') : load.code === 'unavailable' ? t('page.unavailable') : t('list.load_failed')}</span>
-              <Button variant="outline" size="sm" onClick={() => { setLoad({ state: 'loading' }); setAttempt((n) => n + 1) }}>
+            <div role="alert" className={ERROR_PANEL}>
+              <p className="text-sm text-red-800 dark:text-red-300">
+                {load.code === 'forbidden' ? t('list.forbidden') : load.code === 'unavailable' ? t('page.unavailable') : t('list.load_failed')}
+              </p>
+              <button type="button" onClick={retry} className={`${SECONDARY_ACTION} mt-4 inline-flex items-center gap-2`}>
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
                 {t('report.retry')}
-              </Button>
+              </button>
             </div>
           ) : bands && bands.schedule.length + bands.event.length === 0 ? (
-            <p className={`text-sm ${DIM}`}>{t('list.empty')}</p>
+            <div className={STATE_PANEL}>
+              <div className="mb-4 inline-flex rounded-2xl bg-gray-100 p-4 dark:bg-gray-800">
+                <BellRing className="h-8 w-8 text-gray-400" aria-hidden="true" />
+              </div>
+              <p className="text-gray-500">{t('list.empty')}</p>
+              {newButton('mt-6 inline-flex')}
+            </div>
           ) : bands ? (
-            <div className={LIST_WRAP}>
-                <table className={LIST_TABLE}>
+            <section className={`${PANEL} overflow-hidden`}>
+              <DenseTableScroller label={t('list.caption')}>
+                <table className="w-full border-collapse">
                   <caption className="sr-only">{t('list.caption')}</caption>
-                  <thead className={LIST_THEAD}>
+                  <thead>
                     <tr>
-                      <th scope="col" className={NAME_HEAD}>{t('list.col_name')}</th>
-                      <th scope="col" className={LIST_TH}>{t('list.col_status')}</th>
-                      <th scope="col" className={LIST_TH}>{t('list.col_trigger')}</th>
-                      <th scope="col" className={LIST_TH_NUM}>{t('list.col_sent')}</th>
-                      <th scope="col" className={LIST_TH_NUM}>{t('list.col_opened')}</th>
+                      <th scope="col" className={cn(HEAD_SOLO, 'left-0 z-20')}>{t('list.col_name')}</th>
+                      <th scope="col" className={HEAD_SOLO}>{t('list.col_status')}</th>
+                      <th scope="col" className={HEAD_SOLO}>{t('list.col_trigger')}</th>
+                      <th scope="col" className={HEAD_SOLO_NUM}>{t('list.col_sent')}</th>
+                      <th scope="col" className={HEAD_SOLO_NUM}>{t('list.col_opened')}</th>
                     </tr>
                   </thead>
-                  <tbody className={LIST_TBODY}>
+                  <tbody>
                     {([['schedule', bands.schedule], ['event', bands.event]] as const).map(([band, rows]) =>
                       rows.length === 0 ? null : (
                         <Fragment key={band}>
@@ -233,16 +277,13 @@ export function PushCampaignListContent() {
                     )}
                   </tbody>
                 </table>
-            </div>
+              </DenseTableScroller>
+            </section>
           ) : null}
         </div>
+      </div>
 
-        <p className="mt-4">
-          <Link href="/dashboard/reports/push" className="text-sm font-semibold text-primary-800 hover:underline dark:text-tuggi-blue">
-            {t('list.report_link')}
-          </Link>
-        </p>
-      </Container>
+      {drawerOpen ? <PushCampaignDrawer id={editId} onClose={close} onSaved={onSaved} /> : null}
     </div>
   )
 }

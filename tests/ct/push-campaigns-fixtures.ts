@@ -24,6 +24,8 @@ export const THURSDAY_ID = id(1)
 export const STREAK_ID = id(7)
 export const ROUTE_REVISION_ID = id(16)
 export const WELCOME_ID = id(5)
+export const TRIP_REMINDER_ID = id(15)
+export const FIXED_TEXT_ID = id(18)
 
 export const LIST = {
   base_count: 2004,
@@ -164,4 +166,32 @@ export const WELCOME = {
     push: { pt: pair('Boas-vindas ao Tuggi', 'Sua conta está criada. Abra o Correio.') },
     inbox: { pt: pair('Boas-vindas ao Tuggi', WELCOME_LETTER_PT), de: pair('Willkommen bei Tuggi', WELCOME_LETTER_DE) },
   },
+}
+
+/** The trip reminder: an act campaign the person asked for in the app (BR-COMUNICACAO-019 12.j). */
+export const TRIP_REMINDER = {
+  ...STREAK,
+  id: TRIP_REMINDER_ID,
+  name: 'trip_reminder',
+  push_kind: 'trip_reminder',
+  module: 'trip_reminder',
+  is_requested: true,
+  variables: { default: [] },
+  texts: { default: { pt: pair('Sua viagem é amanhã', 'Baixe as histórias do caminho antes de sair.') } },
+}
+
+/** A campaign the team wrote: fixed text, named, with days, hours and a start in the future. */
+export const FIXED_TEXT = {
+  ...THURSDAY,
+  id: FIXED_TEXT_ID,
+  name: 'Black Friday no litoral',
+  push_kind: 'cms_campaign',
+  module: 'fixed_text',
+  variant_order: ['default'],
+  days_of_week: [2, 4],
+  local_hours: [9, 18],
+  audience: {},
+  starts_on: '2099-12-02',
+  variables: { default: [] },
+  texts: { default: { pt: pair('Black Friday no litoral', 'Passeios com desconto até domingo. Toque para ver.') } },
 }

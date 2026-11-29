@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * The Texts section of the campaign page (#1318; spec 3.3): the variables of the variant, the
+ * The Texts tab of the campaign drawer (#1318; spec 3.3, 10.5): the variables of the variant, the
  * variants (order arrows only where the order decides, `ORDERED_MODULES`), and the grid of the six
  * languages with title and body, both forms where the database carries a plural. "Translate from
  * Portuguese" fills the five other languages without saving (BR-COMUNICACAO-019 12.e); "undo"
@@ -10,12 +10,12 @@
 
 import { Fragment, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
-import { ChevronDown, ChevronUp, Languages } from 'lucide-react'
+import { ChevronDown, ChevronUp, FileText, Languages } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { CharCount } from '@/components/ui/CharCount'
-import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
 import { CELL, DIM, HEAD_SOLO } from '@/components/ui/dense-table'
+import { FIELD_INPUT, FIELD_INPUT_INVALID, FIELD_LABEL, SECTION_CARD, SECTION_TITLE } from '@/components/ui/page-shell'
 import {
   ORDERED_MODULES,
   PUSH_BODY_MAX,
@@ -159,9 +159,12 @@ export function PushCampaignTexts({ t, meta, draft, update, variant, setVariant,
   const translating = translate === 'translating'
 
   return (
-    <section aria-labelledby="texts-title" className="rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+    <section aria-labelledby="texts-title" className={SECTION_CARD}>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h2 id="texts-title" className="text-lg font-bold text-gray-900 dark:text-white">{t('texts.title')}</h2>
+        <h3 id="texts-title" className={cn(SECTION_TITLE, 'mb-0')}>
+          <FileText className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
+          {t('texts.title')}
+        </h3>
         <div className="flex flex-wrap items-center gap-2">
           {undo && undo.variant === variant ? (
             <Button variant="ghost" size="sm" onClick={undoTranslation}>{t('texts.undo_translation')}</Button>
@@ -169,6 +172,7 @@ export function PushCampaignTexts({ t, meta, draft, update, variant, setVariant,
           <Button
             variant="outline"
             size="sm"
+            className="dark:text-gray-100"
             onClick={() => void runTranslate()}
             disabled={!ptReady || translating}
             title={ptReady ? t('texts.translate_hint') : t('texts.translate_needs_pt')}
@@ -291,7 +295,7 @@ export function PushCampaignTexts({ t, meta, draft, update, variant, setVariant,
                           {form === 'one' ? t('texts.form_one', { variable: `{{${pluralVariableOf(variables)}}}` }) : t('texts.form_other')}
                         </p>
                       ) : null}
-                      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[260px_minmax(0,1fr)]">
+                      <div className="grid grid-cols-1 gap-3 2xl:grid-cols-[260px_minmax(0,1fr)]">
                         {(['title', 'body'] as const).map((part) => {
                           const id = textFieldId(variant, language, form, part)
                           const problem = problemOf(id)
@@ -307,20 +311,19 @@ export function PushCampaignTexts({ t, meta, draft, update, variant, setVariant,
                             },
                             'aria-invalid': problem ? true : undefined,
                             'aria-describedby': problem ? `${id}-error` : undefined,
-                            className: problem ? 'border-destructive' : undefined,
                           }
                           return (
                             <div key={part} className="min-w-0">
-                              <div className="mb-1 flex items-center justify-between">
-                                <label htmlFor={id} className="text-xs font-semibold text-gray-700 dark:text-gray-200">
+                              <div className="flex items-baseline justify-between">
+                                <label htmlFor={id} className={FIELD_LABEL}>
                                   {part === 'title' ? t('texts.title_label') : t('texts.body_label')}
                                 </label>
                                 <CharCount value={stripVariables(text[part])} max={max} className={measurePushText(text[part]) > max ? 'text-red-700' : undefined} />
                               </div>
                               {part === 'title' ? (
-                                <Input {...common} onChange={(event) => setText(language, form, part, event.target.value)} />
+                                <input {...common} className={cn(FIELD_INPUT, problem && FIELD_INPUT_INVALID)} onChange={(event) => setText(language, form, part, event.target.value)} />
                               ) : (
-                                <Textarea {...common} className={`resize-none ${common.className ?? ''}`} rows={bodyRows} onChange={(event) => setText(language, form, part, event.target.value)} />
+                                <textarea {...common} className={cn(FIELD_INPUT, problem && FIELD_INPUT_INVALID, 'resize-none')} rows={bodyRows} onChange={(event) => setText(language, form, part, event.target.value)} />
                               )}
                               <FieldError id={id} t={t} problem={problem} />
                               {warning ? <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">{t('texts.warnings.variable_missing', warning.values ?? {})}</p> : null}

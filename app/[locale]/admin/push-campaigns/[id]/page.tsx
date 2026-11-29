@@ -1,9 +1,10 @@
-'use client'
+import { redirect } from '@/navigation'
 
-import { useParams } from 'next/navigation'
-import { PushCampaignPageContent } from '@/components/admin/push-campaigns/PushCampaignPageContent'
-
-export default function LocalizedAdminPushCampaignPage() {
-  const { id } = useParams<{ id: string }>()
-  return <PushCampaignPageContent id={id} />
+/**
+ * A campaign opens in a drawer over the list (#1319, spec-cms-reguas-de-push-2026-11 §10.1): this
+ * address stays for links from outside (the push report, a bookmark) and lands on `?editId=<id>`.
+ */
+export default async function LocalizedAdminPushCampaignRedirect({ params }: { params: Promise<{ locale: string; id: string }> }) {
+  const { locale, id } = await params
+  redirect({ href: { pathname: '/admin/push-campaigns', query: { editId: id } }, locale })
 }
