@@ -32,6 +32,8 @@ import {
   PAGE_ROW,
   PAGE_SUBTITLE,
   PAGE_TITLE,
+  SECTION_BAR,
+  SECTION_BAR_TITLE,
   SIDEBAR,
   SIDEBAR_PANEL,
   TOOLBAR_LABEL,
@@ -131,10 +133,10 @@ export function TripReminderPageContent() {
         <div className={MAIN}>
           {/* The bar of section 5, without sticky: the title over the open tab. A div, not a
               main: the layout of the admin group already has the page's main. */}
-          <div className="mb-6 rounded-3xl border border-gray-200 bg-white/80 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/80">
+          <div className={SECTION_BAR}>
             <div className="p-4 pl-6">
               <span className={TOOLBAR_LABEL}>{t('title')}</span>
-              <h2 className="truncate text-lg font-bold leading-none text-gray-900 dark:text-white">{t(`tabs.${tab}`)}</h2>
+              <h2 className={SECTION_BAR_TITLE}>{t(`tabs.${tab}`)}</h2>
             </div>
           </div>
 

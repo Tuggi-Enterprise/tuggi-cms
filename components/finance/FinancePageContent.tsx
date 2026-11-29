@@ -57,6 +57,8 @@ import {
   PAGE_SUBTITLE,
   PAGE_TITLE,
   SECONDARY_ACTION,
+  SECTION_BAR,
+  SECTION_BAR_TITLE,
   SIDEBAR,
   SIDEBAR_PANEL,
   TOOLBAR_LABEL,
@@ -289,13 +291,13 @@ export function FinancePageContent() {
         </aside>
 
         <main className={MAIN}>
-          <div className="mb-6 rounded-3xl border border-gray-200 bg-white/80 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/80">
+          <div className={SECTION_BAR}>
             <div className="flex items-center justify-between gap-4 p-4 pl-6">
               <div className="min-w-0">
                 <span className={TOOLBAR_LABEL}>
                   {t('title')}
                 </span>
-                <h2 className="truncate text-lg font-bold leading-none text-gray-900 dark:text-white">
+                <h2 className={SECTION_BAR_TITLE}>
                   {t(`sections.${section}`)}
                 </h2>
               </div>

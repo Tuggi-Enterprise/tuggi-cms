@@ -936,6 +936,15 @@ test('the section bar is one string: the summary bar without sticky, its title a
   }
 })
 
+test('every page of sections reads its bar from page-shell, none writes the string by hand', () => {
+  for (const file of SECTION_RAIL) {
+    const source = read(file)
+    assert.match(source, /<div className=\{SECTION_BAR\}>/, `${file}: the section bar written by hand`)
+    assert.match(source, /className=\{SECTION_BAR_TITLE\}/, `${file}: the section title written by hand`)
+    assert.equal(source.includes(shell.SECTION_BAR), false, `${file}: a copy of the SECTION_BAR string`)
+  }
+})
+
 test('the marketing layout is the gate only: the page draws its own frame', () => {
   const source = read('app/[locale]/dashboard/marketing/layout.tsx')
   assert.match(source, /if \(!isLoading && !enabled\) router\.replace\('\/dashboard'\)/, 'the gate left the layout')

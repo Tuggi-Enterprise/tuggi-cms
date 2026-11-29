@@ -44,6 +44,8 @@ import {
   PAGE_TITLE,
   PANEL,
   SAVE_ACTION,
+  SECTION_BAR,
+  SECTION_BAR_TITLE,
   SECTION_CARD,
   SIDEBAR,
   SIDEBAR_PANEL,
@@ -165,10 +167,10 @@ export function PartnerBrandPageContent() {
         <div className={MAIN}>
           {/* The bar of section 5, without sticky. A div, not a main: the layout of the admin
               group already has the page's main. */}
-          <div className="mb-6 rounded-3xl border border-gray-200 bg-white/80 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/80">
+          <div className={SECTION_BAR}>
             <div className="p-4 pl-6">
               <span className={TOOLBAR_LABEL}>{t('title')}</span>
-              <h2 id={headingId(section)} className="truncate text-lg font-bold leading-none text-gray-900 dark:text-white">
+              <h2 id={headingId(section)} className={SECTION_BAR_TITLE}>
                 {t(SECTION_TITLE_KEY[section])}
               </h2>
             </div>
