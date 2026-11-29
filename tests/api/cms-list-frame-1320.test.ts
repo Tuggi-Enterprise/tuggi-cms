@@ -24,6 +24,8 @@ const LISTS = [
   'app/[locale]/users/app/page.tsx',
   // #1320 lote 5: five filters over a base that only grows, a page of 20.
   'components/admin/AdminAuditLogsPageContent.tsx',
+  // #1320 lote 6: kind, language and reason over a base paged by 50.
+  'components/admin/AdminStoryFeedbackPageContent.tsx',
 ]
 const FULL_WIDTH = [
   'components/admin/push-campaigns/PushCampaignListContent.tsx',
@@ -712,5 +714,25 @@ test('route review: a full-width queue, pending total in the bar, the dense tabl
   assert.match(source, /className=\{SAVE_ACTION\}/)
   assert.doesNotMatch(source, OLD_FRAMES)
   assert.doesNotMatch(source, /variant="cta"|\bSIDEBAR\b|\bPAGE_ROW\b|text-tuggi-orange|lg:grid-cols-\[minmax/)
+  assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
+})
+
+/** Story feedback (line 4): three selects in the URL over a paged base, the order in the headers. */
+test('story feedback: labelled filters in the rail, sortable headers of the dense table, named pagers', () => {
+  const source = read('components/admin/AdminStoryFeedbackPageContent.tsx')
+  for (const id of ['story-feedback-kind', 'story-feedback-lang', 'story-feedback-reason']) {
+    assert.match(source, new RegExp(`<label htmlFor="${id}"`), `${id} without a label`)
+  }
+  assert.equal(source.match(/className=\{SIDEBAR_SELECT\}/g)?.length, 3)
+  assert.match(source, /<SortHead column=\{key\}/)
+  assert.match(source, /className=\{`\$\{PANEL\} overflow-hidden`\}/)
+  assert.match(source, /<DenseTableScroller>/)
+  assert.match(source, /<th scope="row" className=\{cn\(ROW_HEAD,/)
+  assert.match(source, /role="alert" className=\{ERROR_PANEL\}/)
+  const pagers = source.match(/<button\b(?:(?!<button)[\s\S])*?className=\{PAGER_BUTTON\}/g) ?? []
+  assert.equal(pagers.length, 2)
+  for (const pager of pagers) assert.match(pager, /aria-label=/)
+  assert.doesNotMatch(source, OLD_FRAMES)
+  assert.doesNotMatch(source, /text-tuggi-orange|<table className="min-w-full|rounded-md border/)
   assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
 })
