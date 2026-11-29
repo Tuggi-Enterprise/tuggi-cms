@@ -8,8 +8,9 @@
  *
  * In order: a key the provider reads, the provider key present, the clock read BEFORE the object is
  * read (it goes to the RPC as `p_screened_at`, and the database refuses an object written after it),
- * the object read with the service role, its size and JPEG signature, one SafeSearch call, and, for
- * an improper photo, the delete of the object. FAIL CLOSED: the provider or the bucket failing ends
+ * the object read with the service role, its size and JPEG signature, the handler's own check of the
+ * bytes when it has one (`inspectBytes`, the metadata of the POI suggestion photo, #1338), one
+ * SafeSearch call, and, for a refused photo, the delete of the object. FAIL CLOSED: the provider or the bucket failing ends
  * in 503 with nothing written or deleted. A refusal is answered only once the object is gone.
  *
  * Deno module whose only import is a sibling `.ts`, so `tests/api` loads it through a path built at
@@ -38,6 +39,12 @@ export interface PhotoScreeningDeps {
   classify: (bytes: Uint8Array) => Promise<Classification>
   /** Storage API delete of one object. `true` only when it is gone. */
   removePhoto: (key: string) => Promise<boolean>
+  /**
+   * A check of the bytes before the provider sees them, for a photo whose bytes go public as they
+   * are (the POI suggestion, #1338). A non-null answer names the problem: the object is deleted and
+   * the photo is refused, like an improper one, and the provider is never called.
+   */
+  inspectBytes?: (bytes: Uint8Array) => string | null
 }
 
 /** Why the answer is what it is; the only thing a handler logs besides the status. */
@@ -48,6 +55,7 @@ export type RegistrationOutcome =
   | 'not_uploaded'
   | 'unsupported'
   | 'refused'
+  | 'metadata'
   | 'provider'
   | 'no_key'
   | 'read'
@@ -97,15 +105,8 @@ export async function screenUploadedPhoto(key: string, deps: PhotoScreeningDeps)
     return stop(422, { error: 'photo_unsupported' }, 'unsupported')
   }
 
-  let verdict: Classification
-  try {
-    verdict = await deps.classify(bytes)
-  } catch {
-    return stop(503, UNAVAILABLE, 'provider')
-  }
-
-  if (verdict.flagged) {
-    // The refusal is final only once the object is gone; a failed delete is tried again.
+  // The refusal is final only once the object is gone; a failed delete is tried again.
+  const refuse = async (body: Record<string, unknown>, outcome: RegistrationOutcome): Promise<ScreeningResult> => {
     let removed = false
     try {
       removed = await deps.removePhoto(key)
@@ -113,8 +114,20 @@ export async function screenUploadedPhoto(key: string, deps: PhotoScreeningDeps)
       removed = false
     }
     if (!removed) return stop(503, { error: 'storage_unavailable' }, 'remove')
-    return stop(422, { error: 'photo_refused', categories: verdict.categories }, 'refused')
+    return stop(422, body, outcome)
   }
+
+  const problem = deps.inspectBytes ? deps.inspectBytes(bytes) : null
+  if (problem) return refuse({ error: 'photo_metadata', problem }, 'metadata')
+
+  let verdict: Classification
+  try {
+    verdict = await deps.classify(bytes)
+  } catch {
+    return stop(503, UNAVAILABLE, 'provider')
+  }
+
+  if (verdict.flagged) return refuse({ error: 'photo_refused', categories: verdict.categories }, 'refused')
   return { clean: true, screenedAt }
 }
 

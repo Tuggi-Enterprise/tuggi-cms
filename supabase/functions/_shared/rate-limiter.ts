@@ -190,6 +190,13 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitConfig> = {
     windowSeconds: 3600,
   },
 
+  // One Vision call per POI suggestion photo (#1338, BR-ROTA-010 item 2.b). The server keeps at
+  // most ten pending per account (item 7.a); a few retries after a lost answer stay far below.
+  'submit-poi-suggestion-photo': {
+    maxRequests: 30,
+    windowSeconds: 3600,
+  },
+
   // Extração de imagens (menos cara mas ainda significativa)
   'extract-iphan-images': {
     maxRequests: 10,
