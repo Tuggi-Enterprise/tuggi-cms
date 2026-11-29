@@ -46,7 +46,10 @@
       "complete": "Completo"
     },
     "error": {
-      "unknown": "Error desconocido"
+      "unknown": "Error desconocido",
+      "page_title": "Esta pantalla se detuvo por un error.",
+      "page_body": "El resto del CMS sigue funcionando. Inténtalo de nuevo. Si vuelve a pasar, avisa al equipo técnico con la pantalla y la hora.",
+      "retry": "Intentar de nuevo"
     },
     "units": {
       "languages": "Idiomas"

@@ -46,7 +46,10 @@
       "complete": "Complete"
     },
     "error": {
-      "unknown": "Unknown error"
+      "unknown": "Unknown error",
+      "page_title": "This screen stopped because of an error.",
+      "page_body": "The rest of the CMS still works. Try again. If it happens again, tell the tech team which screen it was and at what time.",
+      "retry": "Try again"
     },
     "units": {
       "languages": "Languages"

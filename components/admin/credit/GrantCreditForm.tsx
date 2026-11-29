@@ -21,11 +21,12 @@
  */
 
 import { useId } from 'react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { formatDuration, MINUTE_OPTIONS } from '@/lib/format/duration'
+import { formatDateInput, toDateInput } from './period'
 import type { GrantDraft } from './types'
 
 const HOUR_STEPS = [1, 5, 10]
@@ -46,13 +47,17 @@ interface Props {
   draft: GrantDraft
   onChange: (draft: GrantDraft) => void
   tiers: TierOption[]
-  /** Latest date a period grant may reach — BR-MONETIZACAO-017, one year from today. */
+  /**
+   * Latest day a period grant may reach, as `YYYY-MM-DD` — BR-MONETIZACAO-017: the day before the
+   * same day next year, the last one the route accepts (`maxPeriodDate`).
+   */
   maxUntil: string
   disabled?: boolean
 }
 
 export function GrantCreditForm({ draft, onChange, tiers, maxUntil, disabled }: Props) {
   const t = useTranslations('Pages.AppUsers.credit')
+  const locale = useLocale()
   const ids = useId()
   const total = draftTotalMinutes(draft)
 
@@ -172,11 +177,12 @@ export function GrantCreditForm({ draft, onChange, tiers, maxUntil, disabled }: 
               id={`${ids}-until`}
               type="date"
               value={draft.endsAt}
+              min={toDateInput(new Date())}
               max={maxUntil}
               onChange={(event) => set({ endsAt: event.target.value })}
             />
             <p className="mt-1 text-xs text-gray-700 dark:text-gray-400">
-              {t('form.until_max', { date: new Date(maxUntil).toLocaleDateString() })}
+              {t('form.until_max', { date: formatDateInput(maxUntil, locale) })}
             </p>
           </div>
           <div>

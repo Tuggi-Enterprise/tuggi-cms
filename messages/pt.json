@@ -46,7 +46,10 @@
       "complete": "Completo"
     },
     "error": {
-      "unknown": "Erro desconhecido"
+      "unknown": "Erro desconhecido",
+      "page_title": "Esta tela parou por causa de um erro.",
+      "page_body": "O resto do CMS continua funcionando. Tente de novo. Se voltar a acontecer, avise a equipe técnica dizendo a tela e o horário.",
+      "retry": "Tentar de novo"
     },
     "units": {
       "languages": "Idiomas"

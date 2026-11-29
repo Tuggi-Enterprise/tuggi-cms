@@ -23,7 +23,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { useSupabaseClient } from '@supabase/auth-helpers-react'
 import { AlertTriangle, Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -42,6 +42,7 @@ import {
   type RunResult,
 } from './outcome'
 import { tierGrantsAccess } from '@/lib/credit/tiers'
+import { formatDateInput, maxPeriodDate, periodEndIso } from './period'
 import type { EntitlementState, GrantDraft, GrantTarget } from './types'
 
 /** Above this many recipients the list no longer fits the modal without scrolling. */
@@ -57,17 +58,8 @@ interface TargetSnapshot {
   unknown: boolean
 }
 
-/** Every date on this screen is read the same way, and comparisons use this, not instants. */
-const displayDate = (iso: string): string => new Date(iso).toLocaleDateString()
-
 function emptyDraft(): GrantDraft {
   return { grantType: 'minutes', hours: 1, minutes: 0, endsAt: '', tierId: '', sourceRef: '' }
-}
-
-function oneYearFromToday(): string {
-  const max = new Date()
-  max.setFullYear(max.getFullYear() + 1)
-  return max.toISOString().slice(0, 10)
 }
 
 interface Props {
@@ -85,6 +77,7 @@ interface Props {
  */
 export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
   const t = useTranslations('Pages.AppUsers.credit')
+  const locale = useLocale()
   const supabase = useSupabaseClient()
   const cancelRef = useRef<HTMLButtonElement | null>(null)
   const stopRef = useRef(false)
@@ -100,7 +93,12 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
   const [grantedIds, setGrantedIds] = useState<string[]>([])
   const [stopped, setStopped] = useState(false)
 
-  const maxUntil = useMemo(() => oneYearFromToday(), [])
+  // The field's value space, not an instant: `YYYY-MM-DD` of the last day the route accepts.
+  const maxUntil = useMemo(() => maxPeriodDate(), [])
+  /** Every date on this screen is read the same way, and comparisons use this, not instants. */
+  const displayDate = (iso: string): string => new Date(iso).toLocaleDateString(locale)
+  /** The picked day, read in the operator's zone (`new Date('YYYY-MM-DD')` is UTC midnight). */
+  const pickedDay = formatDateInput(draft.endsAt, locale)
   const totalMinutes = draftTotalMinutes(draft)
   const isBatch = queue.length > 1
 
@@ -185,10 +183,12 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
     (target) => snapshots[target.userId]?.state === 'unlimited'
   ).length
 
+  // A half-typed or out-of-range date never reaches review: the route would refuse it anyway, and
+  // the review step is where the operator stops reading the field.
   const composeIsValid =
     draft.grantType === 'minutes'
       ? totalMinutes > 0
-      : Boolean(draft.endsAt) && Boolean(draft.tierId)
+      : periodEndIso(draft.endsAt) !== null && draft.endsAt <= maxUntil && Boolean(draft.tierId)
 
   const needsTypedConfirmation = queue.length > TYPED_CONFIRMATION_THRESHOLD
   const confirmWord = t('batch.confirm_word')
@@ -196,17 +196,22 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
     !needsTypedConfirmation ||
     typed.trim().toLocaleLowerCase() === confirmWord.trim().toLocaleLowerCase()
 
-  const body =
+  /**
+   * Built when the grant runs and never during render (#1323): with "Prazo de acesso" picked and
+   * the date still empty, the old render-time body threw `RangeError` and took the CMS down.
+   */
+  const requestBody = () =>
     draft.grantType === 'minutes'
       ? { grant_type: 'minutes', minutes: totalMinutes, source_ref: draft.sourceRef }
       : {
           grant_type: 'until',
-          ends_at: new Date(`${draft.endsAt}T23:59:59`).toISOString(),
+          ends_at: periodEndIso(draft.endsAt),
           tier_id: draft.tierId,
           source_ref: draft.sourceRef,
         }
 
   const run = async () => {
+    const body = requestBody()
     stopRef.current = false
     setStopped(false)
     setStep('running')
@@ -243,7 +248,7 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
               ? t('errors.network')
               : creditFailureText(t, refusal, {
                   requestedMinutes: totalMinutes,
-                  maxUntilLabel: displayDate(maxUntil),
+                  maxUntilLabel: formatDateInput(maxUntil, locale),
                 }),
           })
         } else {
@@ -351,7 +356,7 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
                 })
               : t('confirm.sentence_until', {
                   who: personLabel(singleTarget),
-                  date: new Date(draft.endsAt).toLocaleDateString(),
+                  date: pickedDay,
                 })}
           </p>
           <p className="text-gray-700 dark:text-gray-300">{t('confirm.permanence')}</p>
@@ -494,7 +499,7 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
               ? t('batch.cta_confirm', { count: queue.length })
               : draft.grantType === 'minutes'
                 ? t('confirm.cta_minutes', { minutes: totalMinutes })
-                : t('confirm.cta_until', { date: new Date(draft.endsAt).toLocaleDateString() })}
+                : t('confirm.cta_until', { date: pickedDay })}
           </Button>
         </>
       )
