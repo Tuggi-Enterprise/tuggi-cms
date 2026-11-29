@@ -40,6 +40,7 @@ export type PushKind =
   | 'daily_summary'
   | 'first_story'
   | 'route_revision'
+  | 'poi_suggestion'
   | 'account_welcome'
   | 'caravan_joined'
   | 'hours_gifted'
@@ -106,6 +107,9 @@ export const PUSH_KINDS: Readonly<Record<PushKind, PushKindPolicy>> = {
   // sent, once per decision, a push the person asked for: no quiet hours, consent only. Sender:
   // `firebase-push-notification/route-revision`. The Correio row is written with push on or off.
   route_revision: { requested: true, inboxAlways: true },
+  // BR-ROTA-010 item 6 (#1336), BR-COMUNICACAO-019 3.o.7: the answer to a suggestion the author
+  // sent for a POI, as the route version above. Sender: `firebase-push-notification/poi-suggestion`.
+  poi_suggestion: { requested: true, inboxAlways: true },
   // Item 3.r (#1182): the founder's welcome, once in a life, a push the person asked for, as 3.o.
   // Sender: `firebase-push-notification/account-welcome`, which writes the row before the gate.
   account_welcome: { requested: true, inboxAlways: true },

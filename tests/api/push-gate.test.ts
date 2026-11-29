@@ -214,12 +214,12 @@ test('#955: every ranking piece pushes under a kind the gate knows, and p_kind i
   assert.equal(gate.parsePushKind('cms_campaign'), 'cms_campaign')
 })
 
-test('BR-COMUNICACAO-019 items 3.a, 3.o, 3.r, 3.s, 3.t and 5 (#1316): only what the person asked for leaves the quiet hours', () => {
+test('BR-COMUNICACAO-019 items 3.a, 3.o, 3.o.7, 3.r, 3.s, 3.t and 5 (#1316, #1336): only what the person asked for leaves the quiet hours', () => {
   const asked = Object.entries(gate.PUSH_KINDS as Record<string, { requested: boolean }>)
     .filter(([, policy]) => policy.requested)
     .map(([kind]) => kind)
     .sort()
-  assert.deepEqual(asked, ['account_welcome', 'cms_direct', 'route_revision', 'trip_reminder'])
+  assert.deepEqual(asked, ['account_welcome', 'cms_direct', 'poi_suggestion', 'route_revision', 'trip_reminder'])
   const known = ['requested', 'inboxAlways', 'requiresActive', 'sendLog']
   for (const [kind, policy] of Object.entries(gate.PUSH_KINDS) as Array<[string, any]>) {
     assert.deepEqual(Object.keys(policy).filter((k) => !known.includes(k)), [], kind)

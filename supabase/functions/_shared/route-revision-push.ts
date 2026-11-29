@@ -208,12 +208,15 @@ export interface RouteRevisionDeps {
 /**
  * The Correio row of a decision whose campaign is off: what `send` writes before the gate (type,
  * title, body, `data` and `deeplink` of the push), marked as a push that did not leave. Never throws.
+ * Shared with the decision of a POI suggestion (`poi-suggestion-push.ts`, #1336); `tag` names the
+ * sender in the log.
  */
-async function writeCampaignOffRow(
+export async function writeCampaignOffRow(
   db: RouteRevisionDb,
   authorId: string,
   body: Record<string, unknown>,
-  log: (line: string) => void
+  log: (line: string) => void,
+  tag = 'route-revision-push'
 ): Promise<boolean> {
   const notification = body.notification as { title: string; body: string; data: Record<string, string> };
   try {
@@ -227,13 +230,36 @@ async function writeCampaignOffRow(
       delivery_failed_at: new Date().toISOString(),
       delivery_error: CAMPAIGN_OFF_DELIVERY_ERROR,
     });
-    if (error) log(`[route-revision-push] inbox failed: code=${error.code ?? 'unknown'}`);
-    else log('[route-revision-push] row written, push campaign_off');
+    if (error) log(`[${tag}] inbox failed: code=${error.code ?? 'unknown'}`);
+    else log(`[${tag}] row written, push campaign_off`);
     return !error;
   } catch (error) {
-    log(`[route-revision-push] inbox failed: threw=${(error as Error)?.name ?? 'Error'}`);
+    log(`[${tag}] inbox failed: threw=${(error as Error)?.name ?? 'Error'}`);
     return false;
   }
+}
+
+/**
+ * Sends one decision push to one person and reads what the gate said. Never throws. Shared with the
+ * decision of a POI suggestion (#1336).
+ */
+export async function sendDecisionPush(
+  send: RouteRevisionDeps['send'],
+  body: Record<string, unknown>,
+  log: (line: string) => void,
+  tag: string
+): Promise<'sent' | 'denied' | 'not_delivered' | 'failed'> {
+  try {
+    const answer = await send(body);
+    const gate = singleGateOutcome(answer.body);
+    if (answer.status >= 200 && answer.status < 300 && (gate === 'sent' || gate === 'denied' || gate === 'not_delivered')) {
+      return gate;
+    }
+    log(`[${tag}] send failed: status=${answer.status} gate=${gate ?? 'none'}`);
+  } catch (error) {
+    log(`[${tag}] send failed: ${(error as Error)?.name ?? 'Error'}`);
+  }
+  return 'failed';
 }
 
 /** Reads the decided version and sends the one push to its author. Never throws. */
@@ -268,20 +294,7 @@ export async function runRouteRevisionPush(deps: RouteRevisionDeps, revisionId: 
     return written ? 'campaign_off' : 'inbox_failed';
   }
 
-  let outcome: RouteRevisionOutcome;
-  try {
-    const { status, body } = await deps.send(built.body);
-    const gate = singleGateOutcome(body);
-    if (status < 200 || status >= 300) outcome = 'failed';
-    else if (gate === 'sent') outcome = 'sent';
-    else if (gate === 'denied') outcome = 'denied';
-    else if (gate === 'not_delivered') outcome = 'not_delivered';
-    else outcome = 'failed';
-    if (outcome === 'failed') deps.log(`[route-revision-push] send failed: status=${status} gate=${gate ?? 'none'}`);
-  } catch (error) {
-    deps.log(`[route-revision-push] send failed: ${(error as Error)?.name ?? 'Error'}`);
-    outcome = 'failed';
-  }
+  const outcome = await sendDecisionPush(deps.send, built.body, deps.log, 'route-revision-push');
   deps.log(`[route-revision-push] ${read.facts.decision}${read.facts.edit ? '_edit' : ''}: ${outcome}`);
   return outcome;
 }

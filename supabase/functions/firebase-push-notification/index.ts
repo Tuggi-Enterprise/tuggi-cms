@@ -7,6 +7,7 @@ import { resolveDeeplink } from '../_shared/notification-deeplink.ts';
 import { createPushSender } from '../_shared/push-send.ts';
 import { isRevisionId, runRouteRevisionPush, type RouteRevisionDb } from '../_shared/route-revision-push.ts';
 import { type AccountWelcomeDb, isUuid, runAccountWelcomePush } from '../_shared/account-welcome-push.ts';
+import { isSuggestionId, runPoiSuggestionPush } from '../_shared/poi-suggestion-push.ts';
 import type { DriveRpc } from '../_shared/push-gate.ts';
 
 const corsHeaders = {
@@ -92,6 +93,26 @@ Deno.serve(async (req) => {
       const outcome = await runRouteRevisionPush(
         { db: sliceDb, drive, send, log: (line) => console.log(`[${requestId}] ${line}`) },
         revisionId,
+      );
+      const status = outcome === 'not_found' ? 404 : outcome === 'not_decided' ? 409 : 200;
+      return new Response(JSON.stringify({ outcome }), {
+        status, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    // BR-ROTA-010 item 6 (#1336): the author's push after a curator decided a suggestion for a POI,
+    // the same shape as `/route-revision`. Contract: notificacoes.md §22.
+    if (path === '/poi-suggestion') {
+      const payload = await req.json().catch(() => null);
+      const suggestionId = (payload as { suggestionId?: unknown } | null)?.suggestionId;
+      if (!isSuggestionId(suggestionId)) {
+        return new Response(JSON.stringify({ error: 'invalid_suggestion_id' }), {
+          status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      const outcome = await runPoiSuggestionPush(
+        { db: sliceDb, drive, send, log: (line) => console.log(`[${requestId}] ${line}`) },
+        suggestionId,
       );
       const status = outcome === 'not_found' ? 404 : outcome === 'not_decided' ? 409 : 200;
       return new Response(JSON.stringify({ outcome }), {
