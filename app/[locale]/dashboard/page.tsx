@@ -10,6 +10,8 @@ import { Link } from '@/navigation'
 import { getSupabaseClient } from '@/lib/core/supabase-client'
 import { StatCard } from '@/components/ui/StatCard'
 import { WidgetCard, SectionHeader } from '@/components/dashboard/WidgetCard'
+import { DASHBOARD_PAGE } from '@/components/ui/page-shell'
+import { cn } from '@/lib/utils'
 import {
   dashboardService, DashboardStats, EMPTY_DASHBOARD_STATS, EMPTY_PAID_ACCESS,
   UserLocationPin, WaitlistPin, PaidAccessSnapshot, RealtimeActiveUser, consumedMinutesTotal,
@@ -200,7 +202,7 @@ export default function DashboardPage() {
   const consumedMinutes = consumedMinutesTotal(paidAccess.overview)
 
   return (
-    <div className="cms-width min-h-screen bg-[#F0F2F5] dark:bg-gray-950 p-4 lg:p-6 flex flex-col gap-4 animate-in fade-in duration-500">
+    <div className={cn(DASHBOARD_PAGE, 'animate-in fade-in duration-500')}>
 
       {/* 1. HERO KPI ROW (6) — cada card é drill-down pro report */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -285,7 +287,7 @@ export default function DashboardPage() {
                     <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
                     {activeCount} {t('labels.active_now')}
                   </span>
-                  <Link href="/dashboard/reports/geography" className="group flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-gray-400 hover:text-tuggi-blue transition-colors">
+                  <Link href="/dashboard/reports/geography" className="group flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400 hover:text-tuggi-blue transition-colors">
                     {t('labels.view_details')}
                   </Link>
                 </div>
@@ -306,7 +308,7 @@ export default function DashboardPage() {
             </div>
             {userPins.length === 0 && activeUsers.length === 0 && (
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                <span className="text-[11px] font-black uppercase tracking-widest text-gray-400 bg-white/80 dark:bg-gray-900/80 px-3 py-1 rounded-full">
+                <span className="text-[11px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400 bg-white/80 dark:bg-gray-900/80 px-3 py-1 rounded-full">
                   {t('labels.no_users_located')}
                 </span>
               </div>
@@ -341,9 +343,9 @@ export default function DashboardPage() {
                 <RecentVisitCard key={visit.visit_id} visit={visit} locale={locale} />
               ))
             ) : (
-              <div className="h-full flex flex-col items-center justify-center opacity-20">
-                <Play className="h-10 w-10 text-gray-500" />
-                <p className="text-[10px] font-black uppercase mt-2 italic">{t('labels.waiting_interactions')}</p>
+              <div className="h-full flex flex-col items-center justify-center text-center text-gray-500 dark:text-gray-400">
+                <Play className="h-10 w-10 mb-2" aria-hidden="true" />
+                <p className="text-xs">{t('labels.waiting_interactions')}</p>
               </div>
             )}
           </div>
@@ -371,7 +373,7 @@ export default function DashboardPage() {
       </div>
 
       {/* FOOTER */}
-      <footer className="mt-2 py-6 border-t border-gray-100 dark:border-gray-800 flex justify-between items-center text-gray-400">
+      <footer className="mt-2 py-6 border-t border-gray-100 dark:border-gray-800 flex justify-between items-center text-gray-500 dark:text-gray-400">
         <p className="text-[10px] font-black uppercase tracking-widest text-gray-300">TUGGI Enterprise &bull; Master Console</p>
         <div className="flex items-center gap-4 text-[10px]">
           <span className="bg-green-500/10 text-green-500 px-3 py-1 rounded-full font-bold uppercase">SQL Direct Access: {stats.source === 'cache' ? 'CACHED' : 'LIVE'}</span>

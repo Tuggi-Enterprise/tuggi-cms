@@ -30,6 +30,21 @@ export const MAIN = 'w-full min-w-0 lg:w-[82%]'
  */
 export const PAGE_COLUMN = 'flex flex-1 flex-col pt-6'
 
+/**
+ * Report frame (section 3, `CatalogReportPage`): the dashboard spacing, 1392 px of content at
+ * 1440. The `h1` stands alone above the numbers with the menu icon loose beside it, not in a box,
+ * and the subtitle under it.
+ */
+export const REPORT_PAGE = 'cms-width min-h-screen space-y-4 bg-gray-50 p-4 dark:bg-gray-950 lg:p-6'
+export const REPORT_TITLE = 'flex items-center text-2xl font-bold text-gray-900 dark:text-white'
+export const REPORT_ICON = 'mr-3 h-8 w-8 text-tuggi-blue'
+export const REPORT_SUBTITLE = 'text-gray-500 dark:text-gray-400'
+/**
+ * Dashboard frame (section 4, `DashboardPage`): the report frame with the rows in a flex column.
+ * Its own string because `space-y-4` and `gap-4` together would add up to twice the gap.
+ */
+export const DASHBOARD_PAGE = 'cms-width flex min-h-screen flex-col gap-4 bg-gray-50 p-4 dark:bg-gray-950 lg:p-6'
+
 /** The glass card of the rail, with its own scroll on a monitor (`FinancePageContent`). */
 export const SIDEBAR_PANEL =
   'custom-scrollbar rounded-3xl border border-gray-200 bg-white/70 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/70 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto'

@@ -62,9 +62,9 @@ type Load<T> = { status: 'loading' } | { status: 'failed' } | { status: 'ready';
 
 function CardEmpty({ icon: Icon, text }: { icon: LucideIcon; text: string }) {
   return (
-    <div className="flex-1 flex flex-col items-center justify-center opacity-30 text-center" data-testid="usage-empty">
+    <div className="flex-1 flex flex-col items-center justify-center text-center text-gray-500 dark:text-gray-400" data-testid="usage-empty">
       <Icon className="h-10 w-10 mb-2" aria-hidden="true" />
-      <p className="text-[10px] font-black uppercase">{text}</p>
+      <p className="text-xs">{text}</p>
     </div>
   )
 }

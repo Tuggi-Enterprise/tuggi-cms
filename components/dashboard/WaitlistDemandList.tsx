@@ -14,9 +14,9 @@ export function WaitlistDemandList({ pins }: { pins: WaitlistPin[] }) {
 
   if (pins.length === 0) {
     return (
-      <div className="h-full flex flex-col items-center justify-center opacity-30 text-center py-8">
-        <MapPin className="h-10 w-10 mb-2" />
-        <p className="text-[10px] font-black uppercase">{t('labels.no_demand')}</p>
+      <div className="h-full flex flex-col items-center justify-center text-center py-8 text-gray-500 dark:text-gray-400">
+        <MapPin className="h-10 w-10 mb-2" aria-hidden="true" />
+        <p className="text-xs">{t('labels.no_demand')}</p>
       </div>
     )
   }

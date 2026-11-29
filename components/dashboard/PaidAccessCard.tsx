@@ -21,9 +21,9 @@ export const PaidAccessCard = ({ overview }: { overview: EntitlementOverview | n
 
   if (!overview) {
     return (
-      <div className="h-full flex flex-col items-center justify-center opacity-30 text-center">
-        <Wallet className="h-10 w-10 mb-2" />
-        <p className="text-[10px] font-black uppercase">{t('no_paid_access_data')}</p>
+      <div className="h-full flex flex-col items-center justify-center text-center text-gray-500 dark:text-gray-400">
+        <Wallet className="h-10 w-10 mb-2" aria-hidden="true" />
+        <p className="text-xs">{t('no_paid_access_data')}</p>
       </div>
     )
   }
