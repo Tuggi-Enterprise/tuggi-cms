@@ -33,6 +33,8 @@ const FULL_WIDTH = [
   'components/admin/UsersListAdmin.tsx',
   // #1320 lote 7a: the same team by URL, one search in the browser.
   'app/[locale]/users/cms/page.tsx',
+  // #1320 lote 7b: the POIs of one client, no filter (line 6).
+  'app/[locale]/clients/my-pois/page.tsx',
 ]
 const GROUPS = [
   'app/[locale]/pois/layout.tsx',
@@ -856,4 +858,25 @@ test('clients/dashboard: numbers in StatCard, the distribution in WidgetCard, a 
   assert.match(source, /fetch\('\/api\/clients\/dashboard'\)/)
   assert.match(source, /router\.replace\('\/clients\/coordinator'\)/)
   assert.doesNotMatch(source, /tuggi-card|bg-blue-600|text-indigo-600|className="p-6"|animate-pulse/)
+})
+
+/**
+ * #1320 lote 7b. `clients/my-pois`, the POIs one client created (line 6): full width, the total in
+ * the bar, the cards of the pattern with the state pill. Loading, empty and failure keep the frame,
+ * and the failure has a retry. The reads and writes are the ones the page had.
+ */
+test('clients/my-pois: cards of the pattern with the state pill, every state inside the frame', () => {
+  const source = read('app/[locale]/clients/my-pois/page.tsx')
+  assert.equal(source.match(/return \(/g)?.length, 1, 'a state returned outside the frame')
+  assert.match(source, /className=\{cn\(CARD, /)
+  assert.match(source, /STATUS_PILL\.base, p\.approved \? STATUS_PILL\.on : STATUS_PILL\.pending/)
+  assert.match(source, /role="status" className=\{cn\(STATE_PANEL/)
+  assert.match(source, /role="alert" className=\{ERROR_PANEL\}/)
+  assert.match(source, /onClick=\{load\} className=\{cn\(SECONDARY_ACTION/)
+  assert.match(source, /fetch\('\/api\/clients\/my-pois'\)/)
+  assert.match(source, /fetch\(`\/api\/clients\/pois\/\$\{id\}`, \{ method: 'DELETE' \}\)/)
+  assert.match(source, /fetch\(`\/api\/clients\/pois\/\$\{id\}`, \{\s*method: 'PATCH',/)
+  assert.doesNotMatch(source, /border rounded-md bg-white|bg-blue-600|bg-red-600/, 'the old card and buttons')
+  assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
+  assert.doesNotMatch(source, OLD_FRAMES)
 })
