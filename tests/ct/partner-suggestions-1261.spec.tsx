@@ -17,6 +17,11 @@ import { test, expect } from '@playwright/experimental-ct-react'
 import type { Locator, Page, Route } from '@playwright/test'
 import { BrandTabHost, PartnerBrandPageHost, RouteReviewHost } from './partner-suggestions-1261-helpers'
 
+/** The page shows one section at a time since #1320 (padrao-paginas-cms 5): open the queue from the rail. */
+async function openSuggestions(c: Locator) {
+  await c.getByRole('button', { name: 'Sugestões de local' }).click()
+}
+
 const CLIENT_ID = 'cccccccc-1111-4222-8333-444444444444'
 const OTHER_CLIENT = 'dddddddd-1111-4222-8333-444444444444'
 const S1 = 'aaaaaaaa-1111-4222-8333-444444444444'
@@ -97,6 +102,7 @@ test('#1261 BR-B2B-073 item 3.b: each suggestion shows what the partner sent bes
   await stubBrand(page)
   const s = await stubSuggestions(page)
   const c = await mount(<PartnerBrandPageHost />)
+  await openSuggestions(c)
   await expect(c.getByRole('heading', { name: 'Sugestões de local' })).toBeVisible()
   const first = card(c, S1)
   await expect(first.getByRole('link', { name: 'Hotel Mar Azul' })).toHaveAttribute('href', `/admin/clients?clientId=${CLIENT_ID}&tab=brand`)
@@ -120,6 +126,7 @@ test('#1261 BR-B2B-073 item 3.b: "Criar o ponto" sends the fields with the name 
   await stubBrand(page)
   const s = await stubSuggestions(page, { decision: (r) => json(r, { decision: { status: 'created' }, attraction_id: POI }) })
   const c = await mount(<PartnerBrandPageHost />)
+  await openSuggestions(c)
   const first = card(c, S1)
   await first.getByRole('button', { name: 'Criar o ponto' }).click()
   await expect(first.getByLabel('Nome')).toHaveValue('Quiosque do Tonho')
@@ -139,6 +146,7 @@ test('#1261 BR-B2B-073 item 3.b: a refusal without a reason never leaves the bro
   await stubBrand(page)
   const s = await stubSuggestions(page)
   const c = await mount(<PartnerBrandPageHost />)
+  await openSuggestions(c)
   const first = card(c, S1)
   await first.getByRole('button', { name: 'Recusar', exact: true }).click()
   await expect(first.getByRole('button', { name: 'Recusar sugestão' })).toBeDisabled()
@@ -161,6 +169,7 @@ test('#1261: TGB86 (answered or cancelled meanwhile) reads as the sentence and t
   await stubBrand(page)
   const s = await stubSuggestions(page, { decision: (r) => json(r, { error: { code: 'suggestion_not_pending' } }, 409) })
   const c = await mount(<PartnerBrandPageHost />)
+  await openSuggestions(c)
   await expect(card(c, S1)).toBeVisible()
   const before = s.reads.length
   await card(c, S1).getByRole('button', { name: 'Ligar a Praia do Forte' }).click()

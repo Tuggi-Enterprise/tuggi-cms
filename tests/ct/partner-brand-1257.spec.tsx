@@ -91,9 +91,15 @@ test('#1257 BR-B2B-070: the queue shows the sent logo beside the live one and wa
   await expect(c.getByRole('link', { name: 'Pousada Mar Azul' })).toHaveAttribute('href', `/admin/clients?clientId=${CLIENT_ID}&tab=brand`)
   await expect(c.getByText('Nenhum logo aprovado')).toBeVisible()
   await expect(c.getByText('400 × 300 px: o logo precisa ser quadrado, com pelo menos 512 × 512 px.')).toBeVisible()
-  await expect(c.getByLabel('Prazo da marca no app')).toHaveValue('30')
-  await expect(c.getByLabel('Preço do pacote de 7 dias')).toHaveValue('49,90')
   await shoot(page, 'partner-brand')
+  // One section at a time since #1320 (padrao-paginas-cms 5): the settings open from the rail.
+  await c.getByRole('button', { name: 'Configuração' }).click()
+  await expect(c.getByRole('heading', { name: 'Configuração' })).toBeVisible()
+  await expect(c.getByLabel('Prazo da marca no app')).toHaveValue('30')
+  await shoot(page, 'partner-brand-settings')
+  await c.getByRole('button', { name: 'Pacotes de dias' }).click()
+  await expect(c.getByLabel('Preço do pacote de 7 dias')).toHaveValue('49,90')
+  await shoot(page, 'partner-brand-packages')
 })
 
 test('#1257 BR-B2B-070: a refusal without a reason never leaves the browser', async ({ mount, page }) => {
@@ -111,7 +117,7 @@ test('#1257 BR-B2B-070: TGB71 reads as the sentence and the queue reloads', asyn
   const c = await mount(<PartnerBrandPageHost />)
   await expect(c.getByText('Pousada Mar Azul')).toBeVisible()
   const before = s.queueReads()
-  await c.getByRole('button', { name: 'Aprovar' }).click()
+  await c.getByRole('button', { name: 'Aprovar', exact: true }).click()
   await expect(c.getByText(/Este logo não espera mais decisão/)).toBeVisible()
   await expect.poll(() => s.queueReads()).toBeGreaterThan(before)
 })
