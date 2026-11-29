@@ -31,6 +31,8 @@ const FULL_WIDTH = [
   'components/admin/push-campaigns/PushCampaignListContent.tsx',
   'components/admin/materials/MaterialBoard.tsx',
   'components/admin/UsersListAdmin.tsx',
+  // #1320 lote 7a: the same team by URL, one search in the browser.
+  'app/[locale]/users/cms/page.tsx',
 ]
 const GROUPS = [
   'app/[locale]/pois/layout.tsx',
@@ -39,6 +41,8 @@ const GROUPS = [
   'app/[locale]/routes/layout.tsx',
   // #1320 lote 5: every admin page sits in this group.
   'app/[locale]/admin/layout.tsx',
+  // #1320 lote 7a: the users group (`users/app`, `users/cms`).
+  'app/[locale]/users/layout.tsx',
 ]
 
 test('the rail and the content stack below lg: full width, the 18/82 split only from lg', () => {
@@ -788,4 +792,36 @@ test('the bare /admin/users/new and /admin/users/[userId]/edit only redirect to 
   for (const source of [created, edited]) {
     assert.doesNotMatch(source, /from 'next-intl'|^'use client'|UserFormAdmin/m)
   }
+})
+
+/**
+ * #1320 lote 7a. `/users/cms`, the CMS team by URL: one search over a team that fits in one screen
+ * (line 5). The numbers are facts of the bar, the table is the dense table, and the invite is a
+ * record drawer whose call stays `POST /api/admin/cms-users` (#941).
+ */
+test('users/cms: the numbers in the bar, one search, the dense table, the invite in a record drawer', () => {
+  const source = read('app/[locale]/users/cms/page.tsx')
+  assert.match(source, /className=\{PAGE\}/)
+  assert.doesNotMatch(source, /StatCard/, 'numbers in cards that repeat the bar')
+  for (const label of ['Ativos', 'Admins', 'Editors']) {
+    assert.match(source, new RegExp(`fact\\('${label}', stats\\.`), `${label} is not a fact of the bar`)
+  }
+  assert.match(source, /className=\{SEARCH_INPUT\}/)
+  assert.match(source, /<button\b[^>]*onClick=\{fetchUsers\}[^>]*aria-label=\{t\('actions\.update'\)\}/)
+  assert.match(source, /className=\{`\$\{PANEL\} overflow-hidden`\}/)
+  assert.match(source, /<DenseTableScroller>/)
+  assert.match(source, /<th scope="row" className=\{cn\(ROW_HEAD,/)
+  assert.match(source, /role="alert" className=\{cn\(ERROR_PANEL/)
+  assert.doesNotMatch(source, /MoreVertical/, 'the action button that did nothing')
+  assert.match(source, /className=\{DRAWER_OVERLAY\}/)
+  assert.match(source, /className=\{DRAWER_PANEL\}/)
+  assert.match(source, /<RecordShell\b/)
+  assert.match(source, /useDialogShell\(isOpen, requestClose\)/)
+  assert.equal(source.match(/className=\{FIELD_INPUT\}/g)?.length, 3)
+  assert.match(source, /fetch\('\/api\/admin\/cms-users', \{\s*method: 'POST',/)
+  assert.match(source, /fetch\(`\/api\/admin\/users\/\$\{user\.id\}`, \{\s*method: 'PATCH',[\s\S]*?body: JSON\.stringify\(\{ is_active: !user\.is_active \}\)/)
+  assert.doesNotMatch(source, OLD_FRAMES)
+  assert.doesNotMatch(source, /<main\b/, 'a second main inside the group main')
+  assert.doesNotMatch(source, /text-3xl|from-tuggi-blue to-purple-500|zoom-in-95|max-w-md mx-4/, 'the old header, avatar or centered modal')
+  assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
 })
