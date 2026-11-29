@@ -1817,7 +1817,8 @@
         "purchased": "Compraron",
         "purchased_detail": "{share}% de la base\nApple {appStore} · Google {playStore}",
         "until": "Plazo vigente",
-        "consumed": "Usaron horas"
+        "consumed": "Usaron horas",
+        "load_error": "No pudimos cargar los números de usuarios."
       },
       "table": {
         "user": "Usuario",
@@ -1835,11 +1836,15 @@
         "created_at": "Creado En",
         "last_login": "Último Inicio de Sesión",
         "language": "Idioma",
-        "load_error": "Error al cargar los usuarios",
+        "load_error": "No pudimos cargar los usuarios.",
         "results_info": "Mostrando {filtered} de {total} usuarios",
         "no_results": "No se encontraron usuarios",
         "logins": "Inicios de sesión",
-        "guest_badge": "Invitado"
+        "guest_badge": "Invitado",
+        "sort_by": "Ordenar por {column}",
+        "refresh": "Actualizar la lista",
+        "retry": "Intentar de nuevo",
+        "loading": "Cargando usuarios…"
       },
       "credit": {
         "panel": {

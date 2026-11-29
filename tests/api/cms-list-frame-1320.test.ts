@@ -20,6 +20,8 @@ const LISTS = [
   'app/[locale]/events/page.tsx',
   'app/[locale]/places/page.tsx',
   'app/[locale]/routes/page.tsx',
+  // #1323: four filters and a search over the whole base, the rail frame of section 1.
+  'app/[locale]/users/app/page.tsx',
 ]
 const FULL_WIDTH = [
   'components/admin/push-campaigns/PushCampaignListContent.tsx',
@@ -381,4 +383,36 @@ test('the contract keeps the named way back inside the frame (DS-LAYOUT-006, poi
   const source = read('components/admin/contract/ContractManager.tsx')
   assert.match(source, /closeHref: returnTo \?\? /)
   assert.match(source, /\{returnTo \? \(\s*<a\s+href=\{returnTo\}/)
+})
+
+/**
+ * #1323: the app users list. Besides the list frame above, the table is the dense table, the
+ * nickname is stuck to the left at 390 px, the orderable headers are buttons (`SortHead`), every
+ * filter has a label, and no cell prints a fixed "N/A": unknown is `UNKNOWN_VALUE`, as in the record.
+ */
+test('users/app: dense table with the nickname stuck left, sortable headers by keyboard, labelled filters', () => {
+  const source = read('app/[locale]/users/app/page.tsx')
+  assert.match(source, /from '@\/components\/ui\/dense-table'/)
+  assert.match(source, /<DenseTableScroller>/)
+  assert.match(source, /className=\{`\$\{PANEL\} overflow-hidden`\}/)
+  assert.match(source, /<th scope="row" className=\{cn\(ROW_HEAD,/)
+  assert.ok((source.match(/<SortHead\b/g) ?? []).length >= 3, 'the orderable columns are SortHead buttons')
+  assert.doesNotMatch(source, /<th\b[^>]*onClick=/, 'a header that orders on click is out of reach of the keyboard')
+  assert.match(source, /<label htmlFor="app-users-search"/)
+  assert.match(source, /<label htmlFor=\{id\}>/)
+  assert.match(source, /<select id=\{id\}/)
+  for (const id of ['app-users-country', 'app-users-platform', 'app-users-access', 'app-users-kind']) {
+    assert.match(source, new RegExp(`filterSelect\\('${id}'`), `${id} is not drawn by the labelled filter`)
+  }
+  assert.doesNotMatch(source, /'N\/A'/)
+  assert.doesNotMatch(source, /text-3xl|<Container\b/)
+  const refresh = source.match(/<button\b[^>]*onClick=\{refreshAll\}[\s\S]*?>/)?.[0] ?? ''
+  assert.match(refresh, /aria-label=/, 'icon-only refresh without an accessible name')
+})
+
+test('users/app: a failed read of the list or of the numbers is an error panel with a retry', () => {
+  const source = read('app/[locale]/users/app/page.tsx')
+  assert.equal(source.match(/role="alert" className=\{(cn\()?ERROR_PANEL/g)?.length, 2)
+  assert.doesNotMatch(source, /isLoading \|\| !stats/, 'the numbers wait on the list, or on a stats read that failed')
+  assert.match(source, /setStatsFailed\(true\)/)
 })

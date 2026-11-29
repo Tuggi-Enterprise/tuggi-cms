@@ -1829,7 +1829,8 @@
         "purchased": "Bought hours",
         "purchased_detail": "{share}% of users\nApple {appStore} · Google {playStore}",
         "until": "Access period",
-        "consumed": "Used hours"
+        "consumed": "Used hours",
+        "load_error": "We couldn't load the user numbers."
       },
       "table": {
         "user": "User",
@@ -1847,11 +1848,15 @@
         "created_at": "Created At",
         "last_login": "Last Login",
         "language": "Language",
-        "load_error": "Error loading users",
+        "load_error": "We couldn't load the users.",
         "results_info": "Showing {filtered} of {total} users",
         "no_results": "No users found",
         "logins": "Logins",
-        "guest_badge": "Guest"
+        "guest_badge": "Guest",
+        "sort_by": "Sort by {column}",
+        "refresh": "Refresh the list",
+        "retry": "Try again",
+        "loading": "Loading users…"
       },
       "credit": {
         "panel": {
