@@ -11,17 +11,21 @@
  *
  * Out of this slice: uploading the one e-mail image (7.g). The Edge Function sends it when a message
  * has `image_path`; the CMS does not write one yet.
+ *
+ * Frame (#1320 lote 9): the section bar of `NotificationManager` names the section, so the panel
+ * opens with its description. The list is the dense table of `dense-table.tsx` in a panel, every
+ * other block a section card, and every field the record field of padrao-paginas-cms §2.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { ArrowLeft, CalendarClock, Check, Plus, Undo2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Select, SelectItem } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
+import {
+  ERROR_PANEL, FIELD_HINT, FIELD_INPUT, FIELD_LABEL, PANEL, PRIMARY_ACTION, SAVE_ACTION, SECONDARY_ACTION,
+  SECTION_CARD, SECTION_TITLE, SIDEBAR_SELECT, STATUS_PILL, TABLE_ROW,
+} from '@/components/ui/page-shell';
+import { CELL, DIM, DenseTableScroller, HEAD_SOLO, HEAD_SOLO_NUM, NUM, ROW_HEAD } from '@/components/ui/dense-table';
 import { CharCount } from '@/components/ui/CharCount';
 import { cn } from '@/lib/utils';
 import {
@@ -112,14 +116,19 @@ function toLocalInput(value: string | null): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+/** The state pill of padrao-paginas-cms §0: approved waits for an hour, scheduled has one. */
 const statusTone: Record<string, string> = {
-  draft: 'bg-gray-100 text-gray-700',
-  approved: 'bg-blue-50 text-blue-700',
-  scheduled: 'bg-amber-50 text-amber-800',
-  sent: 'bg-green-50 text-green-700',
-  refused: 'bg-red-50 text-red-700',
-  cancelled: 'bg-gray-100 text-gray-500',
+  draft: STATUS_PILL.off,
+  approved: STATUS_PILL.pending,
+  scheduled: STATUS_PILL.scheduled,
+  sent: STATUS_PILL.on,
+  refused: STATUS_PILL.failed,
+  cancelled: STATUS_PILL.off,
 };
+
+/** The box of a write that failed, at the top of the block (padrao-paginas-cms §2, Erro ao salvar). */
+const SAVE_ERROR =
+  'p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl text-red-700 dark:text-red-400 text-sm';
 
 export function PartnerMessagePanel() {
   const t = useTranslations('PartnerMessages');
@@ -166,100 +175,95 @@ export function PartnerMessagePanel() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-gray-900 dark:text-white">{t('title')}</h2>
-        <p className="text-sm text-gray-500 mt-1 max-w-3xl">{t('subtitle')}</p>
-      </div>
+      <p className="max-w-3xl text-[11px] leading-relaxed text-gray-600 dark:text-gray-400">{t('subtitle')}</p>
 
       {notice && (
-        <p
-          role={notice.ok ? 'status' : 'alert'}
-          className={cn(
-            'rounded-xl px-4 py-3 text-sm font-medium break-words border',
-            notice.ok ? 'bg-green-50 text-green-800 border-green-200' : 'bg-red-50 text-red-800 border-red-200'
-          )}
-        >
-          {notice.text}
-        </p>
+        notice.ok ? (
+          <p role="status" className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-800 break-words dark:border-green-900 dark:bg-green-950/40 dark:text-green-300">
+            {notice.text}
+          </p>
+        ) : (
+          <div role="alert" className={ERROR_PANEL}>
+            <p className="text-sm text-red-800 dark:text-red-300 break-words">{notice.text}</p>
+          </div>
+        )
       )}
 
       {view.kind === 'list' && (
-        <Card>
-          <CardContent className="pt-6 space-y-4">
-            <div className="flex flex-wrap items-end gap-3">
-              <div className="min-w-[16rem]">
-                <Label htmlFor="pm-client">{t('partner')}</Label>
-                <Select id="pm-client" value={clientFilter} onValueChange={setClientFilter}>
-                  <SelectItem value="">{t('allPartners')}</SelectItem>
-                  {senders.map((s) => (
-                    <SelectItem key={s.client_id} value={s.client_id}>
-                      {senderLabel(s)}
-                    </SelectItem>
-                  ))}
-                </Select>
-              </div>
-              <div className="min-w-[10rem]">
-                <Label htmlFor="pm-status">{t('col.status')}</Label>
-                <Select id="pm-status" value={statusFilter} onValueChange={setStatusFilter}>
-                  <SelectItem value="">{t('allStatuses')}</SelectItem>
-                  {PARTNER_MESSAGE_STATUSES.map((s) => (
-                    <SelectItem key={s} value={s}>
-                      {t(`status.${s}`)}
-                    </SelectItem>
-                  ))}
-                </Select>
-              </div>
-              <Button className="ml-auto" onClick={() => { setNotice(null); setView({ kind: 'edit', message: null }); }}>
-                <Plus className="h-4 w-4 mr-1" />
-                {t('newMessage')}
-              </Button>
+        <section className={cn(PANEL, 'overflow-hidden')}>
+          <div className="flex flex-wrap items-end gap-3 border-b border-gray-200 px-5 py-4 dark:border-gray-800">
+            <div>
+              <label htmlFor="pm-client" className={FIELD_LABEL}>{t('partner')}</label>
+              <select id="pm-client" value={clientFilter} onChange={(e) => setClientFilter(e.target.value)} className={cn(SIDEBAR_SELECT, 'w-auto min-w-[16rem]')}>
+                <option value="">{t('allPartners')}</option>
+                {senders.map((s) => (
+                  <option key={s.client_id} value={s.client_id}>
+                    {senderLabel(s)}
+                  </option>
+                ))}
+              </select>
             </div>
+            <div>
+              <label htmlFor="pm-status" className={FIELD_LABEL}>{t('col.status')}</label>
+              <select id="pm-status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={cn(SIDEBAR_SELECT, 'w-auto min-w-[10rem]')}>
+                <option value="">{t('allStatuses')}</option>
+                {PARTNER_MESSAGE_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {t(`status.${s}`)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button type="button" className={cn(PRIMARY_ACTION, 'ml-auto')} onClick={() => { setNotice(null); setView({ kind: 'edit', message: null }); }}>
+              <Plus className="h-4 w-4" />
+              {t('newMessage')}
+            </button>
+          </div>
 
-            {rows === null ? (
-              <p className="py-8 text-center text-sm text-gray-500">{t('loading')}</p>
-            ) : rows.length === 0 ? (
-              <p className="py-8 text-center text-sm text-gray-500">{t('empty')}</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-left text-xs uppercase tracking-wide text-gray-500 border-b">
-                      <th className="py-2 pr-3">{t('col.title')}</th>
-                      <th className="py-2 pr-3">{t('col.partner')}</th>
-                      <th className="py-2 pr-3">{t('col.status')}</th>
-                      <th className="py-2 pr-3">{t('col.sendAt')}</th>
-                      <th className="py-2 pr-3 text-right">{t('col.reach')}</th>
-                      <th className="py-2 pr-3 text-right">{t('col.pushSent')}</th>
-                      <th className="py-2 pr-3 text-right">{t('col.emailSent')}</th>
-                      <th className="py-2 text-right">{t('col.opened')}</th>
+          {rows === null ? (
+            <p role="status" className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">{t('loading')}</p>
+          ) : rows.length === 0 ? (
+            <p className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">{t('empty')}</p>
+          ) : (
+            <DenseTableScroller>
+              <table className="w-full min-w-[960px] border-collapse">
+                <thead>
+                  <tr>
+                    <th scope="col" className={HEAD_SOLO}>{t('col.title')}</th>
+                    <th scope="col" className={HEAD_SOLO}>{t('col.partner')}</th>
+                    <th scope="col" className={HEAD_SOLO}>{t('col.status')}</th>
+                    <th scope="col" className={HEAD_SOLO}>{t('col.sendAt')}</th>
+                    <th scope="col" className={HEAD_SOLO_NUM}>{t('col.reach')}</th>
+                    <th scope="col" className={HEAD_SOLO_NUM}>{t('col.pushSent')}</th>
+                    <th scope="col" className={HEAD_SOLO_NUM}>{t('col.emailSent')}</th>
+                    <th scope="col" className={HEAD_SOLO_NUM}>{t('col.opened')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.id} className={TABLE_ROW}>
+                      <th scope="row" className={cn(ROW_HEAD, 'text-sm font-normal')}>
+                        <button type="button" className="text-left font-medium text-primary-800 hover:underline dark:text-tuggi-blue" onClick={() => { setNotice(null); setView({ kind: 'detail', id: r.id }); }}>
+                          {r.title || t('noTitle')}
+                        </button>
+                        <span className={cn('ml-2 text-xs', DIM)}>{r.languages.join(' · ')}</span>
+                      </th>
+                      <td className={CELL}>{r.partner_name} <span className={DIM}>@{r.partner_handle}</span></td>
+                      <td className={CELL}>
+                        <span className={cn(STATUS_PILL.base, statusTone[r.status])}>{t(`status.${r.status}`)}</span>
+                      </td>
+                      <td className={cn(CELL, 'tabular-nums whitespace-nowrap')}>{r.local_send_at ? wallClock(r.local_send_at, locale) : <span className={DIM}>{t('notScheduled')}</span>}</td>
+                      <td className={NUM}>{r.reach}</td>
+                      <td className={NUM}>{r.push_sent}</td>
+                      <td className={NUM}>{r.email_sent}</td>
+                      <td className={NUM}>{r.opened}</td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((r) => (
-                      <tr key={r.id} className="border-b last:border-0 hover:bg-gray-50 dark:hover:bg-gray-800/50">
-                        <td className="py-2 pr-3">
-                          <button type="button" className="text-left font-medium text-tuggi-blue hover:underline" onClick={() => { setNotice(null); setView({ kind: 'detail', id: r.id }); }}>
-                            {r.title || t('noTitle')}
-                          </button>
-                          <span className="ml-2 text-xs text-gray-400">{r.languages.join(' · ')}</span>
-                        </td>
-                        <td className="py-2 pr-3">{r.partner_name} <span className="text-gray-400">@{r.partner_handle}</span></td>
-                        <td className="py-2 pr-3">
-                          <span className={cn('rounded-full px-2 py-0.5 text-xs font-semibold', statusTone[r.status])}>{t(`status.${r.status}`)}</span>
-                        </td>
-                        <td className="py-2 pr-3 tabular-nums">{r.local_send_at ? wallClock(r.local_send_at, locale) : <span className="text-gray-400">{t('notScheduled')}</span>}</td>
-                        <td className="py-2 pr-3 text-right tabular-nums">{r.reach}</td>
-                        <td className="py-2 pr-3 text-right tabular-nums">{r.push_sent}</td>
-                        <td className="py-2 pr-3 text-right tabular-nums">{r.email_sent}</td>
-                        <td className="py-2 text-right tabular-nums">{r.opened}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+                  ))}
+                </tbody>
+              </table>
+            </DenseTableScroller>
+          )}
+        </section>
       )}
 
       {view.kind === 'detail' && (
@@ -293,20 +297,18 @@ function RefusalGuide() {
   const t = useTranslations('PartnerMessages.guide');
   const examples = t.raw('examples') as string[];
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">{t('title')}</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3 text-sm">
-        <p className="text-gray-600">{t('intro')}</p>
+    <aside className={SECTION_CARD}>
+      <h3 className={SECTION_TITLE}>{t('title')}</h3>
+      <div className="space-y-3 text-sm">
+        <p className="text-gray-600 dark:text-gray-400">{t('intro')}</p>
         <ul className="list-disc pl-5 space-y-1 text-gray-700 dark:text-gray-300">
           {examples.map((e) => (
             <li key={e}>{e}</li>
           ))}
         </ul>
-        <p className="text-gray-600">{t('more')}</p>
-      </CardContent>
-    </Card>
+        <p className="text-gray-600 dark:text-gray-400">{t('more')}</p>
+      </div>
+    </aside>
   );
 }
 
@@ -374,70 +376,78 @@ function PartnerMessageEditor({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <Card className="lg:col-span-2">
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="text-base">{message ? t('editor.editTitle') : t('editor.newTitle')}</CardTitle>
+      <section className={cn(SECTION_CARD, 'lg:col-span-2')}>
+        <div className="mb-5 flex items-center justify-between gap-3">
+          <h3 className={cn(SECTION_TITLE, 'mb-0')}>{message ? t('editor.editTitle') : t('editor.newTitle')}</h3>
           <Button variant="ghost" size="sm" onClick={onClose}>
             <X className="h-4 w-4 mr-1" />
             {t('editor.close')}
           </Button>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+        </div>
+        <div className="space-y-4">
+          {error && <p role="alert" className={SAVE_ERROR}>{error}</p>}
           {!message && (
             <div>
-              <Label htmlFor="pm-sender">{t('partner')}</Label>
-              <Select id="pm-sender" value={clientId} onValueChange={setClientId}>
-                <SelectItem value="" disabled>{t('partner')}</SelectItem>
+              <label htmlFor="pm-sender" className={FIELD_LABEL}>{t('partner')}</label>
+              <select id="pm-sender" value={clientId} onChange={(e) => setClientId(e.target.value)} className={FIELD_INPUT}>
+                <option value="" disabled>{t('partner')}</option>
                 {senders.map((s) => (
-                  <SelectItem key={s.client_id} value={s.client_id}>{senderLabel(s)}</SelectItem>
+                  <option key={s.client_id} value={s.client_id}>{senderLabel(s)}</option>
                 ))}
-              </Select>
+              </select>
             </div>
           )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <div className="flex items-center justify-between">
-                <Label htmlFor="pm-requested-by">{t('editor.requestedBy')}</Label>
+                <label htmlFor="pm-requested-by" className={FIELD_LABEL}>{t('editor.requestedBy')}</label>
                 <CharCount value={requestedBy} max={REQUESTED_BY_MAX} />
               </div>
-              <Input id="pm-requested-by" value={requestedBy} onChange={(e) => setRequestedBy(e.target.value)} />
-              <p className="text-xs text-gray-500 mt-1">{t('editor.requestedByHint')}</p>
+              <input id="pm-requested-by" value={requestedBy} onChange={(e) => setRequestedBy(e.target.value)} className={FIELD_INPUT} />
+              <p className={FIELD_HINT}>{t('editor.requestedByHint')}</p>
             </div>
             <div>
-              <Label htmlFor="pm-requested-at">{t('editor.requestedAt')}</Label>
-              <Input id="pm-requested-at" type="datetime-local" value={requestedAt} onChange={(e) => setRequestedAt(e.target.value)} />
+              <label htmlFor="pm-requested-at" className={FIELD_LABEL}>{t('editor.requestedAt')}</label>
+              <input id="pm-requested-at" type="datetime-local" value={requestedAt} onChange={(e) => setRequestedAt(e.target.value)} className={FIELD_INPUT} />
             </div>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <Label htmlFor="pm-button-kind">{t('editor.buttonKind')}</Label>
-              <Select id="pm-button-kind" value={buttonKind} onValueChange={(v) => setButtonKind(v as PartnerMessageButtonKind)}>
+              <label htmlFor="pm-button-kind" className={FIELD_LABEL}>{t('editor.buttonKind')}</label>
+              <select id="pm-button-kind" value={buttonKind} onChange={(e) => setButtonKind(e.target.value as PartnerMessageButtonKind)} className={FIELD_INPUT}>
                 {PARTNER_MESSAGE_BUTTON_KINDS.map((k) => (
-                  <SelectItem key={k} value={k}>{t(`editor.buttonKinds.${k}`)}</SelectItem>
+                  <option key={k} value={k}>{t(`editor.buttonKinds.${k}`)}</option>
                 ))}
-              </Select>
+              </select>
             </div>
             {buttonNeedsRef(buttonKind) && (
               <div>
-                <Label htmlFor="pm-button-ref">{t('editor.buttonRef')}</Label>
-                <Input id="pm-button-ref" value={buttonRef} onChange={(e) => setButtonRef(e.target.value)} className="font-mono text-xs" />
+                <label htmlFor="pm-button-ref" className={FIELD_LABEL}>{t('editor.buttonRef')}</label>
+                <input id="pm-button-ref" value={buttonRef} onChange={(e) => setButtonRef(e.target.value)} className={cn(FIELD_INPUT, 'font-mono text-xs')} />
               </div>
             )}
           </div>
 
-          <div>
-            <Label>{t('editor.languages')}</Label>
+          <div role="group" aria-labelledby="pm-languages">
+            <p id="pm-languages" className={FIELD_LABEL}>{t('editor.languages')}</p>
             <div className="flex flex-wrap gap-2 mt-1">
               {PARTNER_MESSAGE_LANGS.map((l) =>
                 texts[l] !== undefined ? (
-                  <span key={l} className={cn('inline-flex items-center rounded-full border text-sm', active === l ? 'border-tuggi-blue bg-tuggi-blue/10' : 'border-gray-200')}>
-                    <button type="button" className="px-3 py-1 font-semibold" onClick={() => setActive(l)}>{tLang(l)}</button>
+                  <span
+                    key={l}
+                    className={cn(
+                      'inline-flex items-center rounded-full border text-sm',
+                      active === l
+                        ? 'border-tuggi-blue bg-tuggi-blue/10 text-primary-800 dark:text-tuggi-blue'
+                        : 'border-gray-200 text-gray-700 dark:border-gray-700 dark:text-gray-300'
+                    )}
+                  >
+                    <button type="button" aria-pressed={active === l} className="px-3 py-1 font-semibold" onClick={() => setActive(l)}>{tLang(l)}</button>
                     {langs.length > 1 && (
                       <button
                         type="button"
                         aria-label={t('editor.removeLanguage', { lang: tLang(l) })}
-                        className="pr-2 text-gray-400 hover:text-red-600"
+                        className="pr-2 text-gray-500 hover:text-red-700 dark:text-gray-400 dark:hover:text-red-400"
                         onClick={() => {
                           setTexts((prev) => {
                             const next = { ...prev };
@@ -452,7 +462,7 @@ function PartnerMessageEditor({
                     )}
                   </span>
                 ) : (
-                  <button key={l} type="button" className="rounded-full border border-dashed border-gray-300 px-3 py-1 text-sm text-gray-500 hover:text-gray-800" onClick={() => { setTexts((prev) => ({ ...prev, [l]: {} })); setActive(l); }}>
+                  <button key={l} type="button" className="rounded-full border border-dashed border-gray-300 px-3 py-1 text-sm text-gray-600 hover:text-gray-900 dark:border-gray-600 dark:text-gray-400 dark:hover:text-white" onClick={() => { setTexts((prev) => ({ ...prev, [l]: {} })); setActive(l); }}>
                     {t('editor.addLanguage', { lang: tLang(l) })}
                   </button>
                 )
@@ -466,26 +476,26 @@ function PartnerMessageEditor({
             return (
               <div key={f.key}>
                 <div className="flex items-center justify-between">
-                  <Label htmlFor={id}>{t(`editor.fields.${f.key}`)}</Label>
+                  <label htmlFor={id} className={FIELD_LABEL}>{t(`editor.fields.${f.key}`)}</label>
                   <CharCount value={value} max={f.max} />
                 </div>
                 {f.multiline ? (
-                  <Textarea id={id} rows={7} value={value} onChange={(e) => setField(active, f.key, e.target.value)} />
+                  <textarea id={id} rows={7} value={value} onChange={(e) => setField(active, f.key, e.target.value)} className={cn(FIELD_INPUT, 'resize-none')} />
                 ) : (
-                  <Input id={id} value={value} onChange={(e) => setField(active, f.key, e.target.value)} />
+                  <input id={id} value={value} onChange={(e) => setField(active, f.key, e.target.value)} className={FIELD_INPUT} />
                 )}
-                <p className="text-xs text-gray-500 mt-1">{t(`editor.hints.${f.key}`)}</p>
+                <p className={FIELD_HINT}>{t(`editor.hints.${f.key}`)}</p>
               </div>
             );
           })}
 
-          <div className="flex justify-end">
-            <Button onClick={save} disabled={saving || (!message && !clientId)}>
+          <div className="flex justify-end border-t border-gray-100 pt-4 dark:border-gray-800">
+            <button type="button" className={SAVE_ACTION} onClick={save} disabled={saving || (!message && !clientId)}>
               {saving ? t('editor.saving') : t('editor.save')}
-            </Button>
+            </button>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </section>
       <RefusalGuide />
     </div>
   );
@@ -547,12 +557,10 @@ function PartnerMessageDetail({
 
   if (!message) {
     return (
-      <Card>
-        <CardContent className="pt-6 space-y-3">
-          <Button variant="ghost" size="sm" onClick={() => onBack()}><ArrowLeft className="h-4 w-4 mr-1" />{t('detail.back')}</Button>
-          {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : <p className="text-sm text-gray-500">{t('loading')}</p>}
-        </CardContent>
-      </Card>
+      <section className={cn(SECTION_CARD, 'space-y-3')}>
+        <Button variant="ghost" size="sm" onClick={() => onBack()}><ArrowLeft className="h-4 w-4 mr-1" />{t('detail.back')}</Button>
+        {error ? <p role="alert" className={SAVE_ERROR}>{error}</p> : <p role="status" className="text-sm text-gray-500 dark:text-gray-400">{t('loading')}</p>}
+      </section>
     );
   }
 
@@ -562,28 +570,28 @@ function PartnerMessageDetail({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
       <div className="lg:col-span-2 space-y-6">
-        <Card>
-          <CardHeader className="space-y-2">
+        <section className={SECTION_CARD}>
+          <div className="mb-5 space-y-2">
             <Button variant="ghost" size="sm" className="w-fit" onClick={() => onBack()}><ArrowLeft className="h-4 w-4 mr-1" />{t('detail.back')}</Button>
             <div className="flex flex-wrap items-center gap-3">
-              <CardTitle className="text-lg">{message.texts?.pt?.title ?? message.texts?.en?.title ?? t('noTitle')}</CardTitle>
-              <span className={cn('rounded-full px-2 py-0.5 text-xs font-semibold', statusTone[message.status])}>{t(`status.${message.status}`)}</span>
+              <h3 className="text-lg font-bold text-gray-900 dark:text-white">{message.texts?.pt?.title ?? message.texts?.en?.title ?? t('noTitle')}</h3>
+              <span className={cn(STATUS_PILL.base, statusTone[message.status])}>{t(`status.${message.status}`)}</span>
             </div>
-            <p className="text-sm text-gray-500">
+            <p className="text-sm text-gray-600 dark:text-gray-400">
               {message.partner_name} @{message.partner_handle} · {t('detail.requested', { who: message.requested_by, when: instant(message.requested_at, locale) })}
             </p>
-          </CardHeader>
-          <CardContent className="space-y-4 text-sm">
-            {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-700">{error}</p>}
+          </div>
+          <div className="space-y-4 text-sm text-gray-800 dark:text-gray-200">
+            {error && <p role="alert" className={SAVE_ERROR}>{error}</p>}
             <div>
               <p className="font-semibold">{t('detail.buttonNow')}</p>
               {message.button_url ? (
                 <p className="font-mono text-xs break-all">{message.button_url}</p>
               ) : (
-                <p className="text-amber-700">{t('detail.buttonOff')}</p>
+                <p className="text-amber-700 dark:text-amber-400">{t('detail.buttonOff')}</p>
               )}
               {message.approved_button_url && message.approved_button_url !== message.button_url && (
-                <p className="text-xs text-gray-500 mt-1">{t('detail.approvedButton')}: <span className="font-mono break-all">{message.approved_button_url}</span></p>
+                <p className={FIELD_HINT}>{t('detail.approvedButton')}: <span className="font-mono break-all">{message.approved_button_url}</span></p>
               )}
             </div>
             {message.local_send_at && <p><CalendarClock className="inline h-4 w-4 mr-1" />{t('detail.sendAt', { when: wallClock(message.local_send_at, locale) })}</p>}
@@ -592,15 +600,16 @@ function PartnerMessageDetail({
             {message.cancel_reason && <p><span className="font-semibold">{t('detail.cancelReason')}:</span> {message.cancel_reason}</p>}
 
             {actions.length > 0 && (
-              <div className="space-y-3 border-t pt-4">
+              <div className="space-y-3 border-t border-gray-100 pt-4 dark:border-gray-800">
                 <div className="flex flex-wrap gap-2">
                   {message.status === 'draft' && (
-                    <Button variant="outline" onClick={() => onEdit(message)}>{t('actions.edit')}</Button>
+                    <button type="button" className={SECONDARY_ACTION} onClick={() => onEdit(message)}>{t('actions.edit')}</button>
                   )}
                   {actions.map((a) => (
-                    <Button
+                    <button
                       key={a}
-                      variant={a === 'approve' || a === 'schedule' ? 'default' : 'outline'}
+                      type="button"
+                      className={a === 'approve' || a === 'schedule' ? SAVE_ACTION : cn(SECONDARY_ACTION, 'inline-flex items-center gap-1 disabled:opacity-50')}
                       disabled={busy}
                       onClick={() => {
                         setError(null);
@@ -609,72 +618,68 @@ function PartnerMessageDetail({
                         setPending(a);
                       }}
                     >
-                      {a === 'approve' && <Check className="h-4 w-4 mr-1" />}
-                      {a === 'unschedule' && <Undo2 className="h-4 w-4 mr-1" />}
+                      {a === 'approve' && <Check className="h-4 w-4" />}
+                      {a === 'unschedule' && <Undo2 className="h-4 w-4" />}
                       {t(`actions.${a}`)}
-                    </Button>
+                    </button>
                   ))}
                 </div>
                 {needsInput && (
-                  <div className="rounded-lg border p-3 space-y-2">
+                  <div className="rounded-xl border border-gray-200 p-3 space-y-2 dark:border-gray-700">
                     {pending === 'schedule' ? (
                       <>
-                        <Label htmlFor="pm-send-at">{t('actions.sendAt')}</Label>
-                        <Input id="pm-send-at" type="datetime-local" value={sendAt} onChange={(e) => setSendAt(e.target.value)} />
-                        <p className="text-xs text-gray-500">{t('actions.sendAtHint')}</p>
+                        <label htmlFor="pm-send-at" className={FIELD_LABEL}>{t('actions.sendAt')}</label>
+                        <input id="pm-send-at" type="datetime-local" value={sendAt} onChange={(e) => setSendAt(e.target.value)} className={FIELD_INPUT} />
+                        <p className={FIELD_HINT}>{t('actions.sendAtHint')}</p>
                       </>
                     ) : (
                       <>
                         <div className="flex items-center justify-between">
-                          <Label htmlFor="pm-reason">{t('actions.reason')}</Label>
+                          <label htmlFor="pm-reason" className={FIELD_LABEL}>{t('actions.reason')}</label>
                           <CharCount value={reason} max={REASON_MAX} />
                         </div>
-                        <Textarea id="pm-reason" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} />
-                        <p className="text-xs text-gray-500">{t('actions.reasonHint')}</p>
+                        <textarea id="pm-reason" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} className={cn(FIELD_INPUT, 'resize-none')} />
+                        <p className={FIELD_HINT}>{t('actions.reasonHint')}</p>
                       </>
                     )}
                     <div className="flex gap-2 justify-end">
                       <Button variant="ghost" onClick={() => setPending(null)}>{t('actions.back')}</Button>
-                      <Button disabled={busy} onClick={() => pending && void act(pending)}>{t('actions.confirm')}</Button>
+                      <button type="button" className={SAVE_ACTION} disabled={busy} onClick={() => pending && void act(pending)}>{t('actions.confirm')}</button>
                     </div>
                   </div>
                 )}
               </div>
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </section>
 
-        <Card>
-          <CardHeader><CardTitle className="text-base">{t('detail.numbers')}</CardTitle></CardHeader>
-          <CardContent>
-            <dl className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              {NUMBER_KEYS.map((k) => (
-                <div key={k} className="rounded-lg bg-gray-50 dark:bg-gray-800/50 px-3 py-2">
-                  <dt className="text-xs text-gray-500">{t(`detail.numberLabels.${k}`)}</dt>
-                  <dd className="text-lg font-bold tabular-nums">{message.numbers?.[k] ?? 0}</dd>
-                </div>
-              ))}
-            </dl>
-            <p className="text-xs text-gray-500 mt-3">{t('detail.numbersNote')}</p>
-          </CardContent>
-        </Card>
+        <section className={SECTION_CARD}>
+          <h3 className={SECTION_TITLE}>{t('detail.numbers')}</h3>
+          <dl className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {NUMBER_KEYS.map((k) => (
+              <div key={k} className="rounded-xl bg-gray-50 dark:bg-gray-800/50 px-3 py-2">
+                <dt className="text-xs text-gray-500 dark:text-gray-400">{t(`detail.numberLabels.${k}`)}</dt>
+                <dd className="text-lg font-bold tabular-nums text-gray-900 dark:text-white">{message.numbers?.[k] ?? 0}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">{t('detail.numbersNote')}</p>
+        </section>
 
         {langs.map((l) => {
           const v = message.texts[l] ?? {};
           return (
-            <Card key={l}>
-              <CardHeader><CardTitle className="text-base">{tLang(l)}</CardTitle></CardHeader>
-              <CardContent>
-                <dl className="space-y-2 text-sm">
-                  {PARTNER_MESSAGE_FIELDS.filter((f) => v[f.key]).map((f) => (
-                    <div key={f.key}>
-                      <dt className="text-xs font-semibold text-gray-500">{t(`editor.fields.${f.key}`)}</dt>
-                      <dd className="whitespace-pre-line">{v[f.key]}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </CardContent>
-            </Card>
+            <section key={l} className={SECTION_CARD}>
+              <h3 className={SECTION_TITLE}>{tLang(l)}</h3>
+              <dl className="space-y-2 text-sm">
+                {PARTNER_MESSAGE_FIELDS.filter((f) => v[f.key]).map((f) => (
+                  <div key={f.key}>
+                    <dt className="text-xs font-semibold text-gray-500 dark:text-gray-400">{t(`editor.fields.${f.key}`)}</dt>
+                    <dd className="whitespace-pre-line text-gray-800 dark:text-gray-200">{v[f.key]}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
           );
         })}
       </div>

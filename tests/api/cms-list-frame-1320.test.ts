@@ -1131,3 +1131,22 @@ test('push templates: the form is a section card of labelled page-shell fields, 
   assert.match(source, /await NotificationService\.updateTemplate\(editingId, formData\)/)
   assert.match(source, /if \(!confirm\(t\('delete_confirm'\)\)\) return;/)
 })
+
+test('partner messages: the list in the dense table, the blocks in section cards, every field labelled in page-shell', () => {
+  const source = read('components/marketing/notifications/PartnerMessagePanel.tsx')
+  assert.match(source, /<section className=\{cn\(PANEL, 'overflow-hidden'\)\}>/)
+  assert.match(source, /<DenseTableScroller>/)
+  assert.equal(source.match(/<th scope="col" className=\{HEAD_SOLO(?:_NUM)?\}>/g)?.length, 8)
+  assert.match(source, /<th scope="row" className=\{cn\(ROW_HEAD, /)
+  assert.ok((source.match(/className=\{(?:cn\()?SECTION_CARD/g)?.length ?? 0) >= 6, 'a legacy card is left')
+  for (const id of ['pm-client', 'pm-status', 'pm-sender', 'pm-requested-by', 'pm-requested-at', 'pm-button-kind', 'pm-button-ref', 'pm-send-at', 'pm-reason']) {
+    assert.match(source, new RegExp(`<label htmlFor="${id}" className=\\{FIELD_LABEL\\}>`), `${id} without its label`)
+  }
+  assert.match(source, /<label htmlFor=\{id\} className=\{FIELD_LABEL\}>/)
+  assert.match(source, /role="group" aria-labelledby="pm-languages"/)
+  assert.doesNotMatch(source, /components\/ui\/(card|input|textarea|label|select)'/, 'the legacy card or field')
+  assert.doesNotMatch(source, /(?<![\w:/-])text-gray-400(?![\w/-])/, 'bare text-gray-400')
+  // The writes are the ones of #1264.
+  assert.match(source, /call\(`\$\{API\}\/\$\{id\}\/decision`, \{\s+method: 'POST'/)
+  assert.match(source, /action === 'refuse' \|\| action === 'cancel' \? \{ action, reason \} : action === 'schedule' \? \{ action, local_send_at: sendAt \} : \{ action \}/)
+})
