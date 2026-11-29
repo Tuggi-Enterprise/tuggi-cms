@@ -500,7 +500,8 @@ test('publishing lives in the sidebar, and only where the Save button also is', 
   // The slot is the footer of the tab rail (`RecordTabs`, pinned to the bottom) on a monitor, and
   // the foot of the details form on a phone, where the rail is a strip (#1320 lote 8).
   assert.match(drawer, /sidebarFooter && activeTab === 'details'/)
-  assert.match(drawer, /\{showPublishing && sidebarFooter\}/)
+  // Since #1320 lote 10 the rail footer is publication alone; the location notice went to Save.
+  assert.match(drawer, /const railFooter = showPublishing \? sidebarFooter : null/)
   assert.match(drawer, /footer=\{isDesktop \? railFooter : null\}/)
 
   // The footer with Save is rendered under the same condition. Splitting them would let the

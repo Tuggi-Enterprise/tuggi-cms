@@ -1195,3 +1195,13 @@ test('access and balance: three hours cards to a row, the grants and the usage i
   // The writes are the ones they were.
   assert.match(panel, /fetch\(`\/api\/admin\/users\/\$\{userId\}\/credit\/revoke`/)
 })
+
+test('places and events, new record: the location notice sits left of Save in a polite live region', () => {
+  const drawer = read('components/entity-management/EntityManagementDrawer.tsx')
+  const rail = drawer.match(/const railFooter = [^\n]*/)?.[0] ?? ''
+  assert.equal(rail, 'const railFooter = showPublishing ? sidebarFooter : null')
+  const footer = drawer.match(/<footer className="flex flex-wrap items-center justify-between gap-3[^"]*">([\s\S]*?)<\/footer>/)?.[1] ?? ''
+  assert.match(footer, /^\s*<p aria-live="polite"[^>]*>\s*\{!isEdit \? t\('validation\.location_required'\) : null\}\s*<\/p>/, 'the notice is not the first child of the save footer')
+  assert.ok(footer.indexOf('aria-live') < footer.indexOf('SAVE_ACTION'), 'the notice is not left of Save')
+  assert.equal(drawer.match(/validation\.location_required/g)?.length, 1, 'the notice is still in the rail')
+})

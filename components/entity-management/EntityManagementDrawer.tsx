@@ -107,8 +107,7 @@ export function EntityManagementDrawer({
   const ctx = useEntityModalContext({ entityId, name, coordinates, canEdit, onClose, invalidate })
   const closeRef = useDialogShell(isOpen, onClose) as React.RefObject<HTMLButtonElement | null>
   /**
-   * The rail footer (publication, and the hint of a record not yet created) sits at the bottom of
-   * the tab rail on a monitor. Below `lg` the rail is a strip with no footer, so the same block
+   * The rail footer (publication) sits at the bottom of the tab rail on a monitor. Below `lg` the rail is a strip with no footer, so the same block
    * goes under the details form instead, rendered once: `PlaceDeleteControl` inside it carries an
    * id and its own state.
    */
@@ -126,14 +125,7 @@ export function EntityManagementDrawer({
   ]
 
   const showPublishing = !!sidebarFooter && activeTab === 'details'
-  const railFooter = !isEdit || showPublishing ? (
-    <>
-      {!isEdit && (
-        <p className="px-3 text-[11px] leading-relaxed text-gray-500 dark:text-gray-400">{t('validation.location_required')}</p>
-      )}
-      {showPublishing && sidebarFooter}
-    </>
-  ) : null
+  const railFooter = showPublishing ? sidebarFooter : null
 
   return (
     <div
@@ -219,18 +211,25 @@ export function EntityManagementDrawer({
             )}
           </main>
 
-          {/* Footer (Details only — as demais abas têm seus próprios botões de salvar) */}
+          {/* Footer (Details only, the other tabs save on their own). The state of the record
+              sits on the left in a polite live region, beside the button it is about (padrao
+              §2, Salvar; #1320): on a new record, that it needs a location on the map. */}
           {activeTab === 'details' && (
-            <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-gray-100 px-4 py-4 dark:border-gray-800 lg:px-8 lg:py-5">
-              <button type="button" onClick={onClose} className={SECONDARY_ACTION}>
-                {tc('actions.cancel')}
-              </button>
-              {canEdit && (
-                <button type="button" onClick={onSave} disabled={saving} className={SAVE_ACTION}>
-                  {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                  {saving ? tc('actions.saving') : (isEdit ? tc('actions.save') : tc('actions.create'))}
+            <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 px-4 py-4 dark:border-gray-800 lg:px-8 lg:py-5">
+              <p aria-live="polite" className="min-w-0 flex-1 text-xs text-gray-500 dark:text-gray-400">
+                {!isEdit ? t('validation.location_required') : null}
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <button type="button" onClick={onClose} className={SECONDARY_ACTION}>
+                  {tc('actions.cancel')}
                 </button>
-              )}
+                {canEdit && (
+                  <button type="button" onClick={onSave} disabled={saving} className={SAVE_ACTION}>
+                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                    {saving ? tc('actions.saving') : (isEdit ? tc('actions.save') : tc('actions.create'))}
+                  </button>
+                )}
+              </div>
             </footer>
           )}
         </div>
