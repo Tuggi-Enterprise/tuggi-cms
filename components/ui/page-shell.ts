@@ -44,6 +44,15 @@ export const REPORT_SUBTITLE = 'text-gray-500 dark:text-gray-400'
  * Its own string because `space-y-4` and `gap-4` together would add up to twice the gap.
  */
 export const DASHBOARD_PAGE = 'cms-width flex min-h-screen flex-col gap-4 bg-gray-50 p-4 dark:bg-gray-950 lg:p-6'
+/**
+ * Tool frame (section 3: importer, map of points, visualizer): the report frame and header, and
+ * the tool in one `WidgetCard padded={false}` of the height of the realtime map card. On a
+ * monitor the card is a row of 620 px that the tool's own rail and its map fill; below `lg` the
+ * rail stacks and the map keeps 460 px in `TOOL_MAP`. A map drawn at `height="100%"` needs that
+ * height written somewhere, or it collapses to nothing.
+ */
+export const TOOL_CANVAS = 'overflow-hidden lg:h-[620px]'
+export const TOOL_MAP = 'relative h-[460px] min-w-0 lg:h-auto lg:flex-1'
 
 /** The glass card of the rail, with its own scroll on a monitor (`FinancePageContent`). */
 export const SIDEBAR_PANEL =
