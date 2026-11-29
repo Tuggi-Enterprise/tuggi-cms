@@ -235,7 +235,7 @@ async function mockPassport(page: Page) {
 }
 
 test.describe('#976, #977: the record is a drawer with three tabs', () => {
-  test('BR-USUARIO-042: the drawer opens from the nickname, named by it, with three tabs and no History', async ({ mount, page }) => {
+  test('BR-USUARIO-042: the drawer opens from the nickname, named by it, with its tabs and no History', async ({ mount, page }) => {
     await mockDetail(page, POST_MIGRATION_ROW)
     await mount(<DashboardWrapper><AppUserLinkHarness /></DashboardWrapper>)
 
@@ -244,10 +244,13 @@ test.describe('#976, #977: the record is a drawer with three tabs', () => {
     await expect(dialog).toBeVisible()
     await expect(dialog.getByRole('heading', { name: new RegExp(NICKNAME) })).toBeVisible()
 
-    // The sidebar on a monitor: one list, three entries, in the design's order. Linked client is
-    // no longer a tab (#977).
+    // The sidebar on a monitor: one list, in the design's order. Linked client is no longer a tab
+    // (#977); Usage, Value and Content joined after Access in #1323.
     const tabs = dialog.getByRole('complementary', { name: DRAWER.title }).getByRole('button')
-    await expect(tabs).toHaveText([DRAWER.tabs.overview, DRAWER.tabs.passport, DRAWER.tabs.access])
+    const insights = ptMessages.Pages.AppUsers.insights.tabs
+    await expect(tabs).toHaveText([
+      DRAWER.tabs.overview, DRAWER.tabs.passport, DRAWER.tabs.access, insights.usage, insights.value, insights.content,
+    ])
     // A viewer is not an admin: the Passaporte is there and closed, as the page was.
     await expect(tabs.nth(1)).toBeDisabled()
   })

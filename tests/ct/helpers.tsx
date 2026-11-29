@@ -180,6 +180,8 @@ export function DashboardWrapper({
       messages={{
         Pages: { AppUsers: file.Pages.AppUsers, Dashboard: file.Pages.Dashboard },
         Common: file.Common,
+        // The Value tab of the record names the partner's type with the client record's words (#1323).
+        Clients: { profile: { clientTypes: file.Clients.profile.clientTypes } },
       }}
     >
       <QueryProvider>{children}</QueryProvider>

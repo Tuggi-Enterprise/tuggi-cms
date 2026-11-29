@@ -2140,6 +2140,183 @@
         "locked_done": "Edição travada.",
         "unlocked_done": "Edição destravada.",
         "error": "Não deu para salvar agora. Tente de novo."
+      },
+      "insights": {
+        "tabs": {
+          "usage": "Uso",
+          "value": "Valor",
+          "content": "Conteúdo"
+        },
+        "load_error": "Não deu para carregar esta aba. Isso não quer dizer que o turista não tem dados aqui.",
+        "usage": {
+          "empty": "Este turista ainda não tem uso registrado: nenhuma abertura do app guardada e nenhuma resposta de perfil de viagem.",
+          "active_days_7d": "Dias com o app aberto em 7 dias",
+          "active_days_30d": "Dias com o app aberto em 30 dias",
+          "active_days_90d": "Dias com o app aberto em 90 dias",
+          "partial": "Parcial: o histórico começa em {date}",
+          "activity_title": "Aberturas e uso",
+          "last_open": "Última abertura do app",
+          "last_used": "Último uso",
+          "earliest_open_kept": "Abertura mais antiga guardada",
+          "earliest_open_hint": "O histórico guarda 90 dias de aberturas. Para saber desde quando a conta existe, veja o cadastro na visão geral.",
+          "time_zone": "Fuso usado para contar os dias",
+          "traveler_title": "Perfil de viagem",
+          "travel_party": "Com quem viaja",
+          "travel_modes": "Como viaja",
+          "travel_frequency": "Com que frequência viaja",
+          "age_range": "Faixa de idade",
+          "not_answered": "Não respondeu",
+          "age_between": "{from} a {to} anos",
+          "age_from": "{from} anos ou mais",
+          "party": {
+            "solo": "Sozinho",
+            "couple": "Em casal",
+            "family": "Em família",
+            "friends": "Com amigos",
+            "group": "Em grupo"
+          },
+          "mode": {
+            "car": "Carro",
+            "motorhome": "Motorhome",
+            "motorcycle": "Moto",
+            "bicycle": "Bicicleta",
+            "on_foot": "A pé",
+            "public_transport": "Transporte público",
+            "taxi_or_rideshare": "Táxi ou carro de aplicativo",
+            "truck": "Caminhão"
+          },
+          "frequency": {
+            "several_per_year": "Várias vezes por ano",
+            "once_or_twice": "Uma ou duas vezes por ano",
+            "less_than_yearly": "Menos de uma vez por ano",
+            "first_trip": "É a primeira viagem"
+          }
+        },
+        "value": {
+          "empty": "Este turista ainda não tem valor registrado: nenhuma compra, indicação ou parceiro de origem.",
+          "purchases_count": "Compras",
+          "paid_usd": "Pago em USD",
+          "paid_usd_hint": "Valor bruto, antes da taxa da loja",
+          "refunds": "{count, plural, =0 {Nenhum reembolso} one {# reembolso} other {# reembolsos}}",
+          "refunded_usd": "Reembolsado em USD",
+          "refunds_hint": "Pode faltar algum: a loja só avisa o reembolso do último período",
+          "first_purchase": "Primeira compra",
+          "brought": "Contas que ele trouxe",
+          "activated": "{count, plural, =0 {nenhuma ativou} one {# ativou} other {# ativaram}}",
+          "purchases_title": "Compras na loja",
+          "no_purchases": "Nenhuma compra na loja.",
+          "by_currency_title": "Pago por moeda",
+          "col_currency": "Moeda",
+          "col_amount": "Valor",
+          "referrals_title": "Indicação",
+          "brought_by": "Quem o trouxe",
+          "brought_by_none": "Ninguém, entrou sem convite",
+          "deleted_account": "Conta apagada",
+          "redeemed_at": "Resgate do convite",
+          "redeemed": "Em {date}, pelo {via}",
+          "via": {
+            "code": "código",
+            "name": "nome"
+          },
+          "referral_status_label": "Situação da indicação",
+          "referral_status": {
+            "pending": "Pendente",
+            "activated": "Ativada"
+          },
+          "activated_on": "ativou em {date}",
+          "attribution_title": "Parceiro de origem",
+          "attribution_none": "Sem parceiro de origem.",
+          "partner": "Parceiro",
+          "partner_type": "Tipo",
+          "partner_gone": "Parceiro que não existe mais",
+          "source": "Canal",
+          "source_values": {
+            "play_referrer": "Google Play",
+            "clipboard": "Link copiado",
+            "play_referrer_legacy": "Google Play (versão antiga)",
+            "clipboard_legacy": "Link copiado (versão antiga)",
+            "probabilistic": "Por semelhança de aparelho",
+            "proximity": "Por proximidade",
+            "self_declared": "O turista informou",
+            "legacy_v1": "Versão antiga"
+          },
+          "tier": "Nível",
+          "attributed_at": "Atribuído em",
+          "first_event": "Primeiro contato registrado",
+          "outcome_label": "Resultado",
+          "outcome": {
+            "credited": "Creditado ao parceiro",
+            "not_credited": "Não creditado"
+          },
+          "matched_by": {
+            "system": "pelo sistema",
+            "user": "pelo turista"
+          },
+          "mechanism": "Como casou",
+          "utm": "Campanha (UTM)",
+          "audience_title": "Públicos de parceiros",
+          "audience_empty": "Não está no público de nenhum parceiro.",
+          "col_origin": "Como entrou",
+          "col_joined": "Desde",
+          "col_consent": "Contato",
+          "origin": {
+            "attribution": "Atribuição"
+          },
+          "consent": {
+            "yes": "Aceitou",
+            "no": "Recusou",
+            "unknown": "Não respondeu"
+          },
+          "store_first": "Primeira compra na loja",
+          "store_last": "Última compra na loja",
+          "first_purchase_hint": "Conta também o pacote de horas concedido, por isso pode vir antes da primeira compra na loja"
+        },
+        "content": {
+          "empty": "Este turista ainda não contribuiu com conteúdo: nenhum ponto descoberto, voto ou diário.",
+          "discovered_total": "Descobertos",
+          "discovered_live": "No ar",
+          "listeners": "Ouvintes",
+          "listeners_hint": "Contas diferentes que ouviram algum desses pontos",
+          "up": "Votos positivos",
+          "down": "Votos negativos",
+          "diaries": "Diários",
+          "discovered_title": "Pontos descobertos por ele",
+          "discovered_empty": "Nenhum ponto descoberto.",
+          "discovered_more": "Mostrando os {shown} mais novos de {total}.",
+          "col_name": "Nome",
+          "col_kind": "Tipo",
+          "col_state": "Situação",
+          "col_created": "Criado em",
+          "col_approved": "Aprovado em",
+          "kind": {
+            "poi": "Ponto",
+            "event": "Evento",
+            "place": "Local",
+            "route": "Rota"
+          },
+          "state_live": "No ar",
+          "state_off": "Fora do ar",
+          "feedback_title": "Votos em histórias",
+          "down_reasons": "Dos negativos: {disliked} não gostou, {wrong_info} informação errada, {no_reason} sem motivo.",
+          "comments_title": "Comentários mais recentes",
+          "comments_empty": "Nenhum comentário.",
+          "comments_more": "Mostrando {shown} de {total} comentários.",
+          "col_when": "Quando",
+          "col_item": "Item",
+          "col_reason": "Motivo",
+          "col_comment": "Comentário",
+          "reason": {
+            "disliked": "Não gostou",
+            "wrong_info": "Informação errada",
+            "none": "Sem motivo"
+          },
+          "base_text": "texto base",
+          "diaries_title": "Diário de bordo",
+          "diary_open": "Diário aberto agora",
+          "last_opened": "Último diário aberto em",
+          "annotations": "Anotações",
+          "photos": "Fotos"
+        }
       }
     },
     "Notifications": {

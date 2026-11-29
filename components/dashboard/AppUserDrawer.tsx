@@ -27,13 +27,16 @@
  * Tabs (design spec on #976, #977): Overview, Passaporte, Access and balance. There is no History
  * tab, because `subscription_history` goes under the credit tab and disappears when empty; and the
  * linked client sits on the overview, beside route publishing, instead of on a tab of its own.
+ * Usage, Value and Content (#1323, `AppUserInsightTabs`) read their RPC when they first open and
+ * stay enabled for everyone: the RPC is the gate, and its 42501 prints the admin-only sentence.
  */
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import {
-  Activity, BadgeCheck, Building2, CalendarClock, CreditCard, Gift, Hourglass, Infinity as InfinityIcon,
-  Map as MapIcon, MapPin, Navigation, Plane, RefreshCw, Store, Timer, User, Wallet,
+  Activity, BadgeCheck, BarChart3, Building2, CalendarClock, Coins, CreditCard, Gift, Hourglass,
+  Infinity as InfinityIcon, Map as MapIcon, MapPin, MessageSquare, Navigation, Plane, RefreshCw, Store, Timer,
+  User, Wallet,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { StatCard, StatCardRow } from '@/components/ui/StatCard'
@@ -50,6 +53,9 @@ import {
   DRAWER_OVERLAY, DRAWER_PANEL, ERROR_PANEL, SECONDARY_ACTION, SECTION_CARD, SECTION_TITLE, STATUS_PILL,
 } from '@/components/ui/page-shell'
 import { LinkedClientSection } from '@/components/dashboard/LinkedClientSection'
+import {
+  AppUserContentTab, AppUserUsageTab, AppUserValueTab, useAppUserInsight,
+} from '@/components/dashboard/AppUserInsightTabs'
 import { useCmsUser } from '@/lib/hooks/useCmsUser'
 import { useDialogShell } from '@/lib/hooks/use-dialog-shell'
 import { dashboardService, type UserDetail } from '@/lib/services/dashboard-service'
@@ -433,6 +439,9 @@ export function AppUserDrawer({
   // Loaded on open for an admin: the overview's cities card and the Passaporte read the same answer.
   const passportStats = usePassportStats(userId, isAdmin)
   const passport = usePassport(userId, shown === 'passport' && isAdmin, passportStats)
+  const usage = useAppUserInsight('usage', userId, shown === 'usage')
+  const value = useAppUserInsight('value', userId, shown === 'value')
+  const content = useAppUserInsight('content', userId, shown === 'content')
 
   const changed = () => { void fetchDetail(); onUpdate?.() }
   const label = appUserLabel(user ?? identity ?? { user_id: userId })
@@ -442,6 +451,9 @@ export function AppUserDrawer({
     { id: 'overview' as const, label: t('drawer.tabs.overview'), icon: User },
     { id: 'passport' as const, label: t('drawer.tabs.passport'), icon: Plane, disabled: passportBlocked },
     { id: 'credit' as const, label: t('drawer.tabs.access'), icon: Wallet },
+    { id: 'usage' as const, label: t('insights.tabs.usage'), icon: BarChart3 },
+    { id: 'value' as const, label: t('insights.tabs.value'), icon: Coins },
+    { id: 'content' as const, label: t('insights.tabs.content'), icon: MessageSquare },
   ]
 
   const spinner = (
@@ -517,6 +529,9 @@ export function AppUserDrawer({
               )}
               {shown === 'passport' && (isAdmin ? <UserPassportTab passport={passport} /> : spinner)}
               {user && shown === 'credit' && <CreditTab user={user} isAdmin={isAdmin} onChanged={changed} />}
+              {shown === 'usage' && <AppUserUsageTab state={usage} />}
+              {shown === 'value' && <AppUserValueTab state={value} />}
+              {shown === 'content' && <AppUserContentTab state={content} />}
             </main>
           </>
         ) : missing === 'failed' ? (

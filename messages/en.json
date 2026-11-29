@@ -2142,6 +2142,183 @@
         "locked_done": "Editing locked.",
         "unlocked_done": "Editing unlocked.",
         "error": "Could not save now. Try again."
+      },
+      "insights": {
+        "tabs": {
+          "usage": "Usage",
+          "value": "Value",
+          "content": "Content"
+        },
+        "load_error": "We couldn't load this tab. That doesn't mean the tourist has no data here.",
+        "usage": {
+          "empty": "This tourist has no recorded usage yet: no app opens kept and no travel profile answers.",
+          "active_days_7d": "Days with the app open in 7 days",
+          "active_days_30d": "Days with the app open in 30 days",
+          "active_days_90d": "Days with the app open in 90 days",
+          "partial": "Partial: history starts on {date}",
+          "activity_title": "Opens and usage",
+          "last_open": "Last app open",
+          "last_used": "Last used",
+          "earliest_open_kept": "Oldest open kept",
+          "earliest_open_hint": "History keeps 90 days of opens. To see when the account was created, check sign-up on the overview.",
+          "time_zone": "Time zone used to count days",
+          "traveler_title": "Travel profile",
+          "travel_party": "Travels with",
+          "travel_modes": "Travels by",
+          "travel_frequency": "How often they travel",
+          "age_range": "Age range",
+          "not_answered": "Didn't answer",
+          "age_between": "{from} to {to} years old",
+          "age_from": "{from} or older",
+          "party": {
+            "solo": "Alone",
+            "couple": "As a couple",
+            "family": "With family",
+            "friends": "With friends",
+            "group": "In a group"
+          },
+          "mode": {
+            "car": "Car",
+            "motorhome": "Motorhome",
+            "motorcycle": "Motorcycle",
+            "bicycle": "Bicycle",
+            "on_foot": "On foot",
+            "public_transport": "Public transport",
+            "taxi_or_rideshare": "Taxi or ride-hailing",
+            "truck": "Truck"
+          },
+          "frequency": {
+            "several_per_year": "Several times a year",
+            "once_or_twice": "Once or twice a year",
+            "less_than_yearly": "Less than once a year",
+            "first_trip": "First trip"
+          }
+        },
+        "value": {
+          "empty": "This tourist has no recorded value yet: no purchase, referral or source partner.",
+          "purchases_count": "Purchases",
+          "paid_usd": "Paid in USD",
+          "paid_usd_hint": "Gross amount, before the store fee",
+          "refunds": "{count, plural, =0 {No refunds} one {# refund} other {# refunds}}",
+          "refunded_usd": "Refunded in USD",
+          "refunds_hint": "Some may be missing: the store only reports refunds of the last period",
+          "first_purchase": "First purchase",
+          "brought": "Accounts they brought",
+          "activated": "{count, plural, =0 {none activated} one {# activated} other {# activated}}",
+          "purchases_title": "Store purchases",
+          "no_purchases": "No store purchases.",
+          "by_currency_title": "Paid by currency",
+          "col_currency": "Currency",
+          "col_amount": "Amount",
+          "referrals_title": "Referral",
+          "brought_by": "Who brought them",
+          "brought_by_none": "Nobody, joined without an invite",
+          "deleted_account": "Deleted account",
+          "redeemed_at": "Invite redeemed",
+          "redeemed": "On {date}, by {via}",
+          "via": {
+            "code": "code",
+            "name": "name"
+          },
+          "referral_status_label": "Referral status",
+          "referral_status": {
+            "pending": "Pending",
+            "activated": "Activated"
+          },
+          "activated_on": "activated on {date}",
+          "attribution_title": "Source partner",
+          "attribution_none": "No source partner.",
+          "partner": "Partner",
+          "partner_type": "Type",
+          "partner_gone": "Partner that no longer exists",
+          "source": "Channel",
+          "source_values": {
+            "play_referrer": "Google Play",
+            "clipboard": "Copied link",
+            "play_referrer_legacy": "Google Play (old version)",
+            "clipboard_legacy": "Copied link (old version)",
+            "probabilistic": "By device similarity",
+            "proximity": "By proximity",
+            "self_declared": "Stated by the tourist",
+            "legacy_v1": "Old version"
+          },
+          "tier": "Tier",
+          "attributed_at": "Attributed on",
+          "first_event": "First recorded touch",
+          "outcome_label": "Outcome",
+          "outcome": {
+            "credited": "Credited to the partner",
+            "not_credited": "Not credited"
+          },
+          "matched_by": {
+            "system": "by the system",
+            "user": "by the tourist"
+          },
+          "mechanism": "How it matched",
+          "utm": "Campaign (UTM)",
+          "audience_title": "Partner audiences",
+          "audience_empty": "Not in any partner's audience.",
+          "col_origin": "How they joined",
+          "col_joined": "Since",
+          "col_consent": "Contact",
+          "origin": {
+            "attribution": "Attribution"
+          },
+          "consent": {
+            "yes": "Accepted",
+            "no": "Declined",
+            "unknown": "Didn't answer"
+          },
+          "store_first": "First store purchase",
+          "store_last": "Last store purchase",
+          "first_purchase_hint": "Also counts a granted hour pack, so it can come before the first store purchase"
+        },
+        "content": {
+          "empty": "This tourist hasn't contributed content yet: no discovered point, vote or diary.",
+          "discovered_total": "Discovered",
+          "discovered_live": "Live",
+          "listeners": "Listeners",
+          "listeners_hint": "Different accounts that heard any of these points",
+          "up": "Upvotes",
+          "down": "Downvotes",
+          "diaries": "Diaries",
+          "discovered_title": "Points they discovered",
+          "discovered_empty": "No discovered points.",
+          "discovered_more": "Showing the {shown} newest of {total}.",
+          "col_name": "Name",
+          "col_kind": "Type",
+          "col_state": "Status",
+          "col_created": "Created",
+          "col_approved": "Approved",
+          "kind": {
+            "poi": "Point",
+            "event": "Event",
+            "place": "Place",
+            "route": "Route"
+          },
+          "state_live": "Live",
+          "state_off": "Not live",
+          "feedback_title": "Votes on stories",
+          "down_reasons": "Of the downvotes: {disliked} didn't like it, {wrong_info} wrong information, {no_reason} no reason.",
+          "comments_title": "Latest comments",
+          "comments_empty": "No comments.",
+          "comments_more": "Showing {shown} of {total} comments.",
+          "col_when": "When",
+          "col_item": "Item",
+          "col_reason": "Reason",
+          "col_comment": "Comment",
+          "reason": {
+            "disliked": "Didn't like it",
+            "wrong_info": "Wrong information",
+            "none": "No reason"
+          },
+          "base_text": "base text",
+          "diaries_title": "Travel diary",
+          "diary_open": "Diary open now",
+          "last_opened": "Last diary opened on",
+          "annotations": "Notes",
+          "photos": "Photos"
+        }
       }
     },
     "Notifications": {

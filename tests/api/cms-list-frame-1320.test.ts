@@ -439,6 +439,21 @@ test('the app user record: drawer strings, one set of tabs, sections in cards, a
   assert.equal(panel.match(/<div className="overflow-x-auto">\s*<table/g)?.length, 2, 'a ledger table without its own scroll at 390 px')
 })
 
+/**
+ * #1323 item 10: the Usage, Value and Content tabs live inside the same record, so they use its
+ * strings: sections in `SECTION_CARD`, a failed read in `ERROR_PANEL` with a retry, and every list
+ * in the dense table's scroll box, which scrolls at 390 px instead of the record.
+ */
+test('the insight tabs of the app user record: page-shell sections, error panel, dense tables that scroll', () => {
+  const tabs = read('components/dashboard/AppUserInsightTabs.tsx')
+  assert.match(tabs, /className=\{SECTION_CARD\}/)
+  assert.match(tabs, /role="alert" className=\{ERROR_PANEL\}/)
+  assert.equal(tabs.match(/<DenseTableScroller label=/g)?.length, 4, 'a list of the tabs without its own scroll box')
+  assert.equal(tabs.match(/<table\b/g)?.length, 4)
+  assert.doesNotMatch(tabs, /dangerouslySetInnerHTML=/, 'the tourist comment rendered as HTML')
+  assert.doesNotMatch(tabs, /@\/components\/ui\/(input|label|textarea|Container|PageHeader)'/)
+})
+
 test('the grant and revoke dialogs: page-shell fields and actions, a footer that wraps at 390 px', () => {
   for (const file of [
     'components/admin/credit/GrantCreditForm.tsx',
