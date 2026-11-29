@@ -9,20 +9,34 @@ import { test, expect } from '@playwright/experimental-ct-react'
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { PushCampaignListHarness, PushCampaignPageHarness } from './push-campaigns-helpers'
-import { LIST, ROUTE_REVISION, ROUTE_REVISION_ID, STREAK, STREAK_ID, THURSDAY, THURSDAY_ID } from './push-campaigns-fixtures'
+import {
+  LIST,
+  ROUTE_REVISION,
+  ROUTE_REVISION_ID,
+  STREAK,
+  STREAK_ID,
+  THURSDAY,
+  THURSDAY_ID,
+  WELCOME,
+  WELCOME_ID,
+  WELCOME_LETTER_DE,
+  WELCOME_LETTER_PT,
+} from './push-campaigns-fixtures'
 
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
-async function mockApi(page: Page, writes: string[] = []) {
+async function mockApi(page: Page, writes: string[] = [], bodies: Record<string, unknown> = {}) {
   await page.route('**/api/admin/push-campaigns', (route) => route.fulfill(json(LIST)))
   await page.route('**/api/admin/push-campaigns/audience-count', (route) => route.fulfill(json({ count: 1402 })))
-  for (const campaign of [THURSDAY, STREAK, ROUTE_REVISION]) {
+  for (const campaign of [THURSDAY, STREAK, ROUTE_REVISION, WELCOME]) {
     await page.route(`**/api/admin/push-campaigns/${campaign.id}`, (route) => {
       if (route.request().method() !== 'GET') writes.push(`${route.request().method()} ${campaign.id}`)
       return route.fulfill(json(route.request().method() === 'GET' ? campaign : { id: campaign.id }))
     })
     await page.route(`**/api/admin/push-campaigns/${campaign.id}/**`, (route) => {
-      writes.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`)
+      const write = `${route.request().method()} ${new URL(route.request().url()).pathname}`
+      writes.push(write)
+      bodies[write] = route.request().postDataJSON()
       return route.fulfill(json({ ok: true }))
     })
   }
@@ -122,4 +136,34 @@ test('#1318: the streak shows the singular and the plural in each language, and 
   await expect(texts.getByText('Quando {{count}} é 1')).toHaveCount(6)
   await expect(texts.getByText('Para os outros números')).toHaveCount(6)
   await expect(page.getByRole('button', { name: /^Subir/ })).toHaveCount(0)
+})
+
+test('#1318 BR-COMUNICACAO-019 12.e: the welcome letter takes the 600 of its limit and saves with the push, the whole copy in one call', async ({ mount, page }, testInfo) => {
+  expect(WELCOME_LETTER_DE.length).toBe(268)
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  const writes: string[] = []
+  const bodies: Record<string, unknown> = {}
+  await mockApi(page, writes, bodies)
+  await mount(<PushCampaignPageHarness id={WELCOME_ID} />)
+  const push = page.locator('[id="text:push:pt:other:body"]')
+  await push.fill('y'.repeat(111))
+  await page.getByRole('button', { name: 'Salvar régua' }).click()
+  await expect(page.getByText('O corpo passa de 110 caracteres, sem contar as variáveis. Encurte.')).toBeVisible()
+  await expect(push).toBeFocused()
+  expect(writes).toEqual([])
+  await push.fill('Sua conta está pronta. Abra o Correio.')
+  await page.getByRole('button', { name: 'Salvar régua' }).click()
+  await expect(page.getByText('Régua salva. Vale a partir do próximo envio.')).toBeVisible()
+  const textsCall = `PUT /api/admin/push-campaigns/${WELCOME_ID}/texts`
+  expect(writes).toEqual([`PUT ${WELCOME_ID}`, textsCall])
+  expect(bodies[textsCall]).toEqual({
+    texts: {
+      push: { pt: { other: { title: 'Boas-vindas ao Tuggi', body: 'Sua conta está pronta. Abra o Correio.' } } },
+      inbox: {
+        pt: { other: { title: 'Boas-vindas ao Tuggi', body: WELCOME_LETTER_PT } },
+        de: { other: { title: 'Willkommen bei Tuggi', body: WELCOME_LETTER_DE } },
+      },
+    },
+  })
+  await page.screenshot({ path: testInfo.outputPath('push-campaigns-welcome-1440.png'), fullPage: true })
 })

@@ -20,8 +20,8 @@ import {
   ORDERED_MODULES,
   PUSH_BODY_MAX,
   PUSH_CAMPAIGN_LANGUAGES,
-  PUSH_TITLE_MAX,
   TRANSLATION_TARGETS,
+  limitsOf,
   measurePushText,
   pluralVariableOf,
   stripVariables,
@@ -63,6 +63,9 @@ export function PushCampaignTexts({ t, meta, draft, update, variant, setVariant,
   const variants = draft.variantOrder
   const forms = meta.forms[variant] ?? ['other']
   const variables = meta.variables[variant] ?? []
+  const limits = limitsOf(meta.limits, variant)
+  /** The inbox letter of the welcome is paragraphs, not a push line: a taller field. */
+  const bodyRows = limits.body > PUSH_BODY_MAX ? 6 : 2
   const byLanguage: ByLanguage = draft.texts[variant] ?? {}
   const ordered = ORDERED_MODULES.includes(meta.module)
 
@@ -111,8 +114,8 @@ export function PushCampaignTexts({ t, meta, draft, update, variant, setVariant,
     return (
       !!pt?.title.trim() &&
       !!pt?.body.trim() &&
-      measurePushText(pt.title) <= PUSH_TITLE_MAX &&
-      measurePushText(pt.body) <= PUSH_BODY_MAX
+      measurePushText(pt.title) <= limits.title &&
+      measurePushText(pt.body) <= limits.body
     )
   })
 
@@ -294,7 +297,7 @@ export function PushCampaignTexts({ t, meta, draft, update, variant, setVariant,
                           const id = textFieldId(variant, language, form, part)
                           const problem = problemOf(id)
                           const warning = warningOf(id)
-                          const max = part === 'title' ? PUSH_TITLE_MAX : PUSH_BODY_MAX
+                          const max = limits[part]
                           const common = {
                             id,
                             value: text[part],
@@ -318,7 +321,7 @@ export function PushCampaignTexts({ t, meta, draft, update, variant, setVariant,
                               {part === 'title' ? (
                                 <Input {...common} onChange={(event) => setText(language, form, part, event.target.value)} />
                               ) : (
-                                <Textarea {...common} rows={2} onChange={(event) => setText(language, form, part, event.target.value)} />
+                                <Textarea {...common} rows={bodyRows} onChange={(event) => setText(language, form, part, event.target.value)} />
                               )}
                               <FieldError id={id} t={t} problem={problem} />
                               {warning ? <p className="mt-1 text-xs text-amber-700">{t('texts.warnings.variable_missing', warning.values ?? {})}</p> : null}

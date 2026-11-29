@@ -7,8 +7,10 @@
  * argument names; a malformed body never reaches the database (push_kind, trigger and module are
  * not writable, hours outside 8 to 21 are refused); "translate" reuses `send-newsletter/translate`
  * and maps every string back to its place; "send me a test" goes to the logged operator only, as
- * `cms_direct`, and says why it did not arrive; the draft validation of 12.e (40 and 110 without
- * variables, unknown variable blocks, a lost variable only warns).
+ * `cms_direct`, and says why it did not arrive; the draft validation of 12.e (the ceilings the
+ * database gives per variant in `limits`, 40 and 110 without variables when none comes, the inbox
+ * letter of the welcome up to 600; unknown variable blocks, a lost variable only warns); the save
+ * sends the whole copy of the campaign, since `cms_save_push_campaign_texts` replaces it.
  *
  * The functions do not exist in the database yet (#1315): the client is a stub.
  *
@@ -67,6 +69,7 @@ let testRoute: any
 let lib: any
 let labels: any
 let shared: any
+let draftModule: any
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 const root = resolve(import.meta.dirname, '../..')
@@ -102,6 +105,7 @@ before(async () => {
   lib = await import('@/lib/notifications/push-campaigns')
   labels = await import('@/components/admin/push-campaigns/labels')
   shared = await import('@/components/admin/push-campaigns/shared')
+  draftModule = await import('@/components/admin/push-campaigns/draft')
 })
 
 beforeEach(() => {
@@ -354,6 +358,79 @@ test('#1318: Portuguese is required, and a language is all or nothing in both fo
     texts: { default: { pt: { other: { title: '{{count}} dias', body: 'Siga.' } } } },
   })
   assert.deepEqual(codes(plural), ['title_required', 'body_required'])
+})
+
+// The welcome of contract Part 32: the push and the inbox letter of the Correio (268 characters on
+// 2026-11-27), with the limits core.cms_get_push_campaign gives (drive.push_text_max).
+const LETTER = 'L'.repeat(268)
+const WELCOME_LIMITS = { push: { title: 40, body: 110 }, inbox: { title: 40, body: 600 } }
+const welcome = (texts: Record<string, unknown>, over: Record<string, unknown> = {}) =>
+  draft({
+    isCmsCampaign: false,
+    trigger: 'event',
+    module: 'account_welcome',
+    variants: ['push', 'inbox'],
+    forms: { push: ['other'], inbox: ['other'] },
+    variables: { push: [], inbox: [] },
+    limits: WELCOME_LIMITS,
+    texts,
+    ...over,
+  })
+const PUSH_PT = { pt: { other: { title: 'Boas-vindas ao Tuggi', body: 'Sua conta está criada.' } } }
+
+test('#1318 BR-COMUNICACAO-019 12.e: each variant takes the ceilings the database gives, and the 268-character letter of the welcome saves', () => {
+  assert.deepEqual(codes(welcome({ push: PUSH_PT, inbox: { pt: { other: { title: 'Boas-vindas ao Tuggi', body: LETTER } } } })), [])
+  assert.deepEqual(codes(welcome({ push: PUSH_PT, inbox: { pt: { other: { title: 'Boas-vindas', body: 'L'.repeat(601) } } } })), ['body_too_long'])
+  const pushTooLong = lib.validateDraft(welcome({ push: { pt: { other: { title: 'Oi', body: 'y'.repeat(111) } } }, inbox: { pt: { other: { title: 'Oi', body: LETTER } } } }), TODAY)
+  assert.deepEqual(pushTooLong.problems.map((p: { code: string; variant: string; values: unknown }) => [p.code, p.variant, p.values]), [['body_too_long', 'push', { max: 110 }]])
+  // without limits (a new campaign, or a database before Part 32) the letter falls to 40 and 110
+  assert.deepEqual(codes(welcome({ push: PUSH_PT, inbox: { pt: { other: { title: 'Oi', body: LETTER } } } }, { limits: undefined })), ['body_too_long'])
+  assert.deepEqual(lib.limitsOf(WELCOME_LIMITS, 'inbox'), { title: 40, body: 600 })
+  assert.deepEqual(lib.limitsOf({ push: { title: 0, body: '600' } }, 'push'), { title: 40, body: 110 }, 'a broken limit falls back, never opens the field')
+})
+
+test('#1318 BR-COMUNICACAO-019 12.e: a variant without Portuguese blocks the save, even when another variant is complete', () => {
+  const result = lib.validateDraft(welcome({ push: PUSH_PT, inbox: { en: { other: { title: 'Welcome', body: 'Your account is ready.' } } } }), TODAY)
+  assert.deepEqual(result.problems.map((p: { code: string; variant: string }) => [p.code, p.variant]), [['title_required', 'inbox'], ['body_required', 'inbox']])
+})
+
+test('#1318: the save sends the whole copy, every variant with every filled language, since the database replaces it', () => {
+  const campaign = {
+    id: CAMPAIGN_ID,
+    name: 'Boas-vindas da conta',
+    push_kind: 'account_welcome',
+    trigger: 'event',
+    module: 'account_welcome',
+    variant_order: ['push'],
+    days_of_week: [],
+    local_hours: [],
+    audience: {},
+    max_sends_per_person: null,
+    starts_on: null,
+    ends_on: null,
+    is_active: true,
+    is_requested: false,
+    updated_at: null,
+    texts: {
+      push: { ...PUSH_PT, en: { other: { title: 'Welcome to Tuggi', body: 'Your account is ready.' } } },
+      inbox: { pt: { other: { title: 'Boas-vindas ao Tuggi', body: LETTER } } },
+    },
+    variables: { push: [], inbox: [], extra: [] },
+    limits: WELCOME_LIMITS,
+  }
+  const meta = draftModule.metaOf(campaign)
+  const d = draftModule.draftOf(campaign)
+  assert.deepEqual(d.variantOrder, ['push', 'inbox', 'extra'], 'every variant the sender reads is on the page, text or not')
+  assert.deepEqual(meta.limits, WELCOME_LIMITS)
+  // the operator fills Spanish on the letter only; the empty French of the push stays out (it falls back)
+  d.texts = { ...d.texts, inbox: { ...d.texts.inbox, es: { other: { title: 'Bienvenida', body: 'Tu cuenta está lista.' } } }, push: { ...d.texts.push, fr: { other: { title: ' ', body: '' } } } }
+  const sent = draftModule.textsPayloadOf(meta, d)
+  assert.deepEqual(Object.keys(sent), ['push', 'inbox'])
+  assert.deepEqual(Object.keys(sent.push), ['pt', 'en'])
+  assert.deepEqual(Object.keys(sent.inbox), ['pt', 'es'])
+  assert.equal(sent.inbox.pt.other.body, LETTER)
+  // "extra" has no Portuguese: the page refuses the save before the texts call
+  assert.deepEqual(lib.validateDraft(draftModule.validationDraft(meta, d), TODAY).problems.map((p: { variant: string }) => p.variant), ['extra', 'extra'])
 })
 
 test('#1318 BR-COMUNICACAO-019 5.a and 12.d: a scheduled campaign needs a day, an hour and a region; act campaigns have none of it', () => {

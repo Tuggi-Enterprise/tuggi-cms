@@ -23,6 +23,7 @@ const row = (n: number, push_kind: string, trigger: 'schedule' | 'event', module
 export const THURSDAY_ID = id(1)
 export const STREAK_ID = id(7)
 export const ROUTE_REVISION_ID = id(16)
+export const WELCOME_ID = id(5)
 
 export const LIST = {
   base_count: 2004,
@@ -127,5 +128,40 @@ export const ROUTE_REVISION = {
     approved_edit: { pt: pair('Edição aprovada', 'A edição de {{name}} entrou.') },
     rejected: { pt: pair('Roteiro não aprovado', '{{name}} ainda não entrou.') },
     rejected_edit: { pt: pair('Edição não aprovada', 'A edição de {{name}} não entrou.') },
+  },
+}
+
+/**
+ * The welcome as contract Part 32 gives it: the push and the inbox letter of the Correio, with
+ * `limits`. The letters are the migration's; the German one is the longest, 268 characters.
+ */
+export const WELCOME_LETTER_PT = `Parabéns, sua conta está criada. A partir de agora você explora o caminho com a gente.
+
+Criei o Tuggi para que os lugares por onde você passa contem a própria história, e fico feliz de ter você aqui.
+
+Boa viagem,
+Leandro Ramos
+Fundador do Tuggi · @leandroramos`
+
+export const WELCOME_LETTER_DE = `Glückwunsch, dein Konto ist bereit. Ab jetzt entdeckst du die Strecke mit uns.
+
+Ich habe Tuggi gegründet, damit die Orte an deinem Weg ihre eigene Geschichte erzählen, und ich freue mich, dass du dabei bist.
+
+Gute Fahrt,
+Leandro Ramos
+Gründer von Tuggi · @leandroramos`
+
+export const WELCOME = {
+  ...STREAK,
+  id: WELCOME_ID,
+  name: 'account_welcome',
+  push_kind: 'account_welcome',
+  module: 'account_welcome',
+  variant_order: ['push', 'inbox'],
+  variables: { push: [], inbox: [] },
+  limits: { push: { title: 40, body: 110 }, inbox: { title: 40, body: 600 } },
+  texts: {
+    push: { pt: pair('Boas-vindas ao Tuggi', 'Sua conta está criada. Abra o Correio.') },
+    inbox: { pt: pair('Boas-vindas ao Tuggi', WELCOME_LETTER_PT), de: pair('Willkommen bei Tuggi', WELCOME_LETTER_DE) },
   },
 }

@@ -1,8 +1,8 @@
 /**
  * One push campaign, BR-COMUNICACAO-019 item 12 (#1318).
  *
- * `GET` `core.cms_get_push_campaign(p_id)`: the row, `texts` in the bundle shape and the variables
- *       per variant; `null` is a campaign that does not exist (404).
+ * `GET` `core.cms_get_push_campaign(p_id)`: the row, `texts` in the bundle shape, and the variables
+ *       and length `limits` per variant (contract Part 32); `null` is a campaign that does not exist (404).
  * `PUT` `core.cms_save_push_campaign(p_payload)` with the `id` of the path. The page sends only what
  *       it edits; `push_kind`, trigger and module are refused here before the database refuses them.
  */

@@ -23,6 +23,7 @@ import {
   type PushCampaignRegion,
   type PushCampaignTexts,
   type PushCampaignTrigger,
+  type PushTextLimitsByVariant,
 } from '@/lib/notifications/push-campaigns'
 
 /** What never changes on the page: the campaign's identity and what the database decides. */
@@ -35,6 +36,8 @@ export interface CampaignMeta {
   is_active: boolean
   updated_at: string | null
   variables: Record<string, string[]>
+  /** Ceilings per variant from the database (`limits`, contract Part 32); empty takes 40 and 110. */
+  limits: PushTextLimitsByVariant
   forms: Record<string, PushCampaignForm[]>
 }
 
@@ -68,6 +71,7 @@ export function metaOf(campaign: PushCampaign): CampaignMeta {
     is_active: campaign.is_active,
     updated_at: campaign.updated_at,
     variables: Object.fromEntries(variants.map((v) => [v, variablesOf(campaign, v)])),
+    limits: campaign.limits ?? {},
     forms: Object.fromEntries(variants.map((v) => [v, formsOf(campaign.texts ?? {}, v)])),
   }
 }
@@ -103,6 +107,7 @@ export const NEW_META: CampaignMeta = {
   is_active: false,
   updated_at: null,
   variables: { default: [] },
+  limits: {},
   forms: { default: ['other'] },
 }
 
@@ -135,6 +140,7 @@ export function validationDraft(meta: CampaignMeta, draft: Draft): PushCampaignD
     texts: draft.texts,
     forms: meta.forms,
     variables: meta.variables,
+    limits: meta.limits,
     days_of_week: draft.days,
     local_hours: draft.hours,
     audience: { never_guide: draft.neverGuide, features_used: draft.used, features_not_used: draft.notUsed },

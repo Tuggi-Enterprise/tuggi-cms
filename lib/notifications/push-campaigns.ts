@@ -17,7 +17,11 @@ export type PushCampaignLanguage = (typeof PUSH_CAMPAIGN_LANGUAGES)[number]
 /** The languages the "translate" button fills from Portuguese (BR-COMUNICACAO-019 12.e). */
 export const TRANSLATION_TARGETS = ['en', 'es', 'fr', 'it', 'de'] as const satisfies readonly PushCampaignLanguage[]
 
-/** Title and body ceilings, counted without the `{{variables}}`. One owner for screen and API. */
+/**
+ * Title and body ceilings of a push, counted without the `{{variables}}`. The owner is the database
+ * (`drive.push_text_max`, read through the `limits` of `core.cms_get_push_campaign`, contract Part
+ * 32): these two are only the fallback when a campaign comes without `limits` (a new campaign).
+ */
 export const PUSH_TITLE_MAX = 40
 export const PUSH_BODY_MAX = 110
 /** Name of a campaign the operator creates (`cms_campaign`). */
@@ -124,7 +128,7 @@ export interface PushCampaignRow {
   local_hours: number[] | null
   sent_7d: number | null
   opened_7d: number | null
-  /** Not in the fixed list signature; read when present so an ended campaign never reads "On". */
+  /** Local dates, NULL on the 16 kinds (contract Part 32), so an ended campaign never reads "On". */
   starts_on?: string | null
   ends_on?: string | null
 }
@@ -148,7 +152,15 @@ export interface PushCampaign {
   texts: PushCampaignTexts
   /** Variables each variant may use, by name without braces. */
   variables: Record<string, string[]>
+  /** Length ceilings per variant (`drive.push_text_max`); the inbox letter of the welcome takes more. */
+  limits?: PushTextLimitsByVariant
 }
+
+export interface PushTextLimits {
+  title: number
+  body: number
+}
+export type PushTextLimitsByVariant = Record<string, Partial<PushTextLimits> | undefined>
 
 /** What `cms_save_push_campaign` receives. Event campaigns send only id and variant order. */
 export interface PushCampaignPayload {
@@ -190,11 +202,27 @@ export function fillVariables(text: string, values: Record<string, string>): str
 
 // ── Reading the campaign ─────────────────────────────────────────────────────────────────────
 
-/** The variants in the order the page shows them: `variant_order`, then any variant with text. */
-export function variantsOf(campaign: Pick<PushCampaign, 'variant_order' | 'texts'>): string[] {
+/**
+ * The variants in the order the page shows them: `variant_order`, then any variant with text, then
+ * any variant the sender reads (the keys of `variables`). The save replaces the whole copy and the
+ * database refuses it when a variant the sender reads is missing (contract Part 32), so every one
+ * of them is on the page.
+ */
+export function variantsOf(campaign: Pick<PushCampaign, 'variant_order' | 'texts'> & Partial<Pick<PushCampaign, 'variables'>>): string[] {
   const order = [...(campaign.variant_order ?? [])]
-  for (const key of Object.keys(campaign.texts ?? {})) if (!order.includes(key)) order.push(key)
+  for (const key of [...Object.keys(campaign.texts ?? {}), ...Object.keys(campaign.variables ?? {})]) {
+    if (!order.includes(key)) order.push(key)
+  }
   return order.length ? order : ['default']
+}
+
+const isPositiveInt = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value > 0
+
+/** The ceilings of a variant: the database's `limits`, else 40 and 110. */
+export function limitsOf(limits: PushTextLimitsByVariant | null | undefined, variant: string): PushTextLimits {
+  const title = limits?.[variant]?.title
+  const body = limits?.[variant]?.body
+  return { title: isPositiveInt(title) ? title : PUSH_TITLE_MAX, body: isPositiveInt(body) ? body : PUSH_BODY_MAX }
 }
 
 /** The forms the database gave a variant: `one` only where some language carries it. */
@@ -284,6 +312,8 @@ export interface PushCampaignDraft {
   /** Forms per variant, as the database gave them. */
   forms: Record<string, PushCampaignForm[]>
   variables: Record<string, string[]>
+  /** Ceilings per variant as the database gave them; a variant without one takes 40 and 110. */
+  limits?: PushTextLimitsByVariant
   days_of_week: number[]
   local_hours: number[]
   audience: PushCampaignAudience
@@ -351,6 +381,7 @@ export function validateDraft(draft: PushCampaignDraft, today: string): { proble
   for (const variant of draft.variants) {
     const forms = draft.forms[variant] ?? ['other']
     const allowed = new Set(draft.variables[variant] ?? [])
+    const limits = limitsOf(draft.limits, variant)
     const ptVariables = new Set<string>()
     for (const form of forms) {
       const pt = draft.texts[variant]?.pt?.[form]
@@ -365,7 +396,7 @@ export function validateDraft(draft: PushCampaignDraft, today: string): { proble
         for (const part of ['title', 'body'] as const) {
           const text = byForm[form]?.[part] ?? ''
           const field = textFieldId(variant, language, form, part)
-          const max = part === 'title' ? PUSH_TITLE_MAX : PUSH_BODY_MAX
+          const max = limits[part]
           const length = measurePushText(text)
           if (!text.trim()) {
             problems.push({ field, variant, code: part === 'title' ? 'title_required' : 'body_required' })
@@ -430,7 +461,12 @@ export function audienceOfDraft(draft: Pick<PushCampaignDraft, 'audience' | 'ope
   return out
 }
 
-/** Texts the save sends: a language with no field filled is left out (it falls back, spec 3.3 rule 2). */
+/**
+ * Texts the save sends, the whole copy of the campaign: `cms_save_push_campaign_texts` replaces it,
+ * so every variant of the draft goes, each with every language that has a field filled. A language
+ * with nothing filled is left out (it falls back, spec 3.3 rule 2); a variant without Portuguese
+ * never gets here, `validateDraft` blocks the save first.
+ */
 export function textsOfDraft(draft: Pick<PushCampaignDraft, 'variants' | 'texts' | 'forms'>): PushCampaignTexts {
   const out: PushCampaignTexts = {}
   for (const variant of draft.variants) {
