@@ -3554,6 +3554,9 @@
       },
       "page": {
         "back": "Todas as réguas",
+        "close": "Fechar",
+        "sections": "Partes da régua",
+        "tab_problems": "{count, plural, one {campo para corrigir} other {campos para corrigir}}",
         "name_label": "Nome",
         "name_hint": "Só a equipe vê. Diga para quem é e o que a régua oferece.",
         "name_required": "Dê um nome à régua.",

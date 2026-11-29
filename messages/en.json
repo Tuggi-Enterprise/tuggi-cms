@@ -3206,6 +3206,9 @@
       },
       "page": {
         "back": "All automations",
+        "close": "Close",
+        "sections": "Automation sections",
+        "tab_problems": "{count, plural, one {field to fix} other {fields to fix}}",
         "name_label": "Name",
         "name_hint": "Only the team sees it. Say who it's for and what it offers.",
         "name_required": "Give the automation a name.",

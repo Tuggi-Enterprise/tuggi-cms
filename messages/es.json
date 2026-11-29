@@ -3193,6 +3193,9 @@
       },
       "page": {
         "back": "Todas las automatizaciones",
+        "close": "Cerrar",
+        "sections": "Partes de la automatización",
+        "tab_problems": "{count, plural, one {campo por corregir} other {campos por corregir}}",
         "name_label": "Nombre",
         "name_hint": "Solo lo ve el equipo. Di para quién es y qué ofrece.",
         "name_required": "Ponle un nombre a la automatización.",
