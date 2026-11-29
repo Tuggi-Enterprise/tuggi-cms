@@ -31,7 +31,8 @@ const EDITOR_KEY_LABEL: Record<string, string> = {
 const EDITOR_ANSWER_LABEL: Record<string, string> = { yes: 'yes', no: 'no_opt', partial: 'partial_opt' }
 const EDITOR_PHOTOGENIC_LABEL: Record<string, string> = { low: 'photogenic_basic', medium: 'photogenic_good', high: 'photogenic_great' }
 
-function usePlaceDetailLabels() {
+/** The labels of a key and of its values, shared with the POI suggestions (#1336). */
+export function usePlaceDetailLabels() {
   const t = useTranslations('Pages.RouteReview.place_details')
   const editor = useTranslations('CustomRoutes.editor')
   const party = useTranslations('Pages.AppUsers.insights.usage.party')

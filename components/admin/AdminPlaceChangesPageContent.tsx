@@ -39,6 +39,7 @@ import {
 import { useCmsUser } from '@/lib/hooks/useCmsUser'
 import { formatDate } from '@/lib/contract/snapshot'
 import { PLACE_CHANGE_NOTE_MAX, type PlaceChange } from '@/lib/partnerships/place-changes'
+import { Side } from '@/components/admin/review/Side'
 
 type Decision = { decision: 'approved' } | { decision: 'rejected'; note: string }
 
@@ -212,20 +213,6 @@ function ChangeCard({ row, state, onDecide }: { row: PlaceChange; state: CardSta
         )}
       </div>
     </li>
-  )
-}
-
-function Side({ title, accent, children }: { title: string; accent?: boolean; children: React.ReactNode }) {
-  return (
-    <section
-      className={cn(
-        'flex flex-col gap-2 rounded-2xl p-3',
-        accent ? 'bg-tuggi-blue/5 ring-1 ring-tuggi-blue/20 dark:bg-tuggi-blue/10' : 'bg-gray-50 dark:bg-gray-800/50'
-      )}
-    >
-      <h3 className="text-[10px] font-bold uppercase tracking-widest text-gray-600 dark:text-gray-400">{title}</h3>
-      {children}
-    </section>
   )
 }
 

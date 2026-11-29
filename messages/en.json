@@ -113,6 +113,7 @@
     "push_results": "Push results",
     "story_feedback": "Text votes",
     "route_review": "Route approval",
+    "poi_suggestions": "POI suggestions",
     "public_names": "Public names",
     "app_campaigns": "In-app campaigns",
     "partner_brand": "Partner brand"
@@ -2903,6 +2904,79 @@
         }
       }
     },
+    "PoiSuggestions": {
+      "title": "POI suggestions",
+      "subtitle": "Text, photos and place details sent by app authors, oldest first. Nothing reaches the POI without your approval.",
+      "filter_all": "All",
+      "kinds": {
+        "text": "Text",
+        "photo": "Photo",
+        "facts": "Place details"
+      },
+      "empty": "No suggestion waiting for approval.",
+      "headers": {
+        "submitted": "Sent on"
+      },
+      "before": "Live",
+      "after": "Suggested",
+      "empty_value": "(empty)",
+      "text_language": "Written in {language}",
+      "text_effect": "Once approved, this text replaces the current one entirely, and the POI gets new translations and audio.",
+      "edit_hint": "The text is the author’s. Fix only spelling, grammar and wrong facts.",
+      "credit_told": "In the app, the POI will show \"Told by @{handle}\".",
+      "credit_own": "The sender discovered this POI. The credit stays \"Discovered by @{handle}\".",
+      "credit_partner": "The author is a partner. The credit is \"Told by @{handle}\", with their page’s @.",
+      "credit_photo": "In the app, the photo shows \"Photo: @{handle}\". You set the photo order on the POI page.",
+      "photo_checked": "Passed the automatic filter on upload. You approve or refuse.",
+      "facts_effect": "Only the suggested fields change. The others stay as they are.",
+      "other_pending": "{count, plural, one {There is # other pending text suggestion for this POI. Each one is decided against the live text.} other {There are # other pending text suggestions for this POI. Each one is decided against the live text.}}",
+      "poi_offline": "This POI is offline. If approved, the suggestion applies when it comes back.",
+      "approve": "Approve suggestion",
+      "approving": "Approving…",
+      "approved_text": "Suggestion approved. The text is on the POI. The voice and the translations come the next time someone listens to the POI in each language.",
+      "approved_photo": "Suggestion approved. The photo is on the POI.",
+      "approved_facts": "Suggestion approved. The suggested fields are on the POI.",
+      "reject_label": "Reason for refusing. The author reads this text as you write it.",
+      "reject_placeholder": "Say what was missing, so the author can send another if they want.",
+      "reject": "Refuse with reason",
+      "rejected": "Suggestion refused. The author reads the reason in the app.",
+      "reason_required": "Write the reason: the author needs it to send another.",
+      "errors": {
+        "already_decided": "This suggestion was already decided. Reload the queue.",
+        "cancelled": "The author cancelled this suggestion. It left the queue.",
+        "not_found": "Suggestion not found.",
+        "not_available": "The queue shows up once the database migration is applied.",
+        "generic": "That did not work. Try again.",
+        "poi_blocked": "This POI takes no suggestions: it became a partner place or an event. Refuse with a reason.",
+        "photo_failed": "The photo was not copied. Nothing changed on the POI. Try again.",
+        "text_invalid": "The corrected text has 1 to {max} characters."
+      },
+      "to_route_review": "Routes to approve",
+      "oldest_first": "Oldest first",
+      "offline_pill": "Offline",
+      "see_other": "See",
+      "poi_blocked": "This POI became a partner place or an event and takes no suggestions. Refuse with a reason.",
+      "live_told_by": "Told by @{handle}",
+      "live_discovered_by": "Discovered by @{handle}",
+      "chars": "{count, plural, one {# character} other {# characters}}",
+      "chars_of_max": "{count} of {max} characters",
+      "text_in_base": "There is no text in {language} yet. This is the original, in {base}.",
+      "no_live_text": "This POI has no text yet.",
+      "photo_curation": "Curation",
+      "photo_credit_live": "Photo: @{handle}",
+      "no_photos": "This POI has no photo yet.",
+      "photo_alt_live": "Live POI photo {n}",
+      "photo_alt_suggested": "Photo suggested for {name}",
+      "open_full": "Open full size",
+      "field": "Field",
+      "correct": "Correct before approving",
+      "approve_corrected": "Approve with the correction",
+      "cancel_correction": "Undo the correction",
+      "correction_label": "Corrected text",
+      "reject_confirm": "Refuse suggestion",
+      "cancel": "Cancel",
+      "reject_hint": "The push to the author does not carry the reason: they read it in the app."
+    },
     "PublicNames": {
       "title": "Public names",
       "subtitle": "Reports of @ and bio, and the lists the filter reads. Reset and lock of one account live on its record.",
@@ -3092,7 +3166,8 @@
         "hours_gifted": "Hours received as a gift",
         "hours_expiring": "Welcome hours expire tomorrow",
         "trip_reminder": "Trip reminder",
-        "route_revision": "Itinerary review answer"
+        "route_revision": "Itinerary review answer",
+        "poi_suggestion": "Suggestion review answer"
       },
       "event": {
         "account_welcome": "Someone creates an account",
@@ -3106,7 +3181,8 @@
         "hours_gifted": "The referrer shares hours with them",
         "hours_expiring": "Welcome hours expire tomorrow",
         "trip_reminder": "A planned trip is coming up",
-        "route_revision": "Curation approves or rejects an itinerary"
+        "route_revision": "Curation approves or rejects an itinerary",
+        "poi_suggestion": "Curation approves or rejects a POI suggestion"
       },
       "audience": {
         "title": "Audience",
@@ -3210,6 +3286,9 @@
         },
         "route_revision": {
           "hint": "Tells the author when curation decides on their itinerary version. A rejection never includes the curator's note."
+        },
+        "poi_suggestion": {
+          "hint": "Tells the author when curation decides on their suggestion. A rejection never includes the curator’s note."
         }
       },
       "variants": {
@@ -3256,7 +3335,10 @@
         "approved": "Approved",
         "approved_edit": "Edit approved",
         "rejected": "Rejected",
-        "rejected_edit": "Edit rejected"
+        "rejected_edit": "Edit rejected",
+        "approved_text": "Text approved",
+        "approved_photo": "Photo approved",
+        "approved_facts": "Place details approved"
       },
       "texts": {
         "title": "Texts",
@@ -3386,6 +3468,12 @@
           "referral_hours_credited": {
             "count": {
               "label": "Stamp number"
+            }
+          },
+          "poi_suggestion": {
+            "name": {
+              "label": "POI name, cut at 40 characters",
+              "example": "Geribá Beach"
             }
           }
         }

@@ -113,6 +113,7 @@
     "push_results": "Resultado de push",
     "story_feedback": "Votos en los textos",
     "route_review": "Aprobación de rutas",
+    "poi_suggestions": "Sugerencias de POI",
     "public_names": "Nombres públicos",
     "app_campaigns": "Campañas en la app",
     "partner_brand": "Marca del socio"
@@ -2890,6 +2891,79 @@
         }
       }
     },
+    "PoiSuggestions": {
+      "title": "Sugerencias de POI",
+      "subtitle": "Texto, fotos y lo que hay en el lugar, enviados por autores de la app, de la más antigua a la más nueva. Nada entra en el POI sin tu aprobación.",
+      "filter_all": "Todas",
+      "kinds": {
+        "text": "Texto",
+        "photo": "Foto",
+        "facts": "Qué hay en el lugar"
+      },
+      "empty": "Ninguna sugerencia esperando aprobación.",
+      "headers": {
+        "submitted": "Enviada el"
+      },
+      "before": "En el aire",
+      "after": "Sugerido",
+      "empty_value": "(vacío)",
+      "text_language": "Escrito en {language}",
+      "text_effect": "Si se aprueba, este texto reemplaza al actual entero, y el POI recibe traducción y audio nuevos.",
+      "edit_hint": "El texto es del autor. Corrige solo ortografía, gramática y datos erróneos.",
+      "credit_told": "En la app, el POI mostrará \"Contado por @{handle}\".",
+      "credit_own": "Quien lo envió descubrió este POI. El crédito sigue siendo \"Descubierto por @{handle}\".",
+      "credit_partner": "El autor es socio. El crédito es \"Contado por @{handle}\", con el @ de su página.",
+      "credit_photo": "En la app, la foto sale con \"Foto: @{handle}\". El orden de las fotos lo decides tú, en la página del POI.",
+      "photo_checked": "Pasó el filtro automático en el envío. Quien aprueba o rechaza eres tú.",
+      "facts_effect": "Solo cambian los campos sugeridos. Los demás quedan como están.",
+      "other_pending": "{count, plural, one {Hay # otra sugerencia de texto pendiente para este POI. Cada una se decide frente al texto en el aire.} other {Hay # otras sugerencias de texto pendientes para este POI. Cada una se decide frente al texto en el aire.}}",
+      "poi_offline": "Este POI está fuera del aire. Si se aprueba, la sugerencia vale cuando vuelva.",
+      "approve": "Aprobar sugerencia",
+      "approving": "Aprobando…",
+      "approved_text": "Sugerencia aprobada. El texto está en el POI. La voz y las traducciones salen la próxima vez que alguien escuche el POI en cada idioma.",
+      "approved_photo": "Sugerencia aprobada. La foto entró en el POI.",
+      "approved_facts": "Sugerencia aprobada. Los campos sugeridos están en el POI.",
+      "reject_label": "Motivo del rechazo. El autor lee este texto tal como lo escribas.",
+      "reject_placeholder": "Di qué faltó, para que el autor envíe otra si quiere.",
+      "reject": "Rechazar con motivo",
+      "rejected": "Sugerencia rechazada. El autor lee el motivo en la app.",
+      "reason_required": "Escribe el motivo: el autor lo necesita para enviar otra.",
+      "errors": {
+        "already_decided": "Esta sugerencia ya fue decidida. Recarga la cola.",
+        "cancelled": "El autor canceló esta sugerencia. Salió de la cola.",
+        "not_found": "Sugerencia no encontrada.",
+        "not_available": "La cola aparece cuando se aplique la migración de la base de datos.",
+        "generic": "No funcionó. Inténtalo de nuevo.",
+        "poi_blocked": "Este POI no recibe sugerencias: pasó a ser un local socio o un evento. Recházala con motivo.",
+        "photo_failed": "La foto no se copió. Nada cambió en el POI. Inténtalo de nuevo.",
+        "text_invalid": "El texto corregido tiene de 1 a {max} caracteres."
+      },
+      "to_route_review": "Rutas para aprobar",
+      "oldest_first": "Las más antiguas primero",
+      "offline_pill": "Fuera del aire",
+      "see_other": "Ver",
+      "poi_blocked": "Este POI pasó a ser un local socio o un evento y no recibe sugerencias. Recházala con motivo.",
+      "live_told_by": "Contado por @{handle}",
+      "live_discovered_by": "Descubierto por @{handle}",
+      "chars": "{count, plural, one {# carácter} other {# caracteres}}",
+      "chars_of_max": "{count} de {max} caracteres",
+      "text_in_base": "Todavía no hay texto en {language}. Este es el original, en {base}.",
+      "no_live_text": "Este POI todavía no tiene texto.",
+      "photo_curation": "Curaduría",
+      "photo_credit_live": "Foto: @{handle}",
+      "no_photos": "Este POI todavía no tiene foto.",
+      "photo_alt_live": "Foto {n} del POI en el aire",
+      "photo_alt_suggested": "Foto sugerida para {name}",
+      "open_full": "Abrir en tamaño real",
+      "field": "Campo",
+      "correct": "Corregir antes de aprobar",
+      "approve_corrected": "Aprobar con la corrección",
+      "cancel_correction": "Deshacer la corrección",
+      "correction_label": "Texto corregido",
+      "reject_confirm": "Rechazar sugerencia",
+      "cancel": "Cancelar",
+      "reject_hint": "El push al autor no lleva el motivo: lo lee en la app."
+    },
     "PublicNames": {
       "title": "Nombres públicos",
       "subtitle": "Denuncias de @ y bio, y las listas que lee el filtro. Restablecer y bloquear una cuenta está en su ficha.",
@@ -3079,7 +3153,8 @@
         "hours_gifted": "Horas recibidas de regalo",
         "hours_expiring": "Las horas de bienvenida vencen mañana",
         "trip_reminder": "Recordatorio del viaje",
-        "route_revision": "Respuesta del itinerario"
+        "route_revision": "Respuesta del itinerario",
+        "poi_suggestion": "Respuesta de la sugerencia"
       },
       "event": {
         "account_welcome": "Alguien crea una cuenta",
@@ -3093,7 +3168,8 @@
         "hours_gifted": "Quien invitó comparte horas con la persona",
         "hours_expiring": "Las horas de bienvenida vencen mañana",
         "trip_reminder": "Se acerca el viaje marcado",
-        "route_revision": "La curaduría aprueba o rechaza un itinerario"
+        "route_revision": "La curaduría aprueba o rechaza un itinerario",
+        "poi_suggestion": "La curaduría aprueba o rechaza una sugerencia para un POI"
       },
       "audience": {
         "title": "Público",
@@ -3197,6 +3273,9 @@
         },
         "route_revision": {
           "hint": "Avisa al autor cuando la curaduría decide sobre la versión del itinerario. El rechazo nunca lleva el motivo escrito por el curador."
+        },
+        "poi_suggestion": {
+          "hint": "Avisa al autor cuando la curaduría decide sobre la sugerencia. El rechazo nunca lleva el motivo escrito por el curador."
         }
       },
       "variants": {
@@ -3243,7 +3322,10 @@
         "approved": "Aprobado",
         "approved_edit": "Edición aprobada",
         "rejected": "Rechazado",
-        "rejected_edit": "Edición rechazada"
+        "rejected_edit": "Edición rechazada",
+        "approved_text": "Texto aprobado",
+        "approved_photo": "Foto aprobada",
+        "approved_facts": "Qué hay en el lugar, aprobado"
       },
       "texts": {
         "title": "Textos",
@@ -3373,6 +3455,12 @@
           "referral_hours_credited": {
             "count": {
               "label": "Número del sello"
+            }
+          },
+          "poi_suggestion": {
+            "name": {
+              "label": "Nombre del POI, cortado en 40 caracteres",
+              "example": "Playa de Geribá"
             }
           }
         }

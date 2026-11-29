@@ -68,6 +68,7 @@ import {
   Gift,
   Hourglass,
   Inbox,
+  MessageSquarePlus,
   Handshake,
   LayoutDashboard,
   Mail,
@@ -206,6 +207,8 @@ function catalogue(): { basic: NavEntry[]; modules: NavEntry[] } {
               item('/routes', 'custom_routes', Route),
               // The approval of user route versions (#1106, BR-ROTA-006 item 3): admin, under /admin.
               item('/admin/route-review', 'route_review', Inbox),
+              // The suggestions for a POI that already exists (#1336, BR-ROTA-010 item 3): admin, next to it.
+              item('/admin/poi-suggestions', 'poi_suggestions', MessageSquarePlus),
               // Direções e avisos: os clipes que não pertencem a nenhum POI. Saiu de `Admin`
               // porque é conteúdo, não administração — o comentário antigo já dizia isso.
               item('/dashboard/system-audio', 'system_audio', Volume2),

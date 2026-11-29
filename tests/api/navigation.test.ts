@@ -201,6 +201,8 @@ test('o catálogo do admin é exatamente este — apagar um destino tem de doer'
     '/admin/materials',
     // The Tuggi do parceiro (#1257): logos, term, switches, package prices.
     '/admin/partner-brand',
+    // The suggestions for a POI (#1336, BR-ROTA-010 item 3).
+    '/admin/poi-suggestions',
     '/admin/poi-trigger-map',
     // The moderation of public names (#1144, BR-USUARIO-051 item 5).
     '/admin/public-names',
