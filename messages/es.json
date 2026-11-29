@@ -3180,6 +3180,8 @@
         "turned_off": "Automatización desactivada. Nadie la recibe hasta que la actives de nuevo.",
         "failed": "No se pudo cambiar la automatización. Inténtalo de nuevo.",
         "label": "Activada",
+        "turn_on": "Activar",
+        "turn_off": "Desactivar",
         "pending_hint": "Se activa con lo guardado; los cambios entran al guardar.",
         "save_first": "Guarda la automatización para poder activarla."
       },
