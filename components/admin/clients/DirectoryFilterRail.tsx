@@ -33,6 +33,8 @@ import { useDialogShell } from '@/lib/hooks/use-dialog-shell'
 import { createPortal } from 'react-dom'
 import { useTranslations } from 'next-intl'
 import { Filter, RotateCcw, Search, X } from 'lucide-react'
+import { SIDEBAR, SIDEBAR_PANEL } from '@/components/ui/page-shell'
+import { cn } from '@/lib/utils'
 import {
   EMPTY_FILTERS,
   activeFilterCount,
@@ -84,8 +86,8 @@ export function DirectoryFilterRail({
   working,
 }: DirectoryFilterRailProps) {
   return (
-    <div className="hidden w-[18%] flex-shrink-0 lg:block">
-      <div className="sticky top-24 rounded-3xl border border-gray-200 bg-white/70 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/70">
+    <div className={cn(SIDEBAR, 'hidden lg:block')}>
+      <div className={SIDEBAR_PANEL}>
         <div className="p-6">
           <FilterPanel
             view={view}

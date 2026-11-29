@@ -13,6 +13,7 @@
 import type { ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { NAV_ITEM_ACTIVE, NAV_ITEM_IDLE } from '@/components/ui/page-shell'
 
 export interface RecordTab<T extends string> {
   id: T
@@ -53,14 +54,15 @@ export function RecordTabs<T extends string>({ tabs, active, onSelect, heading, 
           // mid-strip.
           compact ? 'min-h-[44px] shrink-0 whitespace-nowrap px-4 py-2' : 'w-full px-4 py-3',
           active === tab.id
-            ? 'bg-tuggi-blue text-white'
+            ? NAV_ITEM_ACTIVE
             : tab.disabled
               ? 'text-gray-300 cursor-not-allowed'
-              : 'text-gray-500 dark:text-gray-400 hover:text-tuggi-blue hover:bg-tuggi-blue/5'
+              : NAV_ITEM_IDLE
         )}
         title={tab.disabled ? disabledTitle : undefined}
       >
-        <tab.icon className={cn('h-5 w-5 shrink-0', active === tab.id && 'animate-pulse')} />
+        {/* No pulse on the active icon: an endless animation fails SC 2.2.2 (padrao-paginas-cms §0). */}
+        <tab.icon className="h-5 w-5 shrink-0" />
         <span className={compact ? undefined : 'flex-1'}>{tab.label}</span>
         {tab.badge}
       </button>

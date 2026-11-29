@@ -45,6 +45,8 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core'
 import { Button } from '@/components/ui/button'
+import { MAIN, SIDEBAR } from '@/components/ui/page-shell'
+import { cn } from '@/lib/utils'
 import { MaterialCard } from '@/components/admin/materials/MaterialCard'
 import {
   MaterialDestinations,
@@ -141,7 +143,7 @@ export function MaterialBoard({
     <div className="cms-width flex min-h-screen flex-col bg-gray-50 p-4 dark:bg-gray-950 lg:p-8">
       <div className="flex flex-1 flex-col gap-6 pt-2 lg:flex-row lg:gap-8 lg:pt-6">
         {/* ── The rail: the numbers, read without moving the eye off the board ───────────── */}
-        <div className="hidden w-[18%] flex-shrink-0 lg:block">
+        <div className={cn(SIDEBAR, 'hidden lg:block')}>
           {!loading && (
             <div className="sticky top-24">
               <MaterialFigures summary={summary} truncated={truncated} />
@@ -152,7 +154,7 @@ export function MaterialBoard({
         {/* ── The queue ─────────────────────────────────────────────────────────────────── */}
         {/* `w-full` under `lg`: `18% + 82% + gap-8 + p-8` is wider than a phone, and the
             remainder was the board hanging off the right edge of the screen. */}
-        <div className="w-full min-w-0 lg:w-[82%]">
+        <div className={MAIN}>
           <div className="sticky top-0 z-30 mb-4 rounded-3xl border border-gray-200 bg-white/80 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/80 lg:mb-8">
             <div className="flex flex-wrap items-center justify-between gap-3 p-3 lg:gap-4 lg:p-4">
               <div className="lg:pl-2">

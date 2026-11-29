@@ -116,7 +116,9 @@ async function expectNoAxeViolations(page: Page) {
 }
 
 test.describe('#911 §8 — the frame of the record', () => {
-  test('item 1: seven items, in the order of the spec', async ({ mount, page }) => {
+  // Seven in the #911 spec; the eighth, "Marca no app", came with 5b4560cd (#1257, the curation
+  // approves the partner logo) and sits last.
+  test('item 1: eight items, in the order of the spec plus the brand tab', async ({ mount, page }) => {
     await mockRecord(page)
     await mount(<ClientRecordModal clientId={CLIENT_ID} />)
     await expect(sidebar(page).getByRole('button').filter({ hasNotText: 'Salvar' })).toHaveText([
@@ -127,7 +129,16 @@ test.describe('#911 §8 — the frame of the record', () => {
       'Pessoas',
       'Locais',
       'Cupons',
+      'Marca no app',
     ])
+  })
+
+  test('#1320: the icon of the active tab does not pulse (SC 2.2.2, padrao-paginas-cms §0)', async ({ mount, page }) => {
+    await mockRecord(page)
+    await mount(<ClientRecordModal clientId={CLIENT_ID} />)
+    const active = sidebar(page).locator('button[aria-current="page"]')
+    await expect(active).toHaveCount(1)
+    await expect(active.locator('svg')).toHaveCSS('animation-name', 'none')
   })
 
   test('item 2: no visible "Configuração" over the menu; the <aside> is named by it', async ({ mount, page }) => {

@@ -33,8 +33,10 @@ import { stateMessageKey } from '@/lib/partnerships/pipeline'
 import { useMemo, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import Link from 'next/link'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { MAIN, PANEL, PRIMARY_ACTION } from '@/components/ui/page-shell'
+import { cn } from '@/lib/utils'
 import {
   DirectoryFilterRail,
   DirectoryFilterSheet,
@@ -184,7 +186,7 @@ export function ClientDirectory({
         {/* ── The list ──────────────────────────────────────────────────────────────────── */}
         {/* `w-full` under `lg`: `18% + 82% + gap-8 + p-6` is wider than a phone, and the
             remainder was the board and the table hanging off the right edge of the screen. */}
-        <div className="w-full min-w-0 lg:w-[82%]">
+        <div className={MAIN}>
           <div className="sticky top-0 z-30 mb-4 rounded-3xl border border-gray-200 bg-white/80 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/80 lg:mb-8">
             <div className="flex flex-wrap items-center justify-between gap-3 p-3 lg:gap-4 lg:p-4">
               <div className="flex flex-wrap items-center gap-3 lg:gap-8 lg:pl-2">
@@ -225,9 +227,10 @@ export function ClientDirectory({
                 />
                 {viewSwitch}
                 {onCreateNew && (
-                  <Button type="button" variant="cta" onClick={onCreateNew}>
+                  <button type="button" className={PRIMARY_ACTION} onClick={onCreateNew}>
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     {t('newClient')}
-                  </Button>
+                  </button>
                 )}
               </div>
             </div>
@@ -265,7 +268,7 @@ export function ClientDirectory({
             />
           )}
 
-          <div className="overflow-hidden rounded-3xl border border-gray-200 bg-white/70 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/70">
+          <div className={cn(PANEL, 'overflow-hidden')}>
             {failed ? (
               <div className="p-8 text-center">
                 <p className="font-medium text-gray-900 dark:text-white">{t('errorTitle')}</p>
