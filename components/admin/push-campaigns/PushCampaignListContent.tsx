@@ -12,12 +12,24 @@
 
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
-import { Plus } from 'lucide-react'
+import { AlertCircle, BellRing, Loader2, Plus } from 'lucide-react'
 import { Link, useRouter } from '@/navigation'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Container } from '@/components/ui/Container'
-import { CELL, DIM, DenseTableScroller, HEAD_SOLO, HEAD_SOLO_NUM, NUM, ROW_HEAD } from '@/components/ui/dense-table'
+import { DIM } from '@/components/ui/dense-table'
+import { PageHeader } from '@/components/ui/PageHeader'
+import {
+  LIST_ROW_LINK,
+  LIST_TABLE,
+  LIST_TBODY,
+  LIST_TD,
+  LIST_TD_NUM,
+  LIST_TH,
+  LIST_TH_NUM,
+  LIST_THEAD,
+  LIST_WRAP,
+} from '@/components/ui/list-table'
 import {
   OPEN_RATE_MIN_BASE,
   QUIET_FROM_HOUR,
@@ -37,9 +49,17 @@ interface ListAnswer {
 type Load = { state: 'loading' } | { state: 'error'; code?: string } | { state: 'ready'; data: ListAnswer }
 
 const COLUMNS = 5
-/** The band row: not sticky, so it never covers the column heads while scrolling. */
-const BAND =
-  'h-7 whitespace-nowrap bg-gray-50 px-3 text-left text-[10px] font-bold uppercase tracking-widest text-gray-700 dark:bg-gray-800 dark:text-gray-200'
+/**
+ * The band row (spec 9.5): white and in sentence case, so it never reads as a second row of
+ * column heads, which sit on `bg-gray-50` in capitals.
+ */
+const BAND = 'bg-white px-4 pb-2 pt-5 text-left text-sm font-semibold text-gray-900 dark:bg-gray-900 dark:text-white'
+/**
+ * The name column stays stuck to the left at 390 px, on an opaque background so the cells that
+ * scroll under it never show through. No vertical rule after it: in a list it marks no group.
+ */
+const NAME_CELL = `${LIST_TD} sticky left-0 z-10 bg-white text-left group-hover:bg-gray-50 dark:bg-gray-900 dark:group-hover:bg-gray-800/50`
+const NAME_HEAD = `${LIST_TH} sticky left-0 z-10 bg-gray-50 dark:bg-gray-800`
 
 export function StatusCell({ row, t, locale }: { row: Pick<PushCampaignRow, 'is_active' | 'starts_on' | 'ends_on'>; t: Translate; locale: string }) {
   const status = campaignStatus(row, todayInSaoPaulo())
@@ -121,9 +141,9 @@ export function PushCampaignListContent() {
       <tr
         key={campaign.id}
         onClick={() => router.push(href)}
-        className="group cursor-pointer border-t border-gray-100 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/50"
+        className={`group ${LIST_ROW_LINK}`}
       >
-        <th scope="row" className={`${ROW_HEAD} max-w-[170px] whitespace-normal group-hover:bg-gray-50 sm:max-w-none dark:group-hover:bg-gray-800/50`}>
+        <th scope="row" className={`${NAME_CELL} max-w-[170px] whitespace-normal font-normal sm:max-w-none`}>
           <span className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2">
             <Link href={href} className="text-sm font-semibold text-gray-900 hover:underline dark:text-white" onClick={(e) => e.stopPropagation()}>
               {name}
@@ -135,14 +155,14 @@ export function PushCampaignListContent() {
             ) : null}
           </span>
         </th>
-        <td className={CELL}>
+        <td className={LIST_TD}>
           <StatusCell row={campaign} t={t} locale={locale} />
         </td>
-        <td className={`${CELL} whitespace-nowrap`}>{triggerText(t, locale, campaign)}</td>
-        <td className={NUM}>
+        <td className={`${LIST_TD} whitespace-nowrap`}>{triggerText(t, locale, campaign)}</td>
+        <td className={LIST_TD_NUM}>
           <Count value={campaign.sent_7d} t={t} locale={locale} />
         </td>
-        <td className={NUM}>
+        <td className={LIST_TD_NUM}>
           <OpenedValue sent={campaign.sent_7d} opened={campaign.opened_7d} t={t} locale={locale} />
         </td>
       </tr>
@@ -152,26 +172,32 @@ export function PushCampaignListContent() {
   return (
     <div className="cms-width">
       <Container className="py-8">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t('list.title')}</h1>
-            <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">{t('list.subtitle')}</p>
-            <p className={`mt-1 text-xs ${DIM}`} aria-live="polite">
-              {base === undefined ? ' ' : base === null ? t('list.base_count_unknown') : t('list.base_count', { count: base })}
-            </p>
-          </div>
-          <Button variant="cta" onClick={() => router.push('/admin/push-campaigns/new')} className="w-full shrink-0 sm:w-auto">
-            <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-            {t('list.new')}
-          </Button>
-        </div>
-        <p className={`mt-3 text-xs ${DIM}`}>{t('list.volume_note', { from: QUIET_FROM_HOUR, until: QUIET_UNTIL_HOUR })}</p>
+        <PageHeader
+          icon={BellRing}
+          title={t('list.title')}
+          description={t('list.subtitle')}
+          actions={
+            <Button onClick={() => router.push('/admin/push-campaigns/new')} className="w-full sm:w-auto">
+              <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              {t('list.new')}
+            </Button>
+          }
+        >
+          <p className={`mt-1 text-xs ${DIM}`} aria-live="polite">
+            {base === undefined ? ' ' : base === null ? t('list.base_count_unknown') : t('list.base_count', { count: base })}
+          </p>
+          <p className={`mt-1 text-xs ${DIM}`}>{t('list.volume_note', { from: QUIET_FROM_HOUR, until: QUIET_UNTIL_HOUR })}</p>
+        </PageHeader>
 
-        <div className="mt-6">
+        <div>
           {load.state === 'loading' ? (
-            <p className={`text-sm ${DIM}`}>{t('page.loading')}</p>
+            <p className={`flex items-center text-sm ${DIM}`}>
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+              {t('page.loading')}
+            </p>
           ) : load.state === 'error' ? (
-            <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+            <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+              <AlertCircle size={16} className="shrink-0" aria-hidden="true" />
               <span>{load.code === 'forbidden' ? t('list.forbidden') : load.code === 'unavailable' ? t('page.unavailable') : t('list.load_failed')}</span>
               <Button variant="outline" size="sm" onClick={() => { setLoad({ state: 'loading' }); setAttempt((n) => n + 1) }}>
                 {t('report.retry')}
@@ -180,20 +206,19 @@ export function PushCampaignListContent() {
           ) : bands && bands.schedule.length + bands.event.length === 0 ? (
             <p className={`text-sm ${DIM}`}>{t('list.empty')}</p>
           ) : bands ? (
-            <div className="overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
-              <DenseTableScroller maxHeightClassName="max-h-none" label={t('list.title')}>
-                <table className="relative w-full border-collapse">
+            <div className={LIST_WRAP}>
+                <table className={LIST_TABLE}>
                   <caption className="sr-only">{t('list.caption')}</caption>
-                  <thead>
+                  <thead className={LIST_THEAD}>
                     <tr>
-                      <th scope="col" className={`${HEAD_SOLO} left-0 z-20`}>{t('list.col_name')}</th>
-                      <th scope="col" className={HEAD_SOLO}>{t('list.col_status')}</th>
-                      <th scope="col" className={HEAD_SOLO}>{t('list.col_trigger')}</th>
-                      <th scope="col" className={`${HEAD_SOLO_NUM} whitespace-nowrap`}>{t('list.col_sent')}</th>
-                      <th scope="col" className={`${HEAD_SOLO_NUM} whitespace-nowrap`}>{t('list.col_opened')}</th>
+                      <th scope="col" className={NAME_HEAD}>{t('list.col_name')}</th>
+                      <th scope="col" className={LIST_TH}>{t('list.col_status')}</th>
+                      <th scope="col" className={LIST_TH}>{t('list.col_trigger')}</th>
+                      <th scope="col" className={LIST_TH_NUM}>{t('list.col_sent')}</th>
+                      <th scope="col" className={LIST_TH_NUM}>{t('list.col_opened')}</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className={LIST_TBODY}>
                     {([['schedule', bands.schedule], ['event', bands.event]] as const).map(([band, rows]) =>
                       rows.length === 0 ? null : (
                         <Fragment key={band}>
@@ -208,7 +233,6 @@ export function PushCampaignListContent() {
                     )}
                   </tbody>
                 </table>
-              </DenseTableScroller>
             </div>
           ) : null}
         </div>

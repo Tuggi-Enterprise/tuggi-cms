@@ -3188,11 +3188,9 @@
         "failed": "The test didn't go out. Try again."
       },
       "active": {
-        "toggle_aria": "Turn {name} on or off",
         "turned_on": "Automation on. Applies from the next send.",
         "turned_off": "Automation off. Nobody gets it until you turn it back on.",
         "failed": "Couldn't change the automation. Try again.",
-        "label": "On",
         "turn_on": "Turn on",
         "turn_off": "Turn off",
         "pending_hint": "Turns on with what is saved; your changes apply when you save.",

@@ -82,18 +82,22 @@ export function PushCampaignRail({
 
   return (
     <aside className="min-w-0 space-y-4 lg:sticky lg:top-24 lg:self-start">
-      <section aria-labelledby="preview-title" className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+      <section aria-labelledby="preview-title" className="rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
         <h2 id="preview-title" className="text-lg font-bold text-gray-900 dark:text-white">{t('preview.title')}</h2>
         <p className={`mt-1 text-xs ${DIM}`}>{caption}</p>
         <div className="mt-2 rounded-xl border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-900">
           <div className="flex items-center gap-2">
             <TuggiLogo size="sm" showText={false} className="h-5 w-5" />
-            <span className="text-xs text-gray-500">
+            <span className={`text-xs ${DIM}`}>
               {tPreview('app_name')} · {tPreview('now')}
             </span>
           </div>
-          <p className="mt-2 break-words text-sm font-semibold text-gray-900 dark:text-white">{title || ' '}</p>
-          <p className="break-words text-sm text-gray-700 dark:text-gray-300">{body || ' '}</p>
+          <p className={`mt-2 line-clamp-1 break-words text-sm font-semibold ${title ? 'text-gray-900 dark:text-white' : DIM}`}>
+            {title || tPreview('placeholder_title')}
+          </p>
+          <p className={`line-clamp-2 break-words text-sm ${body ? 'text-gray-700 dark:text-gray-300' : DIM}`}>
+            {body || tPreview('placeholder_body')}
+          </p>
         </div>
         <p className={`mt-2 text-xs ${DIM}`}>{t('preview.sample_hint')} {tPreview('truncated')}</p>
         <Button variant="outline" size="sm" className="mt-3" onClick={() => void sendTest()} disabled={!title.trim() || !body.trim() || test.state === 'sending'}>
@@ -109,19 +113,19 @@ export function PushCampaignRail({
       </section>
 
       {meta.id ? (
-        <section aria-labelledby="last7-title" className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+        <section aria-labelledby="last7-title" className="rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
           <h2 id="last7-title" className="text-lg font-bold text-gray-900 dark:text-white">{t('report.period_7')}</h2>
           {row && row.sent_7d === 0 ? (
             <p className={`mt-2 text-sm ${DIM}`}>{t('report.empty_title')}</p>
           ) : (
             <div className="mt-2 grid grid-cols-2 gap-3">
-              <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800" title={t('report.sent_hint')}>
+              <div className="rounded-lg border border-gray-200 p-3 dark:border-gray-800" title={t('report.sent_hint')}>
                 <p className="text-[10px] font-bold uppercase tracking-widest text-gray-500">{t('report.sent')}</p>
                 <p className="text-xl font-bold tabular-nums text-gray-900 dark:text-white">
                   {row?.sent_7d === null || row?.sent_7d === undefined ? <span className={`text-sm ${DIM}`}>{t('list.no_data')}</span> : number.format(row.sent_7d)}
                 </p>
               </div>
-              <div className="rounded-xl border border-gray-200 p-3 dark:border-gray-800" title={t('report.opened_hint')}>
+              <div className="rounded-lg border border-gray-200 p-3 dark:border-gray-800" title={t('report.opened_hint')}>
                 <p className="text-[10px] font-bold uppercase tracking-widest text-gray-500">{t('report.opened')}</p>
                 <p className="text-xl font-bold tabular-nums text-gray-900 dark:text-white">
                   <OpenedValue sent={row?.sent_7d ?? null} opened={row?.opened_7d ?? null} t={t} locale={locale} />

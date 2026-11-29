@@ -51,7 +51,6 @@ interface Props {
   problems: DraftProblem[]
 }
 
-const FIELD = 'rounded-xl border-gray-200 focus:ring-tuggi-blue'
 
 export function PushCampaignTexts({ t, meta, draft, update, variant, setVariant, setFocus, problemOf, warningOf, problems }: Props) {
   const tLanguage = useTranslations('Pages.Marketing.Audience.language')
@@ -160,7 +159,7 @@ export function PushCampaignTexts({ t, meta, draft, update, variant, setVariant,
   const translating = translate === 'translating'
 
   return (
-    <section aria-labelledby="texts-title" className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+    <section aria-labelledby="texts-title" className="rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <h2 id="texts-title" className="text-lg font-bold text-gray-900 dark:text-white">{t('texts.title')}</h2>
         <div className="flex flex-wrap items-center gap-2">
@@ -308,7 +307,7 @@ export function PushCampaignTexts({ t, meta, draft, update, variant, setVariant,
                             },
                             'aria-invalid': problem ? true : undefined,
                             'aria-describedby': problem ? `${id}-error` : undefined,
-                            className: `${FIELD} ${problem ? 'border-red-500' : ''}`,
+                            className: problem ? 'border-destructive' : undefined,
                           }
                           return (
                             <div key={part} className="min-w-0">
@@ -321,10 +320,10 @@ export function PushCampaignTexts({ t, meta, draft, update, variant, setVariant,
                               {part === 'title' ? (
                                 <Input {...common} onChange={(event) => setText(language, form, part, event.target.value)} />
                               ) : (
-                                <Textarea {...common} rows={bodyRows} onChange={(event) => setText(language, form, part, event.target.value)} />
+                                <Textarea {...common} className={`resize-none ${common.className ?? ''}`} rows={bodyRows} onChange={(event) => setText(language, form, part, event.target.value)} />
                               )}
                               <FieldError id={id} t={t} problem={problem} />
-                              {warning ? <p className="mt-1 text-xs text-amber-700">{t('texts.warnings.variable_missing', warning.values ?? {})}</p> : null}
+                              {warning ? <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">{t('texts.warnings.variable_missing', warning.values ?? {})}</p> : null}
                             </div>
                           )
                         })}

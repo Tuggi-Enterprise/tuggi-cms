@@ -47,9 +47,36 @@ async function noPageOverflow(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0)
 }
 
+/**
+ * DS-COR-002: the primary button is filled with the brand blue and carries white ink, decided by
+ * identity knowing it measures 2.70:1. That exact pair, and only it, passes axe's color-contrast;
+ * any other contrast failure still fails the test.
+ */
+const BRAND_FILL = { fgColor: '#ffffff', bgColor: '#00a8e8' }
+
 async function axeClean(page: Page) {
   const axe = await new AxeBuilder({ page }).include('#root').analyze()
-  expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+  const violations = axe.violations
+    .map((v) =>
+      v.id !== 'color-contrast'
+        ? v
+        : {
+            ...v,
+            nodes: v.nodes.filter((n) => {
+              const data = n.any[0]?.data as { fgColor?: string; bgColor?: string } | undefined
+              return !(data?.fgColor === BRAND_FILL.fgColor && data?.bgColor === BRAND_FILL.bgColor)
+            }),
+          }
+    )
+    .filter((v) => v.nodes.length > 0)
+  expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
+}
+
+/** The header of every CMS work page (padrao-paginas-cms §1): the orange BellRing of the menu entry beside the h1. */
+async function headerIcon(page: Page, name: string) {
+  const icon = page.getByRole('heading', { level: 1, name }).locator('svg.lucide-bell-ring')
+  await expect(icon).toHaveCount(1)
+  await expect(icon).toHaveClass(/text-tuggi-orange/)
 }
 
 for (const width of [1440, 390]) {
@@ -69,6 +96,12 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('row', { name: /Resposta do roteiro/ })).toContainText('sem dado')
     await expect(page.getByText('Com push ligado agora: 2.004 pessoas')).toBeVisible()
     await expect(page.locator('#root')).not.toContainText(/weekly_|ranking_|nearby_|fixed_text/)
+    await headerIcon(page, 'Réguas de push')
+    // #1319 spec 9.5: the list table, the name stuck to the left with no vertical rule after it, bands in sentence case.
+    const nameCell = page.getByRole('rowheader', { name: /Lembrete da viagem/ })
+    expect(await nameCell.evaluate((el) => [getComputedStyle(el).position, getComputedStyle(el).borderRightWidth])).toEqual(['sticky', '0px'])
+    const band = page.getByRole('columnheader', { name: 'Dia e hora marcados' })
+    expect(await band.evaluate((el) => getComputedStyle(el).textTransform)).toBe('none')
     await noPageOverflow(page)
     await axeClean(page)
     await page.screenshot({ path: testInfo.outputPath(`push-campaigns-list-${width}.png`), fullPage: true })
@@ -85,6 +118,8 @@ for (const width of [1440, 390]) {
     await expect(page.getByText('1.402', { exact: true })).toBeVisible()
     await expect(page.getByText('Cada pessoa recebe até 1 por semana.')).toBeVisible()
     await expect(page.getByRole('button', { name: '22h' })).toHaveCount(0)
+    await headerIcon(page, 'Quinta: evento perto')
+    await expect(page.getByRole('link', { name: 'Todas as réguas' })).toHaveClass(/text-gray-500/)
     await noPageOverflow(page)
     await axeClean(page)
     await page.screenshot({ path: testInfo.outputPath(`push-campaigns-page-${width}.png`), fullPage: true })
@@ -116,7 +151,9 @@ test('#1318 BR-COMUNICACAO-019 12.j: turning off a requested campaign asks first
   await mockApi(page, writes)
   await mount(<PushCampaignPageHarness id={ROUTE_REVISION_ID} />)
   await expect(page.getByRole('heading', { name: 'Público', exact: true })).toHaveCount(0)
-  await page.getByLabel('Ligar ou desligar Resposta do roteiro').click()
+  const header = page.locator('header')
+  await expect(header).toContainText('Ligada')
+  await header.getByRole('button', { name: 'Desligar' }).click()
   const dialog = page.getByRole('dialog', { name: 'Desligar um push que a pessoa pediu?' })
   await expect(dialog).toBeVisible()
   await expect(dialog).toContainText('A mensagem no Correio continua.')
@@ -124,8 +161,46 @@ test('#1318 BR-COMUNICACAO-019 12.j: turning off a requested campaign asks first
   await page.screenshot({ path: testInfo.outputPath('push-campaigns-requested-off-1440.png'), fullPage: true })
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
-  await expect(page.getByLabel('Ligar ou desligar Resposta do roteiro')).toBeChecked()
+  await expect(header).toContainText('Ligada')
+  await expect(header.getByRole('button', { name: 'Desligar' })).toBeEnabled()
   expect(writes).toEqual([])
+})
+
+test('#1319: on/off is a state and a button in the header, never a loose checkbox; a new campaign says why it cannot turn on', async ({ mount, page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await mockApi(page)
+  await mount(<PushCampaignPageHarness id={null} />)
+  await expect(page.locator('input[type=checkbox]#campaign-active')).toHaveCount(0)
+  const header = page.locator('header')
+  await expect(header).toContainText('Desligada')
+  const turnOn = header.getByRole('button', { name: 'Ligar' })
+  await expect(turnOn).toBeDisabled()
+  await expect(page.getByText('Salve a régua para poder ligar.')).toBeVisible()
+  await expect(turnOn).toHaveAttribute('aria-describedby', 'campaign-active-hint')
+})
+
+test('#1319: title and body share one field style, the body has no grip, the empty preview shows the sample in gray and cuts like the phone', async ({ mount, page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await mockApi(page)
+  await mount(<PushCampaignPageHarness id={null} />)
+  const title = page.locator('[id$=":pt:other:title"]').first()
+  const body = page.locator('[id$=":pt:other:body"]').first()
+  const look = (el: Element) => {
+    const s = getComputedStyle(el)
+    return [s.borderTopWidth, s.borderTopColor, s.borderRadius, s.backgroundColor]
+  }
+  expect(await body.evaluate(look)).toEqual(await title.evaluate(look))
+  expect(await body.evaluate((el) => getComputedStyle(el).resize)).toBe('none')
+  const preview = page.getByRole('region', { name: 'Prévia' })
+  const sampleTitle = preview.getByText('Título da notificação')
+  await expect(sampleTitle).toBeVisible()
+  await expect(sampleTitle).toHaveClass(/text-gray-500/)
+  await title.fill('Fim de semana no litoral')
+  await body.fill('Primeira linha da mensagem que segue. Segunda linha que continua o texto. Terceira linha que o aparelho corta antes de mostrar.')
+  const shownTitle = preview.getByText('Fim de semana no litoral')
+  const shownBody = preview.getByText(/^Primeira linha/)
+  expect(await shownTitle.evaluate((el) => getComputedStyle(el).webkitLineClamp)).toBe('1')
+  expect(await shownBody.evaluate((el) => getComputedStyle(el).webkitLineClamp)).toBe('2')
 })
 
 test('#1318: the streak shows the singular and the plural in each language, and no order arrows', async ({ mount, page }) => {

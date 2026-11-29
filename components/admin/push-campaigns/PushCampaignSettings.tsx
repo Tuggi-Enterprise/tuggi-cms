@@ -34,7 +34,7 @@ import type { Translate } from './labels'
 import type { CampaignMeta, Draft } from './draft'
 import { FieldError, type CountState, type Update } from './shared'
 
-const CARD = 'rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900'
+const CARD = 'rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900'
 const LEGEND = 'mb-2 text-sm font-semibold text-gray-900 dark:text-white'
 const REGION_KEY: Record<PushCampaignRegion, string> = { BR: 'region_br', EU: 'region_eu', OTHER: 'region_other' }
 
@@ -94,7 +94,7 @@ export function AudienceSection({
       aria-invalid={problemOf(id) ? true : undefined}
       aria-describedby={problemOf(id) ? `${id}-error` : undefined}
       onChange={(event) => update({ [field]: event.target.value } as Partial<Draft>)}
-      className="mx-1.5 inline-block h-8 w-20 rounded-lg border-gray-200 px-2 text-right tabular-nums focus:ring-tuggi-blue"
+      className="mx-1.5 inline-block h-8 w-20 px-2 text-right tabular-nums"
     />
   )
 
@@ -118,7 +118,7 @@ export function AudienceSection({
               {count.state === 'ready' ? <span className="sr-only">{t('audience.count', { count: count.count })}</span> : null}
             </p>
           )}
-          {count.state === 'ready' && count.count === 0 ? <p className="text-xs text-amber-700">{t('audience.count_zero_hint')}</p> : null}
+          {count.state === 'ready' && count.count === 0 ? <p className="text-xs text-amber-700 dark:text-amber-400">{t('audience.count_zero_hint')}</p> : null}
           <p className={`text-xs ${DIM}`}>{t('trigger.weekly_sends', { count: weekly })}</p>
         </div>
       </div>
@@ -132,7 +132,7 @@ export function AudienceSection({
               type="checkbox"
               checked={draft.neverGuide}
               onChange={(event) => update({ neverGuide: event.target.checked })}
-              className="mt-0.5 h-4 w-4 rounded border-gray-400 text-tuggi-blue focus:ring-tuggi-blue"
+              className="mt-0.5 h-4 w-4 accent-tuggi-blue"
             />
             <span>
               {t('audience.never_guide')}
@@ -145,18 +145,18 @@ export function AudienceSection({
           <legend className={LEGEND}>{t('audience.opens_label')}</legend>
           <div className="space-y-2 text-sm text-gray-800 dark:text-gray-200">
             <label className="flex items-center gap-2">
-              <input type="radio" name="opens" checked={draft.opensMode === 'any'} onChange={() => update({ opensMode: 'any' })} className="h-4 w-4 text-tuggi-blue focus:ring-tuggi-blue" />
+              <input type="radio" name="opens" checked={draft.opensMode === 'any'} onChange={() => update({ opensMode: 'any' })} className="h-4 w-4 accent-tuggi-blue" />
               {t('audience.opens_any')}
             </label>
             <div className="flex flex-wrap items-center gap-2">
-              <input id="opens-opened" type="radio" name="opens" checked={draft.opensMode === 'opened'} onChange={() => update({ opensMode: 'opened' })} className="h-4 w-4 text-tuggi-blue focus:ring-tuggi-blue" />
+              <input id="opens-opened" type="radio" name="opens" checked={draft.opensMode === 'opened'} onChange={() => update({ opensMode: 'opened' })} className="h-4 w-4 accent-tuggi-blue" />
               <label htmlFor="opens-opened" className="flex flex-wrap items-center">
                 <WithInput sentence={t.raw('audience.opened_within') as string} input={daysInput('openedDaysInput', 'opened_days', draft.opensMode === 'opened')} />
               </label>
             </div>
             <FieldError id="opened_days" t={t} problem={problemOf('opened_days')} />
             <div className="flex flex-wrap items-center gap-2">
-              <input id="opens-inactive" type="radio" name="opens" checked={draft.opensMode === 'inactive'} onChange={() => update({ opensMode: 'inactive' })} className="h-4 w-4 text-tuggi-blue focus:ring-tuggi-blue" />
+              <input id="opens-inactive" type="radio" name="opens" checked={draft.opensMode === 'inactive'} onChange={() => update({ opensMode: 'inactive' })} className="h-4 w-4 accent-tuggi-blue" />
               <label htmlFor="opens-inactive" className="flex flex-wrap items-center">
                 <WithInput sentence={t.raw('audience.inactive_for') as string} input={daysInput('inactiveDaysInput', 'inactive_days', draft.opensMode === 'inactive')} />
               </label>
@@ -176,7 +176,7 @@ export function AudienceSection({
                   type="checkbox"
                   checked={draft.regions.includes(region)}
                   onChange={() => update((d) => ({ regions: PUSH_CAMPAIGN_REGIONS.filter((r) => toggle(d.regions, region).includes(r)) }))}
-                  className="h-4 w-4 rounded border-gray-400 text-tuggi-blue focus:ring-tuggi-blue"
+                  className="h-4 w-4 accent-tuggi-blue"
                 />
                 {t(`audience.${REGION_KEY[region]}`)}
               </label>
@@ -212,7 +212,7 @@ export function AudienceSection({
                             checked={featureState(feature) === state}
                             onChange={() => setFeature(feature, state)}
                             aria-label={`${label}: ${state === 'any' ? t('audience.any') : state === 'used' ? t('audience.used') : t('audience.not_used')}`}
-                            className="h-4 w-4 text-tuggi-blue focus:ring-tuggi-blue"
+                            className="h-4 w-4 accent-tuggi-blue"
                           />
                         </td>
                       ))}
@@ -328,7 +328,7 @@ export function LimitsSection({
         onChange={(event) => update({ [field]: event.target.value } as Partial<Draft>)}
         aria-invalid={problemOf(id) ? true : undefined}
         aria-describedby={problemOf(id) ? `${id}-error` : `${id}-hint`}
-        className="w-full max-w-[220px] rounded-xl border-gray-200 focus:ring-tuggi-blue"
+        className="w-full max-w-[220px]"
       />
       <p id={`${id}-hint`} className={`mt-1 text-xs ${DIM}`}>{hint}</p>
       <FieldError id={id} t={t} problem={problemOf(id)} />
@@ -349,7 +349,7 @@ export function LimitsSection({
           onChange={(event) => update({ maxSendsInput: event.target.value })}
           aria-invalid={problemOf('max_sends') ? true : undefined}
           aria-describedby={problemOf('max_sends') ? 'max_sends-error' : 'max_sends-hint'}
-          className="w-28 rounded-xl border-gray-200 text-right tabular-nums focus:ring-tuggi-blue"
+          className="w-28 text-right tabular-nums"
         />
         <p id="max_sends-hint" className={`mt-1 text-xs ${DIM}`}>{t('limits.max_sends_hint')}</p>
         <FieldError id="max_sends" t={t} problem={problemOf('max_sends')} />
@@ -358,7 +358,7 @@ export function LimitsSection({
         {dateField('startsOn', 'starts_on', t('limits.starts_on'), t('limits.starts_on_hint'))}
         {dateField('endsOn', 'ends_on', t('limits.ends_on'), t('limits.ends_on_hint'))}
       </div>
-      {warningOf('ends_on') ? <p className="mt-2 text-xs text-amber-700">{t('limits.ended_in_past')}</p> : null}
+      {warningOf('ends_on') ? <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">{t('limits.ended_in_past')}</p> : null}
     </section>
   )
 }

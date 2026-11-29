@@ -3536,11 +3536,9 @@
         "failed": "O teste não saiu. Tente de novo."
       },
       "active": {
-        "toggle_aria": "Ligar ou desligar {name}",
         "turned_on": "Régua ligada. Vale a partir do próximo envio.",
         "turned_off": "Régua desligada. Ninguém recebe até você ligar de novo.",
         "failed": "Não deu para mudar a régua. Tente de novo.",
-        "label": "Ligada",
         "turn_on": "Ligar",
         "turn_off": "Desligar",
         "pending_hint": "Liga com o que está salvo; as alterações entram ao salvar.",

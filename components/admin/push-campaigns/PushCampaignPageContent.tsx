@@ -6,20 +6,22 @@
  *
  * Sections: Texts (always), then Audience, Trigger and Limit, which only scheduled campaigns have
  * (Tech Lead, #1314: act campaigns edit only on/off, texts and variants in v1; their senders do not
- * read audience, limit nor dates). One Save for the page, validated on click; the on/off switch
- * saves on its own and asks first before turning off a campaign the person requested (12.j).
+ * read audience, limit nor dates). One Save for the page, validated on click; the on/off button in
+ * the header saves on its own and asks first before turning off a campaign the person requested
+ * (12.j). Header, fields, cards and states follow padrao-paginas-cms (#1319, spec 9).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
-import { ArrowLeft } from 'lucide-react'
-import { Link, useRouter } from '@/navigation'
+import { AlertCircle, BellRing, Loader2, Power, PowerOff } from 'lucide-react'
+import { useRouter } from '@/navigation'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Container } from '@/components/ui/Container'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { DIM } from '@/components/ui/dense-table'
+import { PageHeader } from '@/components/ui/PageHeader'
 import { DialogShell } from '@/components/admin/credit/DialogShell'
 import {
   AUDIENCE_COUNT_DEBOUNCE_MS,
@@ -47,6 +49,7 @@ import {
 import { PushCampaignTexts } from './PushCampaignTexts'
 import { AudienceSection, LimitsSection, TriggerSection } from './PushCampaignSettings'
 import { PushCampaignRail } from './PushCampaignRail'
+import { StatusCell } from './PushCampaignListContent'
 import { FieldError, type CountState, type FocusTarget } from './shared'
 
 type Load = { state: 'loading' } | { state: 'error'; code?: string } | { state: 'ready' }
@@ -268,22 +271,21 @@ export function PushCampaignPageContent({ id }: { id: string | null }) {
   const offBodyKey = t.has(`off_requested.body_${meta.push_kind}`) ? `off_requested.body_${meta.push_kind}` : 'off_requested.body'
   const isSaving = saveState.state === 'saving'
 
-  const header = (
-    <Link href="/admin/push-campaigns" onClick={back} className="inline-flex items-center gap-1 text-sm font-semibold text-primary-800 hover:underline dark:text-tuggi-blue">
-      <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-      {t('page.back')}
-    </Link>
-  )
+  const backLink = { href: '/admin/push-campaigns', label: t('page.back'), onClick: back }
 
   if (load.state !== 'ready') {
     return (
       <div className="cms-width">
         <Container className="py-8">
-          {header}
+          <PageHeader back={backLink} icon={BellRing} title={displayName} />
           {load.state === 'loading' ? (
-            <p className={`mt-6 text-sm ${DIM}`}>{t('page.loading')}</p>
+            <p className={`flex items-center text-sm ${DIM}`}>
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+              {t('page.loading')}
+            </p>
           ) : (
-            <div role="alert" className="mt-6 flex flex-wrap items-center gap-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+            <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+              <AlertCircle size={16} className="shrink-0" aria-hidden="true" />
               <span>
                 {load.code === 'not_found'
                   ? t('page.not_found')
@@ -310,15 +312,24 @@ export function PushCampaignPageContent({ id }: { id: string | null }) {
   const updatedAt = meta.updated_at
     ? new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(meta.updated_at))
     : null
+  // What the on/off button cannot do yet, or what turning it on means, said right under it.
+  const activeHint = meta.id === null
+    ? t('active.save_first')
+    : dirty
+      ? t('active.pending_hint')
+      : meta.is_requested
+        ? t('status.requested_hint')
+        : null
 
   return (
     <div className="cms-width">
       <Container className="pt-8">
-        {header}
-        <div className="mt-2 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0">
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{displayName}</h1>
-            <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-gray-600 dark:text-gray-300">
+        <PageHeader
+          back={backLink}
+          icon={BellRing}
+          title={displayName}
+          description={
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span>{t('module.line', { module: moduleLabel(t, meta.module) })}</span>
               {meta.is_requested ? (
                 <Badge variant="outline" className="font-medium" title={t('status.requested_hint')}>
@@ -326,43 +337,44 @@ export function PushCampaignPageContent({ id }: { id: string | null }) {
                 </Badge>
               ) : null}
               {updatedAt ? <span className={DIM}>· {t('page.updated_at', { date: updatedAt })}</span> : null}
-            </p>
-            {isNew ? <p className={`mt-1 text-xs ${DIM}`}>{t('module.new_hint')} {t('new.born_off')}</p> : null}
-          </div>
-          <div className="flex items-start gap-3 rounded-xl border border-gray-200 bg-white p-3 lg:max-w-[360px] dark:border-gray-800 dark:bg-gray-900">
-            <input
-              id="campaign-active"
-              type="checkbox"
-              checked={active}
-              disabled={isNew || meta.id === null || activeState === 'saving'}
-              onChange={(event) => onToggle(event.target.checked)}
-              aria-describedby="campaign-active-hint"
-              aria-label={t('active.toggle_aria', { name: displayName })}
-              className="mt-0.5 h-4 w-4 rounded border-gray-400 text-tuggi-blue focus:ring-tuggi-blue disabled:opacity-50"
-            />
-            <div className="min-w-0">
-              <label htmlFor="campaign-active" className="text-sm font-semibold text-gray-900 dark:text-white">
-                {t('active.label')}
-              </label>
-              {activeState === 'saved' ? (
-                <span role="status" className="ml-2 text-xs font-semibold text-green-700">
-                  {active ? t('active.turned_on') : t('active.turned_off')}
-                </span>
-              ) : null}
-              {activeState === 'failed' ? (
-                <span role="alert" className="ml-2 text-xs font-semibold text-red-700">{t('active.failed')}</span>
-              ) : null}
-              <p id="campaign-active-hint" className={`text-xs ${DIM}`}>
-                {meta.id === null ? t('active.save_first') : dirty ? t('active.pending_hint') : meta.is_requested ? t('status.requested_hint') : ' '}
-              </p>
             </div>
-          </div>
-        </div>
+          }
+          actions={
+            <div className="flex flex-col items-start gap-1 lg:items-end">
+              <div className="flex flex-wrap items-center gap-3">
+                <StatusCell row={{ is_active: active, starts_on: saved.startsOn || null, ends_on: saved.endsOn || null }} t={t} locale={locale} />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onToggle(!active)}
+                  disabled={isNew || meta.id === null || activeState === 'saving'}
+                  aria-describedby={activeHint ? 'campaign-active-hint' : undefined}
+                >
+                  {active ? <PowerOff className="mr-1.5 h-4 w-4" aria-hidden="true" /> : <Power className="mr-1.5 h-4 w-4" aria-hidden="true" />}
+                  {active ? t('active.turn_off') : t('active.turn_on')}
+                </Button>
+              </div>
+              {activeState === 'saved' ? (
+                <p role="status" className="text-xs font-semibold text-green-700">
+                  {active ? t('active.turned_on') : t('active.turned_off')}
+                </p>
+              ) : null}
+              {activeState === 'failed' ? <p role="alert" className="text-xs font-semibold text-red-700">{t('active.failed')}</p> : null}
+              {activeHint ? (
+                <p id="campaign-active-hint" className={`max-w-[360px] text-xs lg:text-right ${DIM}`}>
+                  {activeHint}
+                </p>
+              ) : null}
+            </div>
+          }
+        >
+          {isNew ? <p className={`mt-1 text-xs ${DIM}`}>{t('module.new_hint')} {t('new.born_off')}</p> : null}
+        </PageHeader>
 
-        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
           <fieldset disabled={isSaving} className="min-w-0 space-y-8">
             {meta.push_kind === CMS_CAMPAIGN_KIND ? (
-              <section className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+              <section className="rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
                 <Label htmlFor="name">{t('page.name_label')}</Label>
                 <Input
                   id="name"
@@ -371,7 +383,7 @@ export function PushCampaignPageContent({ id }: { id: string | null }) {
                   onChange={(event) => update({ name: event.target.value })}
                   aria-invalid={problemOf('name') ? true : undefined}
                   aria-describedby={problemOf('name') ? 'name-error' : 'name-hint'}
-                  className="mt-1 rounded-xl border-gray-200 focus:ring-tuggi-blue"
+                  className="mt-1"
                 />
                 <p id="name-hint" className={`mt-1 text-xs ${DIM}`}>{t('page.name_hint')}</p>
                 <FieldError id="name" t={t} problem={problemOf('name')} />
@@ -443,7 +455,7 @@ export function PushCampaignPageContent({ id }: { id: string | null }) {
             >
               {t('page.discard')}
             </Button>
-            <Button variant="cta" onClick={() => void save()} disabled={(!dirty && meta.id !== null) || isSaving}>
+            <Button onClick={() => void save()} disabled={(!dirty && meta.id !== null) || isSaving}>
               {isSaving ? t('page.saving') : meta.id === null ? t('new.create') : t('page.save')}
             </Button>
           </div>
@@ -460,7 +472,7 @@ export function PushCampaignPageContent({ id }: { id: string | null }) {
             <Button variant="destructive" onClick={() => { setConfirmOff(false); void setActiveOnServer(false) }}>
               {t('off_requested.confirm')}
             </Button>
-            <Button ref={keepOnRef} variant="cta" onClick={() => setConfirmOff(false)}>
+            <Button ref={keepOnRef} onClick={() => setConfirmOff(false)}>
               {t('off_requested.cancel')}
             </Button>
           </>
@@ -479,7 +491,7 @@ export function PushCampaignPageContent({ id }: { id: string | null }) {
             <Button variant="outline" onClick={() => { setConfirmLeave(false); setSaved(draft); router.push('/admin/push-campaigns') }}>
               {t('page.leave_confirm')}
             </Button>
-            <Button ref={keepEditingRef} variant="cta" onClick={() => setConfirmLeave(false)}>
+            <Button ref={keepEditingRef} onClick={() => setConfirmLeave(false)}>
               {t('page.leave_cancel')}
             </Button>
           </>
