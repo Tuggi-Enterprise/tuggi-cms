@@ -1,18 +1,21 @@
 /**
- * #1343: `walking-route`, the path on foot or by bicycle to the next stop, through Google Routes
- * with the key on the server. Pins the interface the app card #1345 implements against, key by key:
- * the 200 with the three keys, every error code, the limit of 30 per account per hour, and the
- * missing secret. Google is faked: no call leaves the process. The log is read back to prove that
- * no coordinate and no user id reach it (a position is personal data).
+ * #1343, #1354: `route-path` (born `walking-route`), the path to the next stop on foot, by bicycle or
+ * by car, through Google Routes with the key on the server. Pins the interface the app implements
+ * against, key by key: the 200 with the three keys, the three modes and what each sends to Google,
+ * the straight-line ceiling per mode, every error code, the limit of 30 per account per hour, and the
+ * missing secret. Every request must stay in Compute Routes Essentials: no Pro routingPreference
+ * (TRAFFIC_AWARE, TRAFFIC_AWARE_OPTIMAL) and never TWO_WHEELER (Enterprise). Google is faked: no
+ * call leaves the process. The log is read back to prove that no coordinate and no user id reach it
+ * (a position is personal data).
  *
  * Run (in supabase/functions): ~/.deno/bin/deno test --allow-all --no-check \
- *   --import-map=_tests/import_map.json _tests/walking-route.test.ts
+ *   --import-map=_tests/import_map.json _tests/route-path.test.ts
  */
 import { assert, assertEquals } from './assert.ts';
 import { loadHandler, scenario } from './harness.ts';
 import { RATE_LIMIT_CONFIG } from '../_shared/rate-limiter.ts';
 
-const handler = await loadHandler('walking-route');
+const handler = await loadHandler('route-path');
 
 const ROUTES_URL = 'https://routes.googleapis.com/directions/v2:computeRoutes';
 const FIELD_MASK = 'routes.polyline.encodedPolyline,routes.distanceMeters,routes.duration';
@@ -82,7 +85,7 @@ async function call(
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (token !== null) headers.authorization = `Bearer ${token}`;
   if (opts.ip) headers['x-forwarded-for'] = opts.ip;
-  const response = await withFakes(() => handler(new Request('http://edge.test/walking-route', {
+  const response = await withFakes(() => handler(new Request('http://edge.test/route-path', {
     method: opts.method ?? 'POST',
     headers,
     body: typeof payload === 'string' ? payload : JSON.stringify(payload),
@@ -112,14 +115,39 @@ Deno.test('#1343 asks Google Routes computeRoutes with the server key, the field
   });
 });
 
-Deno.test('#1343 bike maps to BICYCLE, never TWO_WHEELER, and nothing that leaves the Essentials SKU', async () => {
+/** Every field that would move a request out of Compute Routes Essentials, or that it never needs. */
+const NOT_ESSENTIALS = ['intermediates', 'optimizeWaypointOrder', 'routeModifiers', 'extraComputations', 'requestedReferenceRoutes'];
+const PRO_PREFERENCES = ['TRAFFIC_AWARE', 'TRAFFIC_AWARE_OPTIMAL'];
+
+for (const [mode, googleMode, preference] of [
+  ['walk', 'WALK', undefined],
+  ['bike', 'BICYCLE', undefined],
+  ['drive', 'DRIVE', 'TRAFFIC_UNAWARE'],
+] as const) {
+  Deno.test(`#1354 ${mode} maps to ${googleMode}, routingPreference ${preference ?? 'absent'}, and stays in Essentials`, async () => {
+    reply = () => Response.json(ROUTE);
+    const { status, json } = await call(body({ travel_mode: mode }));
+    assertEquals(status, 200);
+    assertEquals(json, { polyline: POLYLINE, distance_m: 1234, duration_s: 1003 });
+    assertEquals(sent.length, 1);
+    const sentBody = sent[0].body;
+    assertEquals(sentBody.travelMode, googleMode);
+    assertEquals(sentBody.routingPreference, preference);
+    assert(!PRO_PREFERENCES.includes(String(sentBody.routingPreference)), 'no Pro routingPreference');
+    assert(!JSON.stringify(sentBody).includes('TWO_WHEELER'), 'never TWO_WHEELER');
+    for (const field of NOT_ESSENTIALS) assert(!(field in sentBody), `${field} must not be sent`);
+  });
+}
+
+Deno.test('#1354 drive sends exactly origin, destination, DRIVE and TRAFFIC_UNAWARE', async () => {
   reply = () => Response.json(ROUTE);
-  const { status } = await call(body({ travel_mode: 'bike' }));
-  assertEquals(status, 200);
-  assertEquals(sent[0].body.travelMode, 'BICYCLE');
-  for (const pro of ['routingPreference', 'intermediates', 'optimizeWaypointOrder', 'routeModifiers', 'extraComputations']) {
-    assert(!(pro in sent[0].body), `${pro} must not be sent`);
-  }
+  await call(body({ travel_mode: 'drive' }));
+  assertEquals(sent[0].body, {
+    origin: { location: { latLng: { latitude: ORIGIN.lat, longitude: ORIGIN.lng } } },
+    destination: { location: { latLng: { latitude: STOP.lat, longitude: STOP.lng } } },
+    travelMode: 'DRIVE',
+    routingPreference: 'TRAFFIC_UNAWARE',
+  });
 });
 
 Deno.test('#1343 200: a zero distance or duration left out by proto3 JSON reads as 0', async () => {
@@ -139,7 +167,9 @@ Deno.test('#1343 400 invalid_request: body out of shape or coordinate out of ran
     body({ origin: { lat: '-22.7', lng: -41.8 } }),
     body({ origin: { lat: 91, lng: -41.8 } }),
     body({ destination: { lat: -22.7, lng: 181 } }),
-    body({ travel_mode: 'drive' }),
+    body({ travel_mode: 'car' }),
+    body({ travel_mode: 'DRIVE' }),
+    body({ travel_mode: 'two_wheeler' }),
     body({ travel_mode: 'WALK' }),
     body({ travel_mode: undefined }),
     body({ travel_mode: 'toString' }),
@@ -152,15 +182,35 @@ Deno.test('#1343 400 invalid_request: body out of shape or coordinate out of ran
   }
 });
 
-Deno.test('#1343 400 too_far: past 30 km in a straight line is refused before Google, just under is asked', async () => {
-  reply = () => Response.json(ROUTE);
-  const past = await call(body({ destination: { lat: ORIGIN.lat + 0.2706, lng: ORIGIN.lng } }));
-  assertEquals(past.status, 400);
-  assertEquals(past.json, { error: 'too_far' });
-  assertEquals(sent.length, 0, 'no provider call');
+// One degree of latitude is about 111.2 km on the haversine sphere: 0.2690 is about 29.9 km,
+// 0.2706 about 30.1 km, 1.7980 about 199.9 km and 1.8000 about 200.1 km.
+for (const [mode, under, past] of [
+  ['walk', 0.2690, 0.2706],
+  ['bike', 0.2690, 0.2706],
+  ['drive', 1.7980, 1.8000],
+] as const) {
+  Deno.test(`#1354 400 too_far (${mode}): past the mode's ceiling is refused before Google, just under is asked`, async () => {
+    reply = () => Response.json(ROUTE);
+    const refused = await call(body({ travel_mode: mode, destination: { lat: ORIGIN.lat + past, lng: ORIGIN.lng } }));
+    assertEquals(refused.status, 400);
+    assertEquals(refused.json, { error: 'too_far' });
+    assertEquals(sent.length, 0, 'no provider call');
 
-  const under = await call(body({ destination: { lat: ORIGIN.lat + 0.2690, lng: ORIGIN.lng } }));
-  assertEquals(under.status, 200);
+    const asked = await call(body({ travel_mode: mode, destination: { lat: ORIGIN.lat + under, lng: ORIGIN.lng } }));
+    assertEquals(asked.status, 200);
+    assertEquals(sent.length, 1);
+  });
+}
+
+Deno.test('#1354 400 too_far: a car distance on foot or by bike is refused, by car is asked', async () => {
+  reply = () => Response.json(ROUTE);
+  const fiftyKm = { lat: ORIGIN.lat + 0.45, lng: ORIGIN.lng };
+  for (const mode of ['walk', 'bike']) {
+    const { status, json } = await call(body({ travel_mode: mode, destination: fiftyKm }));
+    assertEquals(status, 400, mode);
+    assertEquals(json, { error: 'too_far' });
+  }
+  assertEquals((await call(body({ travel_mode: 'drive', destination: fiftyKm }))).status, 200);
 });
 
 Deno.test('#1343 401: no token, a token with no user, or our machine key', async () => {
@@ -216,7 +266,7 @@ Deno.test('#1343 502 provider_failed: the secret missing answers without calling
 });
 
 Deno.test('#1343 429 rate_limited: 30 calls per account per hour, the 31st refused before Google, others untouched', async () => {
-  assertEquals(RATE_LIMIT_CONFIG['walking-route'], { maxRequests: 30, windowSeconds: 3600 });
+  assertEquals(RATE_LIMIT_CONFIG['route-path'], { maxRequests: 30, windowSeconds: 3600 });
   reply = () => Response.json(ROUTE);
   const user = newUser();
   for (let i = 0; i < 30; i += 1) assertEquals((await call(body(), { user })).status, 200, `call ${i + 1}`);
@@ -253,8 +303,10 @@ Deno.test('#1343 the log carries no coordinate and no user id', async () => {
   reply = () => new Response('x', { status: 500 });
   await call(body(), { user });
   await call(body({ destination: { lat: 10, lng: 10 } }), { user });
+  reply = () => Response.json(ROUTE);
+  await call(body({ travel_mode: 'drive' }), { user });
 
-  assert(logs.length >= 4, 'every outcome is logged');
+  assert(logs.length >= 5, 'every outcome is logged');
   const text = logs.join('\n');
   for (const secret of [user, String(ORIGIN.lat), String(ORIGIN.lng), String(STOP.lat), String(STOP.lng), '22.7', '41.8', KEY]) {
     assert(!text.includes(secret), `log leaked ${secret}`);

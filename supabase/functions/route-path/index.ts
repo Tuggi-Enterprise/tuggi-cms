@@ -1,25 +1,37 @@
-// Edge Function: walking-route (#1343, epic #1322)
+// Edge Function: route-path (#1343, #1354, epic #1322)
 //
-// The path on foot or by bicycle from where the person is to the next stop of a route. The app
-// cannot hold the Google key (its bundle is public), so it calls here with the session JWT and this
-// function asks Google Routes `computeRoutes`. The interface is fixed by #1343 and written in
-// `docs/contracts/edge-functions.md`, section `walking-route`; the app card #1345 implements against it.
+// The path from where the person is to the next stop of a route she follows, on foot, by bicycle or
+// by car (#1354: the way she answers in the app decides the mode, not the route label). Born as
+// `walking-route` in #1343 and renamed when it started serving cars, so the name would not lie. The
+// app cannot hold the Google key (its bundle is public), so it calls here with the session JWT and
+// this function asks Google Routes `computeRoutes`. The interface is fixed by #1354 and written in
+// `docs/contracts/edge-functions.md`, section `route-path`.
 //
-// POST { origin: { lat, lng }, destination: { lat, lng }, travel_mode: 'walk' | 'bike' }
+// POST { origin: { lat, lng }, destination: { lat, lng }, travel_mode: 'walk' | 'bike' | 'drive' }
 //   200 { polyline, distance_m, duration_s }   polyline: Google encoded polyline, precision 5
 //   400 { error: 'invalid_request' }            body out of shape, or a coordinate out of range
-//   400 { error: 'too_far' }                    origin and destination past MAX_STRAIGHT_LINE_M
+//   400 { error: 'too_far' }                    origin and destination past the mode's maxStraightLineM
 //   401 { error: 'unauthorized' }               no user behind the token (our machine keys included)
 //   404 { error: 'no_route' }                   Google answered without a route
-//   429 { error: 'rate_limited' }               past RATE_LIMIT_CONFIG['walking-route'] for the account
+//   429 { error: 'rate_limited' }               past RATE_LIMIT_CONFIG['route-path'] for the account
 //   502 { error: 'provider_failed' }            secret missing, Google down, refused or out of shape
 //
-// SKU: the request uses only basic features (no routingPreference, which WALK and BICYCLE refuse
-// anyway, no waypoints, no modifiers, no extra computations), so Google bills it as Compute Routes
-// Essentials. Pro and Enterprise triggers, read 2026-11-29 at
-// https://developers.google.com/maps/billing-and-pricing/sku-details/routes: 11 to 25 waypoints,
-// optimizeWaypointOrder, TRAFFIC_AWARE routing, location modifiers; two-wheeler (TWO_WHEELER, the
-// motorized one, not BICYCLE), tolls, traffic on polylines, large vehicles.
+// SKU: every request stays in Compute Routes Essentials. Only basic features go out: no waypoints,
+// no modifiers, no extra computations. WALK and BICYCLE send no routingPreference (Google refuses it
+// for them). DRIVE sends routingPreference TRAFFIC_UNAWARE, written out instead of left to the
+// default so a future default never moves the bill. Read 2026-11-30:
+// - https://developers.google.com/maps/documentation/routes/reference/rest/v2/RoutingPreference:
+//   ROUTING_PREFERENCE_UNSPECIFIED "No routing preference specified. Default to TRAFFIC_UNAWARE.";
+//   TRAFFIC_UNAWARE "Computes routes without taking live traffic conditions into consideration."
+// - https://developers.google.com/maps/documentation/routes/reference/rest/v2/TopLevel/computeRoutes:
+//   routingPreference "You can specify this option only when the travelMode is DRIVE or TWO_WHEELER,
+//   otherwise the request fails."
+// - https://developers.google.com/maps/billing-and-pricing/sku-details/routes: Pro is "Set
+//   routingPreference to TRAFFIC_AWARE or TRAFFIC_AWARE_OPTIMAL", 11 to 25 waypoints,
+//   optimizeWaypointOrder, location modifiers; Enterprise is two-wheeled routing (TWO_WHEELER, the
+//   motorized one, not BICYCLE), tolls, traffic on polylines, large vehicles.
+// No live traffic, then, and no arrival time shown: the app draws a line, never navigation
+// (BR-MAPA-005).
 //
 // The key `GOOGLE_ROUTES_KEY` lives only in the Edge Function secrets and is read per request. A
 // position is personal data: no coordinate and no user id reach the log, only status and outcome.
@@ -27,25 +39,31 @@
 // The limit is the in-memory one of `_shared/rate-limiter.ts`, per isolate: a ceiling against a
 // runaway client, not an exact quota.
 //
-// Deploy: npx supabase functions deploy walking-route (verify_jwt stays on).
+// Deploy: npx supabase functions deploy route-path (verify_jwt stays on).
 
 import { corsHeaders } from '../_shared/cors.ts';
 import { isOwnMachineKey } from '../_shared/auth-middleware.ts';
 import { checkRateLimit, RATE_LIMIT_CONFIG } from '../_shared/rate-limiter.ts';
 import { createAdminClient } from '../_shared/supabase-client.ts';
 
-const FUNCTION_NAME = 'walking-route';
+const FUNCTION_NAME = 'route-path';
 
 const ROUTES_URL = 'https://routes.googleapis.com/directions/v2:computeRoutes';
 const ROUTES_FIELD_MASK = 'routes.polyline.encodedPolyline,routes.distanceMeters,routes.duration';
 
-/** Straight-line ceiling between origin and destination (#1343): past it the request is not a walk. */
-const MAX_STRAIGHT_LINE_M = 30_000;
-
 /** Google has this long to answer before the call counts as a provider failure. */
 const PROVIDER_TIMEOUT_MS = 8_000;
 
-const TRAVEL_MODES = { walk: 'WALK', bike: 'BICYCLE' } as const;
+/**
+ * What each mode asks of Google (#1354). `maxStraightLineM` is the straight-line ceiling between
+ * origin and destination: past it the request is not a way to the next stop. Only DRIVE carries a
+ * routingPreference, and only the Essentials one (see the header).
+ */
+const TRAVEL_MODES = {
+  walk: { googleMode: 'WALK', maxStraightLineM: 30_000 },
+  bike: { googleMode: 'BICYCLE', maxStraightLineM: 30_000 },
+  drive: { googleMode: 'DRIVE', maxStraightLineM: 200_000, routingPreference: 'TRAFFIC_UNAWARE' },
+} as const satisfies Record<string, { googleMode: string; maxStraightLineM: number; routingPreference?: string }>;
 type TravelMode = keyof typeof TRAVEL_MODES;
 
 interface Point {
@@ -126,6 +144,17 @@ function readRoutes(data: unknown): ProviderAnswer {
   return { kind: 'route', polyline, distanceM: Math.round(distance), durationS: Math.round(Number(seconds[1])) };
 }
 
+/** The computeRoutes body: origin, destination, the mode and, for DRIVE only, TRAFFIC_UNAWARE. */
+function googleBody(request: RouteRequest): Record<string, unknown> {
+  const mode: { googleMode: string; routingPreference?: string } = TRAVEL_MODES[request.travelMode];
+  return {
+    origin: latLng(request.origin),
+    destination: latLng(request.destination),
+    travelMode: mode.googleMode,
+    ...(mode.routingPreference ? { routingPreference: mode.routingPreference } : {}),
+  };
+}
+
 async function askGoogle(request: RouteRequest, apiKey: string): Promise<ProviderAnswer> {
   let response: Response;
   try {
@@ -136,11 +165,7 @@ async function askGoogle(request: RouteRequest, apiKey: string): Promise<Provide
         'X-Goog-Api-Key': apiKey,
         'X-Goog-FieldMask': ROUTES_FIELD_MASK,
       },
-      body: JSON.stringify({
-        origin: latLng(request.origin),
-        destination: latLng(request.destination),
-        travelMode: TRAVEL_MODES[request.travelMode],
-      }),
+      body: JSON.stringify(googleBody(request)),
       signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
     });
   } catch (e) {
@@ -181,8 +206,8 @@ Deno.serve(async (req) => {
 
   const request = parseBody(await req.json().catch(() => null));
   if (!request) return done(400, { error: 'invalid_request' }, 'invalid_request');
-  if (straightLineMeters(request.origin, request.destination) > MAX_STRAIGHT_LINE_M) {
-    return done(400, { error: 'too_far' }, 'too_far');
+  if (straightLineMeters(request.origin, request.destination) > TRAVEL_MODES[request.travelMode].maxStraightLineM) {
+    return done(400, { error: 'too_far' }, `too_far mode=${request.travelMode}`);
   }
 
   const apiKey = Deno.env.get('GOOGLE_ROUTES_KEY') ?? '';

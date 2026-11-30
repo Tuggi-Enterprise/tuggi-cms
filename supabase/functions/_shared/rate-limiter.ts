@@ -199,9 +199,9 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitConfig> = {
     windowSeconds: 3600,
   },
 
-  // One Google Routes call per request (#1343), billed past the free monthly tier. The app asks for
-  // the path to the next stop of a walking or cycling route, not on every position fix.
-  'walking-route': {
+  // One Google Routes call per request (#1343, #1354), billed past the free monthly tier. The app
+  // asks for the path to the next stop of a route it follows, not on every position fix.
+  'route-path': {
     maxRequests: 30,
     windowSeconds: 3600,
   },
