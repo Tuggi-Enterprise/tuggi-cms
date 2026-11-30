@@ -173,9 +173,9 @@ Deno.serve(async (req) => {
   }
   if (!userId) return done(401, { error: 'unauthorized' }, 'unauthorized');
 
-  // The token was just verified, so the `sub` the limiter reads from it is this account.
+  // Keyed by the account getUser just verified, never by the decoded token or the IP.
   const limit = RATE_LIMIT_CONFIG[FUNCTION_NAME];
-  if (!checkRateLimit(req, FUNCTION_NAME, limit.maxRequests, limit.windowSeconds).allowed) {
+  if (!checkRateLimit(req, FUNCTION_NAME, limit.maxRequests, limit.windowSeconds, userId).allowed) {
     return done(429, { error: 'rate_limited' }, 'rate_limited');
   }
 

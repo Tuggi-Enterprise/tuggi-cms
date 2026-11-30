@@ -97,14 +97,16 @@ export function checkRateLimit(
   req: Request,
   functionName: string,
   maxRequests: number = 10,
-  windowSeconds: number = 3600
+  windowSeconds: number = 3600,
+  verifiedUserId?: string
 ): RateLimitResult {
   const now = Date.now()
   const windowStart = now - windowSeconds * 1000
 
-  // Determinar chave de rate limit: preferir user ID, caso contrário IP
+  // Rate limit key: the caller's verified account when it has one (#1343), else the
+  // id decoded from the token, else the IP. The decoded id is not verified and can fail.
   const authHeader = req.headers.get('authorization')
-  const userId = extractUserID(authHeader ?? undefined)
+  const userId = verifiedUserId || extractUserID(authHeader ?? undefined)
   const clientIP = getClientIP(req)
   const identifier = userId || clientIP
   const key = `ratelimit:${functionName}:${identifier}`

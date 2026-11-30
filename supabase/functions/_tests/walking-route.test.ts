@@ -73,7 +73,7 @@ const body = (over: Record<string, unknown> = {}) => ({ origin: ORIGIN, destinat
 
 async function call(
   payload: unknown,
-  opts: { user?: string | null; token?: string | null; method?: string } = {},
+  opts: { user?: string | null; token?: string | null; method?: string; ip?: string } = {},
 ): Promise<{ status: number; json: Record<string, unknown> }> {
   sent.length = 0;
   const user = opts.user === undefined ? newUser() : opts.user;
@@ -81,6 +81,7 @@ async function call(
   const token = opts.token === undefined ? tokenOf(user ?? 'nobody') : opts.token;
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (token !== null) headers.authorization = `Bearer ${token}`;
+  if (opts.ip) headers['x-forwarded-for'] = opts.ip;
   const response = await withFakes(() => handler(new Request('http://edge.test/walking-route', {
     method: opts.method ?? 'POST',
     headers,
@@ -226,6 +227,20 @@ Deno.test('#1343 429 rate_limited: 30 calls per account per hour, the 31st refus
   assertEquals(sent.length, 0, 'no provider call');
 
   assertEquals((await call(body())).status, 200, 'another account is not counted');
+});
+
+Deno.test('#1343 429 rate_limited: the limit follows the verified account even when the token does not decode', async () => {
+  reply = () => Response.json(ROUTE);
+  const user = newUser();
+  // A payload the limiter's own atob cannot read (base64url '-'), as GoTrue emits for accented metadata.
+  const undecodable = 'e30.eyJzdWIiOi-x.sig';
+  for (let i = 0; i < 30; i += 1) {
+    assertEquals((await call(body(), { user, token: undecodable, ip: `10.0.0.${i}` })).status, 200, `call ${i + 1}`);
+  }
+  // A fresh forwarded IP on every call would reset an IP-keyed counter.
+  const refused = await call(body(), { user, token: undecodable, ip: '10.0.1.1' });
+  assertEquals(refused.status, 429);
+  assertEquals(sent.length, 0, 'no provider call');
 });
 
 Deno.test('#1343 the log carries no coordinate and no user id', async () => {
