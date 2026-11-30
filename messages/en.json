@@ -73,6 +73,7 @@
     "app_users": "App Users",
     "trail_map": "Trail Map",
     "custom_routes": "Custom Routes",
+    "contribution_ranking": "Contribution ranking",
     "poi_trigger_map": "POI & Trigger Map",
     "logout": "Logout",
     "toggle_theme": "Toggle theme",
@@ -3321,6 +3322,26 @@
         "retry": "Try again",
         "link": "See in the push report"
       }
+    },
+    "ContributionRanking": {
+      "title": "Contribution ranking",
+      "subtitle": "Points for contributions approved in the CMS, all time. On a tie, whoever reached the total first comes ahead. Only the team sees it, and points earn no prize.",
+      "scope_label": "State",
+      "scope_all": "Overall",
+      "scope_option": "{code} ({contributors, plural, one {# person} other {# people}})",
+      "clear": "Back to overall",
+      "loading": "Loading…",
+      "error": "Could not load the ranking.",
+      "not_available": "The ranking is not available in the database yet.",
+      "retry": "Try again",
+      "empty": "No approved contribution yet.",
+      "empty_state": "No approved contribution in {code} yet.",
+      "col_position": "Position",
+      "col_handle": "@",
+      "col_points": "Points",
+      "col_level": "Level",
+      "no_handle": "no @",
+      "note": "The level counts the points of every state, also in the ranking of one state."
     }
   },
   "EventManagement": {

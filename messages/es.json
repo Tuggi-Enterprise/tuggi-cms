@@ -73,6 +73,7 @@
     "app_users": "Usuarios de la App",
     "trail_map": "Mapa de Rutas",
     "custom_routes": "Rutas Personalizadas",
+    "contribution_ranking": "Ranking de contribución",
     "poi_trigger_map": "Mapa de POIs y Triggers",
     "logout": "Cerrar sesión",
     "toggle_theme": "Alternar tema",
@@ -3309,6 +3310,26 @@
         "retry": "Reintentar",
         "link": "Ver en el informe de push"
       }
+    },
+    "ContributionRanking": {
+      "title": "Ranking de contribución",
+      "subtitle": "Puntos por contribución aprobada en el CMS, de todo el período. En el empate, va adelante quien llegó primero al total. Solo el equipo lo ve, y el punto no vale premio.",
+      "scope_label": "Estado",
+      "scope_all": "General",
+      "scope_option": "{code} ({contributors, plural, one {# persona} other {# personas}})",
+      "clear": "Volver al general",
+      "loading": "Cargando…",
+      "error": "No se pudo cargar el ranking.",
+      "not_available": "El ranking todavía no está disponible en la base de datos.",
+      "retry": "Intentar de nuevo",
+      "empty": "Todavía no hay contribución aprobada.",
+      "empty_state": "Todavía no hay contribución aprobada en {code}.",
+      "col_position": "Posición",
+      "col_handle": "@",
+      "col_points": "Puntos",
+      "col_level": "Nivel",
+      "no_handle": "sin @",
+      "note": "El nivel cuenta los puntos de todos los estados, también en el ranking de un estado."
     }
   },
   "EventManagement": {

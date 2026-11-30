@@ -73,6 +73,7 @@
     "app_users": "Usuários do App",
     "trail_map": "Mapa de Trilhas",
     "custom_routes": "Rotas Customizadas",
+    "contribution_ranking": "Ranking de contribuição",
     "poi_trigger_map": "Mapa de POIs e Gatilhos",
     "logout": "Sair",
     "toggle_theme": "Alternar tema",
@@ -3669,6 +3670,26 @@
         "retry": "Tentar de novo",
         "link": "Ver no relatório de push"
       }
+    },
+    "ContributionRanking": {
+      "title": "Ranking de contribuição",
+      "subtitle": "Pontos por contribuição aprovada no CMS, de todo o período. No empate, fica na frente quem chegou primeiro ao total. Só a equipe vê, e o ponto não vale prêmio.",
+      "scope_label": "Estado",
+      "scope_all": "Geral",
+      "scope_option": "{code} ({contributors, plural, one {# pessoa} other {# pessoas}})",
+      "clear": "Voltar ao geral",
+      "loading": "Carregando…",
+      "error": "Não deu para carregar o ranking.",
+      "not_available": "O ranking ainda não está disponível no banco.",
+      "retry": "Tentar de novo",
+      "empty": "Ainda não há contribuição aprovada.",
+      "empty_state": "Ainda não há contribuição aprovada em {code}.",
+      "col_position": "Posição",
+      "col_handle": "@",
+      "col_points": "Pontos",
+      "col_level": "Nível",
+      "no_handle": "sem @",
+      "note": "O nível conta os pontos de todos os estados, também no ranking de um estado."
     }
   },
   "EventManagement": {

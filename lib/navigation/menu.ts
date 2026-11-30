@@ -71,6 +71,7 @@ import {
   MessageSquarePlus,
   Handshake,
   LayoutDashboard,
+  ListOrdered,
   Mail,
   Map,
   Megaphone,
@@ -204,6 +205,8 @@ function catalogue(): { basic: NavEntry[]; modules: NavEntry[] } {
               item('/events', 'events', CalendarDays),
               item('/places', 'places', Store),
               item('/routes', 'custom_routes', Route),
+              // Who brings content (#1347, BR-ROTA-011 item 5): admin, next to the routes, no prize.
+              item('/admin/contribution-ranking', 'contribution_ranking', ListOrdered),
               // The approval of user route versions (#1106, BR-ROTA-006 item 3): admin, under /admin.
               item('/admin/route-review', 'route_review', Inbox),
               // The suggestions for a POI that already exists (#1336, BR-ROTA-010 item 3): admin, next to it.
