@@ -33,19 +33,30 @@ interface Sent {
 const sent: Sent[] = [];
 let reply: () => Response | Promise<Response> = () => Response.json(ROUTE);
 
-globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+const fakeFetch = async (input: string | URL | Request, init?: RequestInit) => {
   const url = input instanceof Request ? input.url : String(input);
   sent.push({ url, headers: new Headers(init?.headers), body: JSON.parse(String(init?.body ?? '{}')) });
   return await reply();
 };
 
 const logs: string[] = [];
-for (const level of ['log', 'warn', 'error', 'info', 'debug'] as const) {
-  const original = console[level];
-  console[level] = (...args: unknown[]) => {
-    logs.push(args.map(String).join(' '));
-    if (level === 'error') original(...args);
-  };
+const LEVELS = ['log', 'warn', 'error', 'info', 'debug'] as const;
+
+/**
+ * Runs one request with this file's `fetch` and console capture, and puts the globals back after:
+ * `deno test _tests/` runs every file in one process, and the other files rely on the harness stub.
+ */
+async function withFakes<T>(run: () => Promise<T>): Promise<T> {
+  const realFetch = globalThis.fetch;
+  const realConsole = LEVELS.map((level) => console[level]);
+  globalThis.fetch = fakeFetch;
+  for (const level of LEVELS) console[level] = (...args: unknown[]) => void logs.push(args.map(String).join(' '));
+  try {
+    return await run();
+  } finally {
+    globalThis.fetch = realFetch;
+    LEVELS.forEach((level, i) => (console[level] = realConsole[i]));
+  }
 }
 
 let userCounter = 0;
@@ -70,11 +81,11 @@ async function call(
   const token = opts.token === undefined ? tokenOf(user ?? 'nobody') : opts.token;
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (token !== null) headers.authorization = `Bearer ${token}`;
-  const response = await handler(new Request('http://edge.test/walking-route', {
+  const response = await withFakes(() => handler(new Request('http://edge.test/walking-route', {
     method: opts.method ?? 'POST',
     headers,
     body: typeof payload === 'string' ? payload : JSON.stringify(payload),
-  }));
+  })));
   return { status: response.status, json: await response.json() };
 }
 
