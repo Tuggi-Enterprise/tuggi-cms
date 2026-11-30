@@ -197,6 +197,13 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitConfig> = {
     windowSeconds: 3600,
   },
 
+  // One Google Routes call per request (#1343), billed past the free monthly tier. The app asks for
+  // the path to the next stop of a walking or cycling route, not on every position fix.
+  'walking-route': {
+    maxRequests: 30,
+    windowSeconds: 3600,
+  },
+
   // Extração de imagens (menos cara mas ainda significativa)
   'extract-iphan-images': {
     maxRequests: 10,
