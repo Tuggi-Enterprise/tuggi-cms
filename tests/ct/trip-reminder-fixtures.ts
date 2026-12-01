@@ -1,8 +1,9 @@
 /**
  * Replies of the `/api/admin/trip-reminder/*` routes for the #1233 component tests, in the shape
  * of `docs/contracts/viagem-marcada-e-lembrete.md`. Seeds of the 120000 migration for switches and
- * slots, of the 210000 (#1237) for the numbers; panel and sends are invented counts, never a person.
- * `NOW_CREDITS` (#1281) is the one read with a person in it: invented accounts on example.com.
+ * slots, of the 210000 (#1237) for the numbers; panel and sends are invented counts, and since #1375
+ * the panel carries invented nicknames. `NOW_CREDITS` (#1281) is the read with the email of an
+ * account: invented accounts on example.com.
  */
 
 export const SETTINGS = {
@@ -50,14 +51,16 @@ export const SETTINGS = {
 }
 
 export const PANEL = {
+  // #1375: out of order on purpose (no month first, a later nickname before an earlier one in the same
+  // month, the row with no nickname before a named one in March), so the screen proves its own order.
   by_destination_month: [
-    { country_code: 'BR', city: 'Búzios', month: '2026-12-01', duration_band: 'short', trips: 9, nicknames: ['Ana', 'Bruno', 'Carla'] },
-    { country_code: 'BR', city: 'Búzios', month: '2026-12-01', duration_band: 'week', trips: 5, nicknames: ['Davi'] },
+    { country_code: 'BR', city: 'Ouro Preto', month: null, duration_band: 'short', trips: 3, nicknames: ['Rita'] },
+    { country_code: 'BR', city: 'Búzios', month: '2026-12-01', duration_band: 'short', trips: 9, nicknames: ['Bruno', 'Carla'] },
+    { country_code: 'BR', city: 'Búzios', month: '2026-12-01', duration_band: 'week', trips: 5, nicknames: ['Ana'] },
     { country_code: 'PT', city: 'Lisboa', month: '2026-12-01', duration_band: 'long', trips: 6, nicknames: ['Lia', 'Marcos'] },
     { country_code: 'BR', city: 'Paraty', month: '2027-01-01', duration_band: null, trips: 9, nicknames: [] },
-    { country_code: 'FR', city: null, month: '2027-02-01', duration_band: 'long', trips: 2, nicknames: ['Zé'] },
     { country_code: null, city: null, month: '2027-03-01', duration_band: 'week', trips: 4, nicknames: [] },
-    { country_code: 'BR', city: 'Ouro Preto', month: null, duration_band: 'short', trips: 3, nicknames: ['Rita'] },
+    { country_code: 'FR', city: null, month: '2027-03-01', duration_band: 'long', trips: 2, nicknames: ['Zé'] },
   ],
   totals: {
     trips: 38,

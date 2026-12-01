@@ -7950,8 +7950,10 @@
     },
     "panel": {
       "trips": "Viagens marcadas",
-      "trips_column": "Viagens",
       "who": "Quem",
+      "when": "Quando",
+      "where": "Onde",
+      "how_long": "Quanto tempo",
       "with_date": "Com data",
       "with_destination": "Com destino",
       "accounts": "Contas com viagem",
@@ -7965,10 +7967,8 @@
         "unsure": "Ainda não sabe"
       },
       "by_duration_heading": "Viagens por duração",
-      "by_destination_heading": "Viagens por destino, mês e duração",
+      "by_destination_heading": "Quem vai, quando, para onde e por quanto tempo",
       "by_destination_intro": "Uma conta pode ter várias viagens, e cada uma conta. Viagem passada conta até a pessoa apagar.",
-      "month": "Mês",
-      "destination": "Destino",
       "duration": "Duração",
       "bands": {
         "short": "Até 3 dias",
@@ -7997,7 +7997,6 @@
       "wishes": "Desejos de destino",
       "wishes_heading": "Desejos de destino",
       "wishes_intro": "Lugares que as pessoas querem conhecer e, se disseram, o mês em que querem ir. Não são viagens e não entram nas contagens acima.",
-      "wishes_column": "Desejos",
       "wishes_month": "Quando quer ir",
       "wishes_no_month": "Sem mês",
       "wishes_empty": "Nenhum desejo de destino ainda.",

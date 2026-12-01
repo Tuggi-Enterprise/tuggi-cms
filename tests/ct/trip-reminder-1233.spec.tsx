@@ -148,9 +148,12 @@ for (const size of [
     await expect(bands).toBeVisible()
     expect(await bands.locator('dt').allTextContents()).toEqual(['Até 3 dias', 'De 4 a 7 dias', 'Mais de 7 dias', 'Sem duração'])
     expect(await bands.locator('dd').allTextContents()).toEqual(['12', '9', '8', '9'])
-    await expect(component.getByRole('row', { name: /Lisboa/ })).toContainText('Mais de 7 dias')
+    // Since #1375 a row of the read is one line per nickname: Lisboa has two, Búzios three.
+    const lisboa = component.getByRole('row', { name: /Lisboa/ })
+    await expect(lisboa).toHaveCount(2)
+    for (const row of await lisboa.all()) await expect(row).toContainText('Mais de 7 dias')
     await expect(component.getByRole('row', { name: /Paraty/ })).toContainText('Sem duração')
-    expect(await component.getByRole('row', { name: /Búzios/ }).count()).toBe(2)
+    expect(await component.getByRole('row', { name: /Búzios/ }).count()).toBe(3)
     if (CAPTURE) await page.screenshot({ path: `${CAPTURE}/painel-1238-${size.name}.png`, fullPage: true })
 
     await component.getByRole('tab', { name: 'Configuração' }).click()

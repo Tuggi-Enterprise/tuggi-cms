@@ -37,14 +37,15 @@ for (const size of [
     await serve(page)
     const component = await mount(<TripReminderHarness />)
 
-    // The wishes read like the trips: the month first.
+    // The wishes read like the trips: who, then the month, in month order since #1375.
     const wishes = component.getByRole('region', { name: 'Desejos de destino' })
     await expect(wishes).toBeVisible()
-    expect(await wishes.locator('th').allTextContents()).toEqual(['Quando quer ir', 'Destino', 'Quem', 'Desejos'])
-    expect((await wishes.locator('tbody tr td:first-child').allTextContents()).map((s) => s.trim())).toEqual([
+    expect(await wishes.locator('th').allTextContents()).toEqual(['Quem', 'Quando quer ir', 'Onde'])
+    expect((await wishes.locator('tbody tr td:nth-child(2)').allTextContents()).map((s) => s.trim())).toEqual([
+      expect.stringMatching(/^abr\.? de 2027$/),
+      expect.stringMatching(/^set\.? de 2027$/),
       expect.stringMatching(/^set\.? de 2027$/),
       'Sem mês',
-      expect.stringMatching(/^abr\.? de 2027$/),
     ])
 
     // The list of the hours of "now" is the last block of the tab.
