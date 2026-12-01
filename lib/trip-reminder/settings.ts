@@ -248,8 +248,18 @@ export function isDurationBand(value: unknown): value is DurationBand {
 }
 
 export interface PlannedTripsPanel {
-  /** One row per destination, month and band (#1238). A band this screen does not know stays raw. */
-  by_destination_month: { country_code: string | null; city: string | null; month: string | null; duration_band: string | null; trips: number }[]
+  /**
+   * One row per destination, month and band (#1238). A band this screen does not know stays raw.
+   * #1375: `nicknames`, who goes, by the nickname only (see `nicknames` below).
+   */
+  by_destination_month: {
+    country_code: string | null
+    city: string | null
+    month: string | null
+    duration_band: string | null
+    trips: number
+    nicknames: string[]
+  }[]
   totals: {
     trips: number
     with_date: number
@@ -261,10 +271,11 @@ export interface PlannedTripsPanel {
     wishes: number
   }
   /**
-   * #1275 BR-USUARIO-055 items 6.c and 11: wished destinations, counts only. `city` null is a
-   * country. #1281 item 11.e: one row per place and month, `month` the day 1 or null when not given.
+   * #1275 BR-USUARIO-055 items 6.c and 11: wished destinations. `city` null is a country. #1281 item
+   * 11.e: one row per place and month, `month` the day 1 or null when not given. #1375: `nicknames`,
+   * who wants to go, by the nickname only.
    */
-  wishes_by_destination: { country_code: string | null; city: string | null; month: string | null; wishes: number }[]
+  wishes_by_destination: { country_code: string | null; city: string | null; month: string | null; wishes: number; nicknames: string[] }[]
   answers: Record<'now' | 'planned' | 'unsure', number>
   contacts_by_channel: { channel: string | null; delivery_state: string; stopped: boolean; contacts: number }[]
   email_reminders_stopped: number
@@ -278,11 +289,19 @@ const count = (value: unknown): number => {
   return Number.isFinite(n) ? n : 0
 }
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)
+/**
+ * #1375, operator order of 2026-12-01: the nicknames of a row, in the order the database sorts them
+ * (alphabetical, no repeats). A read from before the migration has no key: an empty list, never a
+ * crash. Only strings pass, so an object a later read puts in the list never reaches the page.
+ */
+const nicknames = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((name): name is string => typeof name === 'string' && name.trim() !== '') : []
 
 /**
  * `drive.cms_get_planned_trips_panel()` as the route hands it to the browser, field by field
- * (BR-USUARIO-055 item 6.c): counts, months, destinations, bands and channels. A column added later
- * to that read never reaches the page by accident, the same guard as `pickSecret`.
+ * (BR-USUARIO-055 item 6.c): counts, months, destinations, bands, channels and, since #1375, the
+ * nicknames of who goes or wants to go. Nothing else about a person: no id, no email, no phone. A
+ * column added later to that read never reaches the page by accident, the same guard as `pickSecret`.
  */
 export function normalizePlannedTripsPanel(data: unknown): PlannedTripsPanel {
   const d = record(data)
@@ -296,6 +315,7 @@ export function normalizePlannedTripsPanel(data: unknown): PlannedTripsPanel {
       month: text(r.month),
       duration_band: text(r.duration_band),
       trips: count(r.trips),
+      nicknames: nicknames(r.nicknames),
     })),
     totals: {
       trips: count(totals.trips),
@@ -311,6 +331,7 @@ export function normalizePlannedTripsPanel(data: unknown): PlannedTripsPanel {
       city: text(r.city),
       month: text(r.month),
       wishes: count(r.wishes),
+      nicknames: nicknames(r.nicknames),
     })),
     answers: { now: count(answers.now), planned: count(answers.planned), unsure: count(answers.unsure) },
     contacts_by_channel: rows(d.contacts_by_channel).map((r) => ({

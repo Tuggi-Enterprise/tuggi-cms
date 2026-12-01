@@ -2,8 +2,9 @@
  * GET /api/admin/trip-reminder/panel — planned trips by destination, month and length band, answers,
  * phone contacts by channel and trips credited (#1233, #1238, BR-USUARIO-055 item 6.c):
  * `drive.cms_get_planned_trips_panel()`. An account may have many trips, so `trips` and `accounts`
- * differ. Counts only: the read never carries a person or a number, and `normalizePlannedTripsPanel`
- * keeps it that way if the read grows. service_role after `withAuth` proved an admin.
+ * differ. #1375: each row also names who goes or wants to go, by the nickname only. Never an id, an
+ * email or a phone number, and `normalizePlannedTripsPanel` keeps it that way if the read grows.
+ * service_role after `withAuth` proved an admin, and admin only: the page shows personal data.
  */
 
 import { NextResponse } from 'next/server'

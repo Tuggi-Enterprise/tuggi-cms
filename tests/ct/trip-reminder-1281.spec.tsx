@@ -40,7 +40,7 @@ for (const size of [
     // The wishes read like the trips: the month first.
     const wishes = component.getByRole('region', { name: 'Desejos de destino' })
     await expect(wishes).toBeVisible()
-    expect(await wishes.locator('th').allTextContents()).toEqual(['Quando quer ir', 'Destino', 'Desejos'])
+    expect(await wishes.locator('th').allTextContents()).toEqual(['Quando quer ir', 'Destino', 'Quem', 'Desejos'])
     expect((await wishes.locator('tbody tr td:first-child').allTextContents()).map((s) => s.trim())).toEqual([
       expect.stringMatching(/^set\.? de 2027$/),
       'Sem mês',

@@ -51,13 +51,13 @@ export const SETTINGS = {
 
 export const PANEL = {
   by_destination_month: [
-    { country_code: 'BR', city: 'Búzios', month: '2026-12-01', duration_band: 'short', trips: 9 },
-    { country_code: 'BR', city: 'Búzios', month: '2026-12-01', duration_band: 'week', trips: 5 },
-    { country_code: 'PT', city: 'Lisboa', month: '2026-12-01', duration_band: 'long', trips: 6 },
-    { country_code: 'BR', city: 'Paraty', month: '2027-01-01', duration_band: null, trips: 9 },
-    { country_code: 'FR', city: null, month: '2027-02-01', duration_band: 'long', trips: 2 },
-    { country_code: null, city: null, month: '2027-03-01', duration_band: 'week', trips: 4 },
-    { country_code: 'BR', city: 'Ouro Preto', month: null, duration_band: 'short', trips: 3 },
+    { country_code: 'BR', city: 'Búzios', month: '2026-12-01', duration_band: 'short', trips: 9, nicknames: ['Ana', 'Bruno', 'Carla'] },
+    { country_code: 'BR', city: 'Búzios', month: '2026-12-01', duration_band: 'week', trips: 5, nicknames: ['Davi'] },
+    { country_code: 'PT', city: 'Lisboa', month: '2026-12-01', duration_band: 'long', trips: 6, nicknames: ['Lia', 'Marcos'] },
+    { country_code: 'BR', city: 'Paraty', month: '2027-01-01', duration_band: null, trips: 9, nicknames: [] },
+    { country_code: 'FR', city: null, month: '2027-02-01', duration_band: 'long', trips: 2, nicknames: ['Zé'] },
+    { country_code: null, city: null, month: '2027-03-01', duration_band: 'week', trips: 4, nicknames: [] },
+    { country_code: 'BR', city: 'Ouro Preto', month: null, duration_band: 'short', trips: 3, nicknames: ['Rita'] },
   ],
   totals: {
     trips: 38,
@@ -69,9 +69,9 @@ export const PANEL = {
     wishes: 14,
   },
   wishes_by_destination: [
-    { country_code: 'IT', city: 'Roma', month: '2027-09-01', wishes: 6 },
-    { country_code: 'IT', city: 'Roma', month: null, wishes: 3 },
-    { country_code: 'JP', city: null, month: '2027-04-01', wishes: 5 },
+    { country_code: 'IT', city: 'Roma', month: '2027-09-01', wishes: 6, nicknames: ['Bia', 'Caio'] },
+    { country_code: 'IT', city: 'Roma', month: null, wishes: 3, nicknames: [] },
+    { country_code: 'JP', city: null, month: '2027-04-01', wishes: 5, nicknames: ['Hana'] },
   ],
   answers: { now: 12, planned: 38, unsure: 21 },
   contacts_by_channel: [{ channel: null, delivery_state: 'pending', stopped: false, contacts: 3 }],

@@ -2,17 +2,18 @@
 
 /**
  * Painel tab of `/admin/trip-reminder` (#1233): `drive.cms_get_planned_trips_panel()`, through
- * `normalizePlannedTripsPanel` on the route. BR-USUARIO-055 item 6.c: counts only. The read has no
- * person and no phone number, and this block prints nothing that is not a count, a month, a
- * destination, a length band or a channel. #1238: an account may have many trips, each counted, and
+ * `normalizePlannedTripsPanel` on the route. BR-USUARIO-055 item 6.c. The read has no phone number,
+ * email nor id, and this block prints nothing that is not a count, a month, a destination, a length
+ * band, a channel or, since #1375 (operator order of 2026-12-01), the nicknames of who goes or wants
+ * to go, in the column "Quem" of the two tables. #1238: an account may have many trips, each counted, and
  * every row and total is split by the band the person picked (BR-MONETIZACAO-091 2.a).
  * #1275/#1276: the wished destinations (BR-USUARIO-055 item 11) are a block of their own, never mixed
  * with the trips: a wish is not a trip. #1281: by place and month (item 11.e). #1284: the wish of any
  * permanent account, with any answer or none, with a trip or none (item 11.a).
  *
- * The one exception to "counts only" is the last block, `TripNowCredits` (#1281, BR-MONETIZACAO-091
- * item 8.2): who got the hours of "estou viajando agora", by the email of the account. It has its own
- * route and read, so the counts and the list load and fail apart.
+ * The last block, `TripNowCredits` (#1281, BR-MONETIZACAO-091 item 8.2), is who got the hours of
+ * "estou viajando agora", by the email of the account. It has its own route and read, so the counts
+ * and the list load and fail apart.
  */
 
 import { useCallback, useEffect, useState } from 'react'
@@ -34,6 +35,11 @@ type Load =
 const ANSWERS = ['planned', 'now', 'unsure'] as const
 const BAND_TOTALS = [...DURATION_BANDS, 'none'] as const
 const KNOWN_STATES = ['pending', 'confirmed', 'no_channel', 'undeliverable']
+
+/** #1375: the nicknames of a row, comma separated, or the empty cell of the CMS when none came. */
+function Who({ nicknames }: { nicknames: string[] }) {
+  return <td className={`${CELL} min-w-[14rem]`}>{nicknames.length ? nicknames.join(', ') : <span className={DIM}>—</span>}</td>
+}
 
 export function TripPanel() {
   return (
@@ -141,6 +147,7 @@ function PlannedTripsCounts() {
                   <th className={HEAD_SOLO}>{t('panel.month')}</th>
                   <th className={HEAD_SOLO}>{t('panel.destination')}</th>
                   <th className={HEAD_SOLO}>{t('panel.duration')}</th>
+                  <th className={HEAD_SOLO}>{t('panel.who')}</th>
                   <th className={HEAD_SOLO_NUM}>{t('panel.trips_column')}</th>
                 </tr>
               </thead>
@@ -161,6 +168,7 @@ function PlannedTripsCounts() {
                     <td className={CELL}>
                       {row.duration_band === null ? <span className={DIM}>{bandName(null)}</span> : bandName(row.duration_band)}
                     </td>
+                    <Who nicknames={row.nicknames} />
                     <td className={NUM}>{n(row.trips)}</td>
                   </tr>
                 ))}
@@ -190,6 +198,7 @@ function PlannedTripsCounts() {
                 <tr>
                   <th className={HEAD_SOLO}>{t('panel.wishes_month')}</th>
                   <th className={HEAD_SOLO}>{t('panel.destination')}</th>
+                  <th className={HEAD_SOLO}>{t('panel.who')}</th>
                   <th className={HEAD_SOLO_NUM}>{t('panel.wishes_column')}</th>
                 </tr>
               </thead>
@@ -209,6 +218,7 @@ function PlannedTripsCounts() {
                         <span className={DIM}>{t('panel.no_destination')}</span>
                       )}
                     </td>
+                    <Who nicknames={row.nicknames} />
                     <td className={NUM}>{n(row.wishes)}</td>
                   </tr>
                 ))}

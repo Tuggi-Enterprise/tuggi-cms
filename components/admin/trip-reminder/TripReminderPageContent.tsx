@@ -3,7 +3,7 @@
 /**
  * /admin/trip-reminder (#1233): four tabs over the contract `docs/contracts/viagem-marcada-e-lembrete.md`.
  *
- * - Painel: `GET .../panel`, counts only (BR-USUARIO-055 item 6.c).
+ * - Painel: `GET .../panel`, counts and, since #1375, the nicknames of who goes (BR-USUARIO-055 item 6.c).
  * - Configuração: switches, numbers and WhatsApp templates (BR-COMUNICACAO-023 item 5,
  *   BR-COMUNICACAO-024 items 8 and 9, BR-MONETIZACAO-086 2.d, BR-MONETIZACAO-091).
  * - Segredos: write-only provider secrets and their change log (BR-COMUNICACAO-024 item 10).

@@ -483,9 +483,10 @@ test('#1238 #1276 #1281 BR-USUARIO-055 items 6.c and 11: the panel hands counts 
   assert.equal(res.status, 200)
   const body = await res.json()
   assert.deepEqual(body, {
+    // #1375: a read from before the nicknames hands every row an empty list, never a missing key.
     by_destination_month: [
-      { country_code: 'PT', city: 'Lisboa', month: '2026-12-01', duration_band: 'long', trips: 2 },
-      { country_code: 'BR', city: null, month: null, duration_band: null, trips: 1 },
+      { country_code: 'PT', city: 'Lisboa', month: '2026-12-01', duration_band: 'long', trips: 2, nicknames: [] },
+      { country_code: 'BR', city: null, month: null, duration_band: null, trips: 1, nicknames: [] },
     ],
     totals: {
       trips: 3,
@@ -498,9 +499,9 @@ test('#1238 #1276 #1281 BR-USUARIO-055 items 6.c and 11: the panel hands counts 
     },
     // #1281 item 11.e: one row per place and month; a read from before the month hands it as null.
     wishes_by_destination: [
-      { country_code: 'IT', city: 'Roma', month: '2027-09-01', wishes: 2 },
-      { country_code: 'IT', city: 'Roma', month: null, wishes: 1 },
-      { country_code: 'JP', city: null, month: null, wishes: 1 },
+      { country_code: 'IT', city: 'Roma', month: '2027-09-01', wishes: 2, nicknames: [] },
+      { country_code: 'IT', city: 'Roma', month: null, wishes: 1, nicknames: [] },
+      { country_code: 'JP', city: null, month: null, wishes: 1, nicknames: [] },
     ],
     answers: { now: 0, planned: 1, unsure: 0 },
     contacts_by_channel: [{ channel: null, delivery_state: 'pending', stopped: false, contacts: 1 }],
@@ -514,6 +515,33 @@ test('#1238 #1276 #1281 BR-USUARIO-055 items 6.c and 11: the panel hands counts 
   assert.deepEqual(empty.by_destination_month, [])
   // #1275/#1276 BR-USUARIO-055 item 11: a read from before the wishes still draws, with zero wishes.
   assert.deepEqual([empty.totals.wishes, empty.wishes_by_destination], [0, []])
+})
+
+test('#1375 BR-USUARIO-055 item 6.c: each row of trips and of wishes names who goes by the nickname, in the order the database sends, and nothing else about the person', async () => {
+  answers.cms_get_planned_trips_panel = {
+    data: {
+      by_destination_month: [
+        { country_code: 'PT', city: 'Lisboa', month: '2026-12-01', duration_band: 'long', trips: 2, nicknames: ['Ana', 'Bia'], user_id: 'u-person-1' },
+        { country_code: 'BR', city: null, month: null, duration_band: null, trips: 1, nicknames: [] },
+        // A null list or junk in it never reaches the page as anything but names.
+        { country_code: 'FR', city: null, month: null, duration_band: 'week', trips: 1, nicknames: null },
+      ],
+      wishes_by_destination: [
+        { country_code: 'IT', city: 'Roma', month: '2027-09-01', wishes: 2, nicknames: ['Caio', { email: 'ana@example.com' }, '', 'Duda', 7] },
+        { country_code: 'JP', city: null, month: null, wishes: 1 },
+      ],
+    },
+  }
+  const body = await (await panelRoute.GET(req('GET', '/panel'), ctx)).json()
+  assert.deepEqual(
+    body.by_destination_month.map((r: { nicknames: string[] }) => r.nicknames),
+    [['Ana', 'Bia'], [], []]
+  )
+  assert.deepEqual(
+    body.wishes_by_destination.map((r: { nicknames: string[] }) => r.nicknames),
+    [['Caio', 'Duda'], []]
+  )
+  assert.equal(/u-person-1|ana@example/.test(JSON.stringify(body)), false)
 })
 
 test('#1281 BR-MONETIZACAO-091 item 8.2 and BR-USUARIO-055 items 6.b, 6.c and 8: the list of the hours of "now" reads with the database defaults and hands the email of the account, never the destination, the wish nor the contact email', async () => {
