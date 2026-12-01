@@ -5,8 +5,8 @@
  * who install the app come from, week by week, and how much of it is measured for real. One read,
  * `drive.install_origin_report_v1`, so the states belong to the page and not to each card.
  *
- * BR-USUARIO-032 item 2.f.iii: admin only (`resolveAccess` keeps `/dashboard/*` for admin, the RPC
- * checks again), totals only, no account and no campaign. Every number is decided in
+ * BR-USUARIO-032 item 2.f.iii: admin only (`resolveAccess` keeps `/dashboard/*` for admin; the only server gate is the admin route
+ * `/api/dashboard/reports/install-origin` (`withAuth` admin), the function has no caller check), totals only, no account and no campaign. Every number is decided in
  * `lib/acquisition/install-origin.ts`; this page only draws.
  */
 
