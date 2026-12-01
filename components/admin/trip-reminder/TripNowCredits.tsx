@@ -2,11 +2,12 @@
 
 /**
  * #1281 BR-MONETIZACAO-091 item 8.2: the last block of the Painel tab, who got the hours of
- * "estou viajando agora". The one block of the panel that names a person, and only by the email of
- * the account: never the destination, the wish nor the contact email (BR-USUARIO-055 items 6.b,
- * 6.c and 8; the route's `normalizeTripNowCredits` drops anything else). Admin only, like the
- * whole page (BR-CMS-003). Its own route and read, so it loads and fails without holding the counts
- * above, and they fail without taking it down.
+ * "estou viajando agora". Since #1375 (operator order of 2026-12-01, BR-USUARIO-055 item 6.b) a line
+ * reads who, by the nickname only, where, the destination of that trip, the day of the credit, the
+ * hours and the band. Never the email of the account, the contact email nor the wish: the route's
+ * `normalizeTripNowCredits` drops anything else. Admin only, like the whole page (BR-CMS-003). Its
+ * own route and read, so it loads and fails without holding the counts above, and they fail without
+ * taking it down.
  */
 
 import { useEffect, useState } from 'react'
@@ -14,8 +15,8 @@ import { useTranslations } from 'next-intl'
 import { Navigation } from 'lucide-react'
 import { CELL, DIM, HEAD_SOLO, HEAD_SOLO_NUM, NUM } from '@/components/ui/dense-table'
 import { formatDurationOrDash } from '@/lib/format/duration'
-import { UNKNOWN_VALUE } from '@/lib/format/unknown'
 import type { TripAdminError, TripNowCredits as NowCredits } from '@/lib/trip-reminder/settings'
+import { Who, Where } from './cells'
 import { bandName, countFormat, formatInstant } from './format'
 import { ReadFailure } from './ReadFailure'
 
@@ -76,16 +77,18 @@ export function TripNowCredits() {
             <table className="w-full border-collapse">
               <thead>
                 <tr>
-                  <th className={HEAD_SOLO}>{t('panel.now_hours_account')}</th>
+                  <th className={HEAD_SOLO}>{t('panel.who')}</th>
+                  <th className={HEAD_SOLO}>{t('panel.where')}</th>
                   <th className={HEAD_SOLO}>{t('panel.now_hours_credited_on')}</th>
                   <th className={HEAD_SOLO_NUM}>{t('panel.now_hours_hours')}</th>
-                  <th className={HEAD_SOLO}>{t('panel.duration')}</th>
+                  <th className={HEAD_SOLO}>{t('panel.how_long')}</th>
                 </tr>
               </thead>
               <tbody>
                 {load.data.rows.map((row, index) => (
                   <tr key={`${row.credited_at}-${index}`} className="border-t border-gray-100 dark:border-gray-800">
-                    <td className={`${CELL} whitespace-nowrap`}>{row.email ?? UNKNOWN_VALUE}</td>
+                    <Who who={row.nickname} />
+                    <Where country={row.destination_country_code} city={row.destination_city} none={t('panel.no_destination')} />
                     <td className={`${CELL} whitespace-nowrap`}>{formatInstant(row.credited_at)}</td>
                     <td className={NUM}>{formatDurationOrDash(row.minutes)}</td>
                     <td className={CELL}>

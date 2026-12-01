@@ -2,8 +2,8 @@
  * Replies of the `/api/admin/trip-reminder/*` routes for the #1233 component tests, in the shape
  * of `docs/contracts/viagem-marcada-e-lembrete.md`. Seeds of the 120000 migration for switches and
  * slots, of the 210000 (#1237) for the numbers; panel and sends are invented counts, and since #1375
- * the panel carries invented nicknames. `NOW_CREDITS` (#1281) is the read with the email of an
- * account: invented accounts on example.com.
+ * the panel carries invented nicknames. `NOW_CREDITS` (#1281) is the list of the hours of "now", by
+ * invented nicknames and the destination of that trip since #1375.
  */
 
 export const SETTINGS = {
@@ -87,12 +87,16 @@ export const SENDS = [
   { id: 's1', created_at: '2026-11-23T13:00:00Z', updated_at: '2026-11-23T13:00:01Z', piece: 'trip_reminder_before', channel: 'push', outcome: 'sent', reason: null, phone_last4: null },
 ]
 
-/** #1281 BR-MONETIZACAO-091 item 8.2: the newest credits first, a total above the rows the read cut. */
+/**
+ * #1281 BR-MONETIZACAO-091 item 8.2: the newest credits first, a total above the rows the read cut.
+ * #1375 BR-USUARIO-055 item 6.b: a country with a city, a country alone, and a line with no nickname
+ * whose trip was deleted, so it has no destination either.
+ */
 export const NOW_CREDITS = {
   total: 73,
   rows: [
-    { email: 'ana.souza.viagens@example.com', credited_at: '2026-11-24T21:10:00+00:00', minutes: 120, duration_band: 'week' },
-    { email: 'bia@example.com', credited_at: '2026-11-24T18:00:00+00:00', minutes: 60, duration_band: null },
-    { email: 'caio@example.com', credited_at: '2026-11-23T12:30:00+00:00', minutes: 180, duration_band: 'long' },
+    { nickname: 'Ana', credited_at: '2026-11-24T21:10:00+00:00', minutes: 120, duration_band: 'week', destination_country_code: 'BR', destination_city: 'Florianópolis' },
+    { nickname: null, credited_at: '2026-11-24T18:00:00+00:00', minutes: 60, duration_band: null, destination_country_code: null, destination_city: null },
+    { nickname: 'Caio', credited_at: '2026-11-23T12:30:00+00:00', minutes: 180, duration_band: 'long', destination_country_code: 'PT', destination_city: null },
   ],
 }

@@ -32,7 +32,7 @@ for (const size of [
   { name: '1440', width: 1440, height: 900 },
   { name: '390', width: 390, height: 844 },
 ]) {
-  test(`#1281 BR-USUARIO-055 item 11.e and BR-MONETIZACAO-091 item 8.2: the wishes by month, and the hours of "now" last, by the email of the account, at ${size.name} px`, async ({ mount, page }) => {
+  test(`#1281 BR-USUARIO-055 item 11.e and BR-MONETIZACAO-091 item 8.2: the wishes by month, and the hours of "now" last, with its total and its cut, at ${size.name} px`, async ({ mount, page }) => {
     await page.setViewportSize({ width: size.width, height: size.height })
     await serve(page)
     const component = await mount(<TripReminderHarness />)
@@ -54,26 +54,9 @@ for (const size of [
     const sections = await component.getByRole('tabpanel').locator('section').evaluateAll((all) => all.map((s) => s.getAttribute('aria-labelledby')))
     expect(sections[sections.length - 1]).toBe('trip-now-hours')
 
-    expect(await list.locator('th').allTextContents()).toEqual(['Conta', 'Dia do crédito', 'Horas', 'Duração'])
-    const rows = await list.locator('tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent?.trim())))
-    expect(rows).toEqual([
-      ['ana.souza.viagens@example.com', '24/11/2026, 18:10', '2 h', 'De 4 a 7 dias'],
-      ['bia@example.com', '24/11/2026, 15:00', '1 h', 'Sem duração'],
-      ['caio@example.com', '23/11/2026, 09:30', '3 h', 'Mais de 7 dias'],
-    ])
-    // Never the destination: the section has no column nor flag for it (BR-USUARIO-055 item 6.c).
-    await expect(list.getByText(/Destino|Lisboa|Roma/)).toHaveCount(0)
+    // The columns and their order since #1375 are proven in trip-reminder-1375.
     await expect(list.getByText('Contas: 73')).toBeVisible()
     await expect(list.getByText('Mostrando as 3 mais recentes de 73.')).toBeVisible()
-
-    // The email never breaks in the middle: one line, the table scrolls inside its border instead.
-    const email = list.getByRole('cell', { name: 'ana.souza.viagens@example.com' })
-    const lines = await email.evaluate((td) => {
-      const range = document.createRange()
-      range.selectNodeContents(td)
-      return range.getClientRects().length
-    })
-    expect(lines).toBe(1)
 
     if (CAPTURE) await page.screenshot({ path: `${CAPTURE}/painel-1281-${size.name}.png`, fullPage: true })
   })

@@ -346,29 +346,45 @@ export function normalizePlannedTripsPanel(data: unknown): PlannedTripsPanel {
 
 /**
  * #1281 BR-MONETIZACAO-091 item 8.2: who got the hours of "estou viajando agora", newest credit
- * first. The one read of this screen that names a person, and only by the email of the account.
+ * first. Since #1375 (operator order of 2026-12-01, BR-USUARIO-055 item 6.b) a line names the person
+ * by the nickname only and shows the destination of that trip, country and city. No email.
  */
 export interface TripNowCredits {
   /** Accounts with that hour; above `rows.length` when the read cut the list (the size is the database's). */
   total: number
-  rows: { email: string | null; credited_at: string | null; minutes: number | null; duration_band: string | null }[]
+  rows: {
+    /** Today's nickname; `null` when the read has none (the screen draws the empty cell). */
+    nickname: string | null
+    credited_at: string | null
+    minutes: number | null
+    duration_band: string | null
+    /** The destination of the trip of "now" while it exists; both `null` once the person deletes it. */
+    destination_country_code: string | null
+    destination_city: string | null
+  }[]
 }
+
+/** A name to print: a string with something in it, else `null`. */
+const shownText = (value: unknown): string | null => (typeof value === 'string' && value.trim() !== '' ? value : null)
 
 /**
  * `drive.cms_get_trip_now_credits()` as the route hands it to the browser, field by field. Item 8.2
- * and BR-USUARIO-055 items 6.b, 6.c and 8: never the destination, the wish nor the contact email,
- * so a column added later to that read stays on the server. `minutes` stays `null` when it did not
- * come back, never a `0` nobody measured.
+ * and BR-USUARIO-055 item 6.b: the nickname, the destination of that trip, the day, the hours and the
+ * band. Never the email of the account, the contact email nor the wish: the read from before the
+ * #1375 migration still sends `email`, and it stays on the server like any column a later read adds.
+ * `minutes` stays `null` when it did not come back, never a `0` nobody measured.
  */
 export function normalizeTripNowCredits(data: unknown): TripNowCredits {
   const d = record(data)
   return {
     total: count(d.total),
     rows: rows(d.rows).map((r) => ({
-      email: text(r.email),
+      nickname: shownText(r.nickname),
       credited_at: text(r.credited_at),
       minutes: optionalMinutes(r.minutes),
       duration_band: text(r.duration_band),
+      destination_country_code: shownText(r.destination_country_code),
+      destination_city: shownText(r.destination_city),
     })),
   }
 }

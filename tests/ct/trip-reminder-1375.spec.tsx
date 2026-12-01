@@ -2,7 +2,9 @@
  * #1375 in a real browser, the API answered by `page.route`: the two tables of the Painel tab of
  * `/admin/trip-reminder` read who, when, where and how long, one line per nickname (operator orders
  * of 2026-12-01, BR-USUARIO-055 item 6.c). A row with no nickname is one line with the empty cell of
- * the CMS. Lines go by month, the ones without a month last, then by nickname. No count column.
+ * the CMS. Lines go by month, the ones without a month last, then by nickname. No count column. The
+ * list of the hours of "now" (BR-MONETIZACAO-091 item 8.2, BR-USUARIO-055 item 6.b) reads who, where,
+ * the day of the credit, the hours and the band, never the email of the account.
  *
  * `CT_CAPTURE_DIR` set = the inspection screenshots of the tab are written there (1440 and 390 px).
  *
@@ -68,5 +70,25 @@ for (const size of [
     await expect(wishes.getByText(/Não são viagens e não entram nas contagens acima\.$/)).toBeVisible()
 
     if (CAPTURE) await page.screenshot({ path: `${CAPTURE}/painel-1375-${size.name}.png`, fullPage: true })
+  })
+
+  test(`#1375 BR-MONETIZACAO-091 item 8.2 and BR-USUARIO-055 item 6.b: the hours of "now" read who, where, the day, the hours and the band, never the email, at ${size.name} px`, async ({ mount, page }) => {
+    await page.setViewportSize({ width: size.width, height: size.height })
+    await serve(page)
+    const component = await mount(<TripReminderHarness />)
+
+    const list = component.getByRole('region', { name: 'Horas de quem está viajando agora' })
+    await expect(list.getByRole('table')).toBeVisible()
+    expect(await list.locator('th').allTextContents()).toEqual(['Quem', 'Onde', 'Dia do crédito', 'Horas', 'Quanto tempo'])
+    // A country with a city, a line with no nickname whose trip was deleted, a country alone.
+    expect(await cells(list.locator('tbody tr'))).toEqual([
+      ['Ana', expect.stringMatching(/Brasil· Florianópolis$/), '24/11/2026, 18:10', '2 h', 'De 4 a 7 dias'],
+      ['—', 'Sem destino', '24/11/2026, 15:00', '1 h', 'Sem duração'],
+      ['Caio', expect.stringMatching(/Portugal$/), '23/11/2026, 09:30', '3 h', 'Mais de 7 dias'],
+    ])
+    await expect(list.getByText(/@|e-mail/)).toHaveCount(0)
+    await expect(list.getByText(/^Contas que ganharam horas ao responder "estou viajando agora", uma por linha, com o apelido e o destino dessa viagem\./)).toBeVisible()
+
+    if (CAPTURE) await list.screenshot({ path: `${CAPTURE}/horas-agora-1375-${size.name}.png` })
   })
 }

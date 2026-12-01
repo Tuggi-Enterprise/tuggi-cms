@@ -9,8 +9,8 @@
  * and never in an error (BR-COMUNICACAO-024 item 10, condition of the security-reviewer in #1230);
  * the test send speaks the interface fixed with #1231 and shows the failure code without a phone
  * number (item 9); the send log and the panel read with the documented arguments. #1281: the
- * list of the hours of "now" (BR-MONETIZACAO-091 item 8.2), the eighth door, names a person only by
- * the email of the account.
+ * list of the hours of "now" (BR-MONETIZACAO-091 item 8.2), the eighth door, names a person by the
+ * nickname only and shows the destination of that trip since #1375, never the email of the account.
  *
  * Run with: npm run test:api
  */
@@ -544,27 +544,31 @@ test('#1375 BR-USUARIO-055 item 6.c: each row of trips and of wishes names who g
   assert.equal(/u-person-1|ana@example/.test(JSON.stringify(body)), false)
 })
 
-test('#1281 BR-MONETIZACAO-091 item 8.2 and BR-USUARIO-055 items 6.b, 6.c and 8: the list of the hours of "now" reads with the database defaults and hands the email of the account, never the destination, the wish nor the contact email', async () => {
+test('#1375 BR-MONETIZACAO-091 item 8.2 and BR-USUARIO-055 item 6.b: the list of the hours of "now" reads with the database defaults and hands the nickname and the destination of that trip, never the email of the account, the contact email nor the wish', async () => {
   answers.cms_get_trip_now_credits = {
     data: {
       total: 73,
       rows: [
         {
-          email: 'ana@example.com',
+          nickname: 'Ana',
           credited_at: '2026-11-24T21:10:00+00:00',
           minutes: 120,
           duration_band: 'week',
-          country_code: 'PT',
-          city: 'Lisboa',
-          destination: { country_code: 'PT', city: 'Lisboa' },
+          destination_country_code: 'PT',
+          destination_city: 'Lisboa',
+          // Keys the screen must never get, whatever a later read adds.
+          email: 'ana@example.com',
           wish: { country_code: 'IT', city: 'Roma' },
           contact_email: 'ana.contato@example.com',
           phone_e164: '+5511987654321',
           user_id: 'u-person-1',
         },
-        { email: 'bia@example.com', credited_at: '2026-11-24T18:00:00+00:00', minutes: 60, duration_band: null },
-        // A row whose amount did not come back keeps `null`, never a 0 nobody measured.
-        { email: 'caio@example.com', credited_at: '2026-11-23T12:00:00+00:00', duration_band: 'long' },
+        // Only the country, as the person picked it.
+        { nickname: 'Bia', credited_at: '2026-11-24T18:00:00+00:00', minutes: 60, duration_band: null, destination_country_code: 'BR', destination_city: null },
+        // No nickname and the trip deleted: every one of those stays null, and the amount that did not come back is null, never a 0 nobody measured.
+        { nickname: null, credited_at: '2026-11-23T12:00:00+00:00', duration_band: 'long', destination_country_code: null, destination_city: null },
+        // A blank or a non-string value is no name and no place.
+        { nickname: '  ', credited_at: '2026-11-22T12:00:00+00:00', minutes: 60, duration_band: 'short', destination_country_code: 7, destination_city: '' },
       ],
       people: [{ id: 'u-person-1' }],
     },
@@ -577,12 +581,13 @@ test('#1281 BR-MONETIZACAO-091 item 8.2 and BR-USUARIO-055 items 6.b, 6.c and 8:
   assert.deepEqual(body, {
     total: 73,
     rows: [
-      { email: 'ana@example.com', credited_at: '2026-11-24T21:10:00+00:00', minutes: 120, duration_band: 'week' },
-      { email: 'bia@example.com', credited_at: '2026-11-24T18:00:00+00:00', minutes: 60, duration_band: null },
-      { email: 'caio@example.com', credited_at: '2026-11-23T12:00:00+00:00', minutes: null, duration_band: 'long' },
+      { nickname: 'Ana', credited_at: '2026-11-24T21:10:00+00:00', minutes: 120, duration_band: 'week', destination_country_code: 'PT', destination_city: 'Lisboa' },
+      { nickname: 'Bia', credited_at: '2026-11-24T18:00:00+00:00', minutes: 60, duration_band: null, destination_country_code: 'BR', destination_city: null },
+      { nickname: null, credited_at: '2026-11-23T12:00:00+00:00', minutes: null, duration_band: 'long', destination_country_code: null, destination_city: null },
+      { nickname: null, credited_at: '2026-11-22T12:00:00+00:00', minutes: 60, duration_band: 'short', destination_country_code: null, destination_city: null },
     ],
   })
-  assert.equal(/Lisboa|Roma|contato|5511987654321|u-person-1/.test(JSON.stringify(body)), false)
+  assert.equal(/@|email|Roma|contato|5511987654321|u-person-1|people/.test(JSON.stringify(body)), false)
   // The size of the list is the function's (default 50, at most 200): the route passes nothing.
   assert.deepEqual(
     calls.map(({ schema, fn, args }) => ({ schema, fn, args })),
@@ -593,6 +598,26 @@ test('#1281 BR-MONETIZACAO-091 item 8.2 and BR-USUARIO-055 items 6.b, 6.c and 8:
   // An empty read still draws the section, with the empty sentence.
   answers.cms_get_trip_now_credits = { data: null }
   assert.deepEqual(await (await nowCreditsRoute.GET(req('GET', '/now-credits'), ctx)).json(), { total: 0, rows: [] })
+})
+
+test('#1375 BR-USUARIO-055 item 6.b: the read of before the migration, which still sends the email of the account, never puts it in the reply', async () => {
+  answers.cms_get_trip_now_credits = {
+    data: {
+      total: 2,
+      rows: [
+        { email: 'ana.souza.viagens@example.com', credited_at: '2026-11-24T21:10:00+00:00', minutes: 120, duration_band: 'week' },
+        { email: null, credited_at: '2026-11-24T18:00:00+00:00', minutes: 60, duration_band: null },
+      ],
+    },
+  }
+  const body = await (await nowCreditsRoute.GET(req('GET', '/now-credits'), ctx)).json()
+  // The new keys arrive empty, so the screen draws the empty cell and the line with no destination.
+  assert.deepEqual(body.rows, [
+    { nickname: null, credited_at: '2026-11-24T21:10:00+00:00', minutes: 120, duration_band: 'week', destination_country_code: null, destination_city: null },
+    { nickname: null, credited_at: '2026-11-24T18:00:00+00:00', minutes: 60, duration_band: null, destination_country_code: null, destination_city: null },
+  ])
+  assert.equal(JSON.stringify(body).includes('example.com'), false)
+  assert.equal(body.rows.some((row: Record<string, unknown>) => 'email' in row), false)
 })
 
 test('#1281 BR-MONETIZACAO-091 item 8.2: before the function reaches production the list fails alone, named by its code, and the log carries no row', async () => {

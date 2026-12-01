@@ -13,18 +13,17 @@
  * permanent account, with any answer or none, with a trip or none (item 11.a).
  *
  * The last block, `TripNowCredits` (#1281, BR-MONETIZACAO-091 item 8.2), is who got the hours of
- * "estou viajando agora", by the email of the account. It has its own route and read, so the counts
- * and the list load and fail apart.
+ * "estou viajando agora", by the nickname and the destination of that trip since #1375. It has its
+ * own route and read, so the counts and the list load and fail apart.
  */
 
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { CalendarClock, CalendarDays, Heart, Hourglass, MailX, MapPin, Users } from 'lucide-react'
-import { CountryFlag } from '@/components/ui/CountryFlag'
 import { StatCard, StatCardRow } from '@/components/ui/StatCard'
 import { CELL, DIM, HEAD_SOLO, HEAD_SOLO_NUM, NUM } from '@/components/ui/dense-table'
-import { UNKNOWN_VALUE } from '@/lib/format/unknown'
 import { DURATION_BANDS, type PlannedTripsPanel, type TripAdminError } from '@/lib/trip-reminder/settings'
+import { Who, Where } from './cells'
 import { bandName as nameOfBand, countFormat, formatMonth } from './format'
 import { ReadFailure } from './ReadFailure'
 import { TripNowCredits } from './TripNowCredits'
@@ -57,25 +56,6 @@ function onePerNickname<T extends { month: string | null; nicknames: string[] }>
       if (a.who === null || b.who === null) return a.who === b.who ? 0 : a.who === null ? 1 : -1
       return nicknameOrder.compare(a.who, b.who)
     })
-}
-
-function Who({ who }: { who: string | null }) {
-  return <td className={CELL}>{who ?? <span className={DIM}>{UNKNOWN_VALUE}</span>}</td>
-}
-
-function Where({ country, city, none }: { country: string | null; city: string | null; none: string }) {
-  return (
-    <td className={CELL}>
-      {country ? (
-        <span className="inline-flex flex-wrap items-center gap-x-2">
-          <CountryFlag code={country} withName />
-          {city ? <span>· {city}</span> : null}
-        </span>
-      ) : (
-        <span className={DIM}>{none}</span>
-      )}
-    </td>
-  )
 }
 
 export function TripPanel() {

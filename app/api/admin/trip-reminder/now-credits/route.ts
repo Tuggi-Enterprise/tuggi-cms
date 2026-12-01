@@ -1,10 +1,11 @@
 /**
  * GET /api/admin/trip-reminder/now-credits: who got the hours of "estou viajando agora" (#1281,
  * BR-MONETIZACAO-091 item 8.2), `drive.cms_get_trip_now_credits()` with its own defaults, so the
- * size of the list lives in the database and never here. Personal data (the email of the account):
- * admin only (BR-CMS-003), service_role after `withAuth` proved an admin, the reply never cached,
- * and `normalizeTripNowCredits` keeps the destination, the wish and the contact email out
- * (BR-USUARIO-055 items 6.b, 6.c and 8). The log carries the SQLSTATE, never a row.
+ * size of the list lives in the database and never here. Personal data (the nickname and the
+ * destination of that trip since #1375, BR-USUARIO-055 item 6.b): admin only (BR-CMS-003),
+ * service_role after `withAuth` proved an admin, the reply never cached, and `normalizeTripNowCredits`
+ * keeps the email of the account, the contact email and the wish out, even from the read of before
+ * the #1375 migration, which still sends `email`. The log carries the SQLSTATE, never a row.
  */
 
 import { NextResponse } from 'next/server'
