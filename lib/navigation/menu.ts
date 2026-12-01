@@ -82,6 +82,7 @@ import {
   Smartphone,
   Share2,
   ShieldAlert,
+  Signpost,
   Store,
   Target,
   ThumbsDown,
@@ -170,6 +171,8 @@ function catalogue(): { basic: NavEntry[]; modules: NavEntry[] } {
               item('/dashboard/reports/catalog', 'catalog', Database),
               item('/dashboard/reports/geography', 'geography', MapPin),
               item('/dashboard/reports/acquisition', 'acquisition', BarChart3),
+              // Where each install came from, by week (#1373): read right after Acquisition.
+              item('/dashboard/reports/install-origin', 'install_origin', Signpost),
               // From install to purchase, by month (#1068): read right after where they came from.
               item('/dashboard/reports/engagement', 'engagement', Activity),
               // Gross revenue of the store purchases, month by month (#1157): read right after conversion.

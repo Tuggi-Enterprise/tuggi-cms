@@ -85,6 +85,17 @@ function groups(ctx: NavContext) {
 
 // ── A invariante ──────────────────────────────────────────────────────────────────────────
 
+test('BR-USUARIO-032 item 2.f.iii: Install origin is admin only, right after Acquisition', () => {
+  const path = '/dashboard/reports/install-origin'
+  assert.equal(resolveAccess(path, ADMIN).kind, 'allow')
+  assert.deepEqual(resolveAccess(path, CLIENT), { kind: 'redirect', to: CLIENT_HOME })
+  assert.equal(resolveAccess(path, EDITOR).kind, 'unauthorized')
+  assert.equal(resolveAccess(path, VIEWER).kind, 'unauthorized')
+  for (const ctx of [CLIENT, EDITOR, VIEWER]) assert.equal(hrefs(ctx).includes(path), false, `${ctx.role} is not offered it`)
+  const admin = hrefs(ADMIN)
+  assert.equal(admin.indexOf(path), admin.indexOf('/dashboard/reports/acquisition') + 1)
+})
+
 test('todo item oferecido é um caminho que o portão admite — para os quatro roles', () => {
   for (const ctx of [ADMIN, CLIENT, EDITOR, VIEWER]) {
     for (const href of hrefs(ctx)) {
@@ -197,6 +208,8 @@ test('o catálogo do admin é exatamente este — apagar um destino tem de doer'
     '/admin/app-campaigns',
     '/admin/audit-logs',
     '/admin/clients',
+    // The contribution ranking (#1347), next to Routes.
+    '/admin/contribution-ranking',
     '/admin/coupons',
     '/admin/materials',
     // The Tuggi do parceiro (#1257): logos, term, switches, package prices.
@@ -229,6 +242,8 @@ test('o catálogo do admin é exatamente este — apagar um destino tem de doer'
     // The purchase funnel moved into Engagement (#1101): /dashboard/reports/conversion only redirects there.
     '/dashboard/reports/engagement',
     '/dashboard/reports/geography',
+    // Where each install came from, by week (#1373), right after Acquisition.
+    '/dashboard/reports/install-origin',
     // Who received and who opened each push (#1051).
     '/dashboard/reports/push',
     // O placar de pontuação (#741), irmão de `Base de Usuários` no grupo de relatórios.

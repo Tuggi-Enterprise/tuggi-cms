@@ -92,3 +92,24 @@ export function useStoreRank(month: string, country: string | null, keywordIds: 
     enabled: !!month && !!country && keywordIds !== undefined,
   })
 }
+
+/**
+ * Installs by week, method, origin and landing page of a period (#1373). One read feeds the whole
+ * page; a failure stays a failure (`success: false` throws), never an empty period. The previous
+ * period stays on screen while the next one loads.
+ */
+export function useInstallOrigins(from: string, to: string) {
+  return useQuery({
+    queryKey: ['acquisition-install-origins', from, to],
+    queryFn: async () => {
+      const res = await acquisitionService.getInstallOrigins(from, to)
+      if (!res.success || !res.data) throw new Error(res.error ?? 'install_origin_report_v1 failed')
+      return res.data
+    },
+    placeholderData: (previousData) => previousData,
+    staleTime: 10 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+    retry: 1,
+    enabled: !!from && !!to,
+  })
+}
