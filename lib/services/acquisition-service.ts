@@ -13,7 +13,6 @@ import {
   type StoreCountryDay,
   type TableBounds,
 } from '@/lib/acquisition/aso'
-import { parseInstallOriginRows, type InstallOriginRow } from '@/lib/acquisition/install-origin'
 
 // ============================================================================
 // acquisition-service — de onde vieram os usuários novos, com conta ou convidado.
@@ -274,26 +273,6 @@ export const acquisitionService = {
       return { success: false, error: error.message }
     }
     return { success: true, data: parseAcquisitionFunnel(data) }
-  },
-
-  /**
-   * Installs by week, method, origin and landing page between two calendar days (#1373), from
-   * `drive.install_origin_report_v1`, admin only in the database. Totals only (BR-USUARIO-032 item
-   * 2.f.iii): no account and no campaign come back. The log carries the error code, never a row.
-   */
-  async getInstallOrigins(from: string, to: string): Promise<{ success: boolean; data?: InstallOriginRow[]; error?: string }> {
-    const supabase = getSupabaseClient()
-    const { data, error } = await supabase.schema('drive').rpc('install_origin_report_v1', { p_from: from, p_to: to })
-    if (error) {
-      console.error('Error fetching install origins:', error.code ?? 'unknown')
-      return { success: false, error: error.message }
-    }
-    const rows = parseInstallOriginRows(data)
-    if (!rows) {
-      console.error('Error fetching install origins: rows outside the interface')
-      return { success: false, error: 'install_origin_report_v1 returned rows outside the interface' }
-    }
-    return { success: true, data: rows }
   },
 
   /**

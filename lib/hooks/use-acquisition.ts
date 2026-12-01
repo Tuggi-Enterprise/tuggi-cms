@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { acquisitionService } from '@/lib/services/acquisition-service'
+import { fetchDashboardRoute } from '@/lib/api/dashboard-fetch'
+import type { InstallOriginRow } from '@/lib/acquisition/install-origin'
 
 /**
  * Aquisição de um mês. O cron que materializa core.profile_origin roda a cada
@@ -94,17 +96,19 @@ export function useStoreRank(month: string, country: string | null, keywordIds: 
 }
 
 /**
- * Installs by week, method, origin and landing page of a period (#1373). One read feeds the whole
- * page; a failure stays a failure (`success: false` throws), never an empty period. The previous
- * period stays on screen while the next one loads.
+ * Installs by week, method, origin and landing page of a period (#1373), through the admin route
+ * `/api/dashboard/reports/install-origin`: the function is service_role only, so the browser never
+ * calls it. One read feeds the whole page; a failure stays a failure (it throws the route's code),
+ * never an empty period. The previous period stays on screen while the next one loads.
  */
 export function useInstallOrigins(from: string, to: string) {
   return useQuery({
     queryKey: ['acquisition-install-origins', from, to],
     queryFn: async () => {
-      const res = await acquisitionService.getInstallOrigins(from, to)
-      if (!res.success || !res.data) throw new Error(res.error ?? 'install_origin_report_v1 failed')
-      return res.data
+      const q = new URLSearchParams({ from, to })
+      const { data, error } = await fetchDashboardRoute<InstallOriginRow[]>(`/api/dashboard/reports/install-origin?${q}`)
+      if (error || data === null) throw new Error(error?.code ?? error?.message ?? 'empty')
+      return data
     },
     placeholderData: (previousData) => previousData,
     staleTime: 10 * 60 * 1000,
