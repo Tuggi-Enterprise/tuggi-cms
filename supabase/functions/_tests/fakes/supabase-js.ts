@@ -43,6 +43,11 @@ export interface Scenario {
   calls: string[];
   /** Every insert, update and upsert, in order. Reset with `calls` by `request()`. */
   writes: FakeWrite[];
+  /**
+   * What a Storage method answers, by method name (`download`, `remove`); methods not listed
+   * answer `{ data: null, error: null }`. The function sees the bucket and the arguments.
+   */
+  storage?: Record<string, (bucket: string, args: unknown[]) => unknown>;
 }
 
 type RpcAnswer = { data: unknown; error: { code?: string } | null };
@@ -134,10 +139,13 @@ export function createClient(_url: string, _key: string, _options?: unknown): an
         const chain = builder(() => Promise.resolve(EMPTY)) as Record<string, unknown>;
         // `getPublicUrl` is synchronous in the real client: it builds the URL and asks nothing.
         return new Proxy(chain, {
-          get: (target, prop) =>
-            prop === 'getPublicUrl'
+          get: (target, prop) => {
+            const scripted = scenario.storage?.[prop as string];
+            if (scripted) return (...args: unknown[]) => Promise.resolve(scripted(bucket, args));
+            return prop === 'getPublicUrl'
               ? (path: string) => ({ data: { publicUrl: `http://supabase.test/storage/v1/object/public/${bucket}/${path}` } })
-              : target[prop as string],
+              : target[prop as string];
+          },
         });
       },
     },

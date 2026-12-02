@@ -12,12 +12,18 @@
  *   One cover per diary: the RPC answers the keys of the covers the new one replaced, and the
  *   handler deletes them from the bucket (`removeReplaced`). A failed delete does not fail the
  *   answer: the row is already the new cover, and the orphan sweep takes the object.
+ * - `draftId` (#1417, contract `portal-roteiros.md` §8.2): a photo of a route draft of the portal,
+ *   `drive.add_route_draft_photo_as`. `pointId` names the point; `pointId` null or absent is the
+ *   draft's own cover, which replaces the earlier one like the diary cover. The key must live in
+ *   `<user>/route-drafts/<draftId>/`. The 200 also carries `replacedStorageKeys`, the covers the
+ *   handler deleted (the portal may delete them again; the second delete is a no-op).
  *
- * Answers, the same for both:
+ * Answers, the same for the three:
  *
- * - 200 `{ photoId, created }`: clean, and the row exists.
+ * - 200 `{ photoId, created }` (`replacedStorageKeys` too for a draft): clean, and the row exists.
  * - 400 `{ error: 'invalid_body' }`: ids, time or key out of shape, a key outside the caller's
- *   folder, or not exactly one of `annotationId` and `diaryId`.
+ *   folder (the draft's folder for a draft), or not exactly one of `annotationId`, `diaryId` and
+ *   `draftId`.
  * - 401 `{ error: 'unauthorized' }`: no user behind the token.
  * - 409 `{ error: 'rpc_refused', code }`: the SQLSTATE of the RPC (TGW16, TGW19), and TGW16 for an
  *   object that is not in the bucket, the code the app already reads as "upload again". The RPC
@@ -70,9 +76,22 @@ export interface DiaryCoverRegistration {
   takenAt: string
 }
 
+/**
+ * A photo of a route draft of the portal (#1417): a point's (`pointId`) or the draft's own cover
+ * (`pointId` null). Key `<user_id>/route-drafts/<draft_id>/<photo_id>.jpg`.
+ */
+export interface DraftPhotoRegistration {
+  photoId: string
+  draftId: string
+  pointId: string | null
+  storageKey: string
+  takenAt: string
+}
+
 export type ParsedRegistration =
   | { target: 'annotation'; photo: DiaryPhotoRegistration }
   | { target: 'cover'; photo: DiaryCoverRegistration }
+  | { target: 'draft'; photo: DraftPhotoRegistration }
 
 export type RegisterResult =
   | { ok: true; photoId: string; created: boolean }
@@ -91,6 +110,11 @@ export interface DiaryPhotoRegistrationDeps extends PhotoScreeningDeps {
   /** `drive.add_diary_cover_photo_as`, same `screenedAt` and same refusals as `register`. */
   registerCover: (userId: string, photo: DiaryCoverRegistration, screenedAt: string) => Promise<RegisterCoverResult>
   /**
+   * `drive.add_route_draft_photo_as` (#1417), same `screenedAt` and same refusals. The arguments are
+   * `draftPhotoRpcArgs`; `replacedStorageKeys` is empty for a point's photo.
+   */
+  registerDraftPhoto: (userId: string, photo: DraftPhotoRegistration, screenedAt: string) => Promise<RegisterCoverResult>
+  /**
    * Storage API delete of the covers the new one replaced. `true` only when they are gone. Called
    * after the row exists; its failure is logged by the caller and never changes the answer.
    */
@@ -101,27 +125,51 @@ function isIsoTime(value: unknown): value is string {
   return typeof value === 'string' && ISO_RE.test(value) && !Number.isNaN(Date.parse(value))
 }
 
-function isInFolder(storageKey: string, userId: string): boolean {
-  const rest = storageKey.slice(userId.length + 1)
-  if (!storageKey.startsWith(`${userId}/`) || !rest) return false
+/** `storageKey` is inside `folder` (which ends in `/`), with a name after it and no way out. */
+function isUnder(storageKey: string, folder: string): boolean {
+  const rest = storageKey.slice(folder.length)
+  if (!storageKey.startsWith(folder) || !rest) return false
   return !(rest.includes('..') || rest.includes('\\') || rest.startsWith('/') || rest.includes('//'))
 }
 
+function isInFolder(storageKey: string, userId: string): boolean {
+  return isUnder(storageKey, `${userId}/`)
+}
+
+/** The folder of a draft's photos (contract `portal-roteiros.md` §8.1). */
+export function draftPhotoFolder(userId: string, draftId: string): string {
+  return `${userId}/route-drafts/${draftId}/`
+}
+
+const present = (v: unknown) => v !== undefined && v !== null
+
 /**
  * The body as the contract fixes it, or `null`. The key must live in the caller's folder, and
- * exactly one of `annotationId` and `diaryId` names the owner: both or neither is out of shape.
+ * exactly one of `annotationId`, `diaryId` and `draftId` names the owner: two or none is out of
+ * shape. `pointId` goes only with `draftId`, and a draft's key lives in that draft's folder.
  */
 export function parseRegistrationBody(body: unknown, userId: string): ParsedRegistration | null {
   const b = body as Record<string, unknown> | null
   if (!b || typeof b !== 'object' || Array.isArray(b)) return null
-  const { photoId, annotationId, diaryId, storageKey, takenAt } = b
+  const { photoId, annotationId, diaryId, draftId, pointId, storageKey, takenAt } = b
   if (typeof photoId !== 'string' || !UUID_RE.test(photoId)) return null
   if (!isIsoTime(takenAt)) return null
   if (typeof storageKey !== 'string' || storageKey.length > STORAGE_KEY_MAX) return null
   if (!isInFolder(storageKey, userId)) return null
-  const hasAnnotation = annotationId !== undefined && annotationId !== null
-  const hasDiary = diaryId !== undefined && diaryId !== null
-  if (hasAnnotation === hasDiary) return null
+  const hasAnnotation = present(annotationId)
+  const hasDiary = present(diaryId)
+  const hasDraft = present(draftId)
+  if (Number(hasAnnotation) + Number(hasDiary) + Number(hasDraft) !== 1) return null
+  if (present(pointId) && !hasDraft) return null
+  if (hasDraft) {
+    if (typeof draftId !== 'string' || !UUID_RE.test(draftId)) return null
+    if (present(pointId) && (typeof pointId !== 'string' || !UUID_RE.test(pointId))) return null
+    if (!isUnder(storageKey, draftPhotoFolder(userId, draftId))) return null
+    return {
+      target: 'draft',
+      photo: { photoId, draftId, pointId: present(pointId) ? (pointId as string) : null, storageKey, takenAt },
+    }
+  }
   if (hasAnnotation) {
     if (typeof annotationId !== 'string' || !UUID_RE.test(annotationId)) return null
     return { target: 'annotation', photo: { photoId, annotationId, storageKey, takenAt } }
@@ -135,14 +183,43 @@ export function parseRegistrationBody(body: unknown, userId: string): ParsedRegi
  * just registered. The RPC is the source; this is the second fence, because the delete runs with
  * the service role and would take any object it is given.
  */
-export function deletableReplacedKeys(keys: unknown, userId: string, keep: string): string[] {
-  if (!Array.isArray(keys)) return []
+export function deletableReplacedKeys(keys: unknown, userId: string, keep: string, folder = `${userId}/`): string[] {
+  if (!Array.isArray(keys) || !folder.startsWith(`${userId}/`)) return []
   const out: string[] = []
   for (const k of keys) {
     if (typeof k !== 'string' || k === keep || out.includes(k)) continue
-    if (k.length <= STORAGE_KEY_MAX && isInFolder(k, userId)) out.push(k)
+    if (k.length <= STORAGE_KEY_MAX && isUnder(k, folder)) out.push(k)
   }
   return out
+}
+
+/** The arguments of `drive.add_route_draft_photo_as` (contract `portal-roteiros.md` §8.2). */
+export function draftPhotoRpcArgs(userId: string, photo: DraftPhotoRegistration, screenedAt: string) {
+  return {
+    p_user_id: userId,
+    p_photo_id: photo.photoId,
+    p_draft_id: photo.draftId,
+    p_point_id: photo.pointId,
+    p_storage_key: photo.storageKey,
+    p_taken_at: photo.takenAt,
+    p_screened_at: screenedAt,
+  }
+}
+
+/**
+ * One row of an RPC that answers `(photo_id, created, replaced_storage_keys)`, or `null` when the
+ * answer has no photo id. `replaced_storage_keys` absent reads as none.
+ */
+export function registeredPhotoRow(data: unknown): { photoId: string; created: boolean; replacedStorageKeys: string[] } | null {
+  const row = (Array.isArray(data) ? data[0] : data) as
+    | { photo_id?: unknown; created?: unknown; replaced_storage_keys?: unknown }
+    | null
+    | undefined
+  if (!row || typeof row.photo_id !== 'string') return null
+  const replaced = Array.isArray(row.replaced_storage_keys)
+    ? row.replaced_storage_keys.filter((k): k is string => typeof k === 'string')
+    : []
+  return { photoId: row.photo_id, created: row.created === true, replacedStorageKeys: replaced }
 }
 
 const refusedOrUnavailable = (code: string | null): RegistrationAnswer =>
@@ -176,12 +253,16 @@ export async function handleDiaryPhotoRegistration(
 
   let cover: RegisterCoverResult
   try {
-    cover = await deps.registerCover(userId, parsed.photo, screenedAt)
+    cover = parsed.target === 'draft'
+      ? await deps.registerDraftPhoto(userId, parsed.photo, screenedAt)
+      : await deps.registerCover(userId, parsed.photo, screenedAt)
   } catch {
     return answer(503, { error: 'register_unavailable' }, 'rpc')
   }
   if (!cover.ok) return refusedOrUnavailable(cover.code)
-  const replaced = deletableReplacedKeys(cover.replacedStorageKeys, userId, parsed.photo.storageKey)
+  // A draft's replaced cover can only be in that draft's folder: the fence is the tighter one.
+  const folder = parsed.target === 'draft' ? draftPhotoFolder(userId, parsed.photo.draftId) : `${userId}/`
+  const replaced = deletableReplacedKeys(cover.replacedStorageKeys, userId, parsed.photo.storageKey, folder)
   if (replaced.length > 0) {
     try {
       await deps.removeReplaced(replaced)
@@ -189,5 +270,7 @@ export async function handleDiaryPhotoRegistration(
       // The row is the new cover already; the orphan sweep takes what stayed in the bucket.
     }
   }
-  return answer(200, { photoId: cover.photoId, created: cover.created }, 'registered')
+  const out: Record<string, unknown> = { photoId: cover.photoId, created: cover.created }
+  if (parsed.target === 'draft') out.replacedStorageKeys = replaced
+  return answer(200, out, 'registered')
 }
