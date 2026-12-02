@@ -11,6 +11,12 @@
  * Tuggi story of an approved POI nearby enters only as background, so the draft does not
  * contradict the catalogue, never as a new fact. No Google Search, no grounding.
  *
+ * The kind of the place is the one the claim says (BR-ROTA-008 item 4.c): the `point_type` of the
+ * annotation when it is already in the database, else the `placeKind` of the body. The app always
+ * sends `attraction`, because the kind is not on the device; without the claim's kind, an
+ * establishment would get the nearby POI as background. A database before the claim learned the
+ * kind answers without `place_kind`, and then the body's kind is used.
+ *
  * The author's words reach the prompt as data between tags, with `<` and `>` replaced, so they can
  * never close the block and speak as instructions (prompt injection).
  *
@@ -19,7 +25,7 @@
  * - 400 `{ error: 'invalid_body' }`: body out of shape.
  * - 401 `{ error: 'unauthorized' }`: no user behind the token.
  * - 403 `{ error: 'not_allowed' }`: the claim says the account may not (no `can_publish_routes`,
- *   or the annotation is not the caller's).
+ *   or the annotation is in the database under another account). A refusal counts no use.
  * - 422 `{ error: 'nothing_to_enrich' }`: no current description and no answer. Checked before the
  *   claim, so it costs no use.
  * - 429 `{ error: 'limit', reason }`: `annotation_limit` or `daily_limit`.
@@ -104,7 +110,8 @@ export interface NearbyPoi {
 export type ClaimReason = 'not_allowed' | 'annotation_limit' | 'daily_limit';
 
 export type ClaimResult =
-  | { ok: true; allowed: true; nearbyPoi: NearbyPoi | null }
+  /** `placeKind`: the effective kind of the place, `null` when the claim did not say it. */
+  | { ok: true; allowed: true; nearbyPoi: NearbyPoi | null; placeKind: PlaceKind | null }
   | { ok: true; allowed: false; reason: ClaimReason }
   | { ok: false; code: string | null };
 
@@ -186,9 +193,14 @@ export function hasNothingToEnrich(request: AssistRequest): boolean {
   return !request.currentDescription.trim() && ANSWER_KEYS.every((k) => !request.answers[k].trim());
 }
 
-/** `drive.claim_description_assist_as`'s jsonb, or `null` when it is out of shape. */
+/**
+ * `drive.claim_description_assist_as`'s jsonb, or `null` when it is out of shape. `place_kind` may
+ * be absent (a database before the claim learned the kind) or null; any other value is out of shape.
+ */
 export function parseClaimAnswer(data: unknown): ClaimResult | null {
   if (!isPlainObject(data) || typeof data.allowed !== 'boolean') return null;
+  const kind = data.place_kind;
+  if (kind !== undefined && kind !== null && kind !== 'attraction' && kind !== 'establishment') return null;
   if (!data.allowed) {
     const reason = data.reason;
     if (reason !== 'not_allowed' && reason !== 'annotation_limit' && reason !== 'daily_limit') return null;
@@ -199,7 +211,7 @@ export function parseClaimAnswer(data: unknown): ClaimResult | null {
     isPlainObject(poi) && typeof poi.name === 'string' && typeof poi.text === 'string' && poi.text.trim()
       ? { name: poi.name, text: poi.text }
       : null;
-  return { ok: true, allowed: true, nearbyPoi };
+  return { ok: true, allowed: true, nearbyPoi, placeKind: kind ?? null };
 }
 
 /**
@@ -321,17 +333,16 @@ export async function handleDescriptionAssist(
   } catch {
     return reply(503, { error: 'unavailable' }, 'claim');
   }
-  if (!claim.ok) {
-    // TGW19 is the RPCs' "annotation of another user": the caller may not, like `not_allowed`.
-    if (claim.code === 'TGW19') return reply(403, { error: 'not_allowed' }, 'not_allowed');
-    return reply(503, { error: 'unavailable' }, 'claim');
-  }
+  if (!claim.ok) return reply(503, { error: 'unavailable' }, 'claim');
   if (!claim.allowed) {
+    // An annotation of another account is `not_allowed` too: the claim answers it, it raises nothing.
     if (claim.reason === 'not_allowed') return reply(403, { error: 'not_allowed' }, 'not_allowed');
     return reply(429, { error: 'limit', reason: claim.reason }, 'limit');
   }
 
-  const prompt = buildAssistPrompt(request, request.placeKind === 'attraction' ? claim.nearbyPoi : null);
+  // BR-ROTA-008 item 4.c: the claim's kind wins over the body's (see the header).
+  const placeKind = claim.placeKind ?? request.placeKind;
+  const prompt = buildAssistPrompt({ ...request, placeKind }, placeKind === 'attraction' ? claim.nearbyPoi : null);
   let description: string;
   try {
     description = cleanAssistText(await deps.generate(prompt));

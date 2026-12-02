@@ -11,8 +11,10 @@
 // `auth.getUser(token)`, never from the body; our own machine keys are not a user and get 401.
 //
 // The budget is the database's: `drive.claim_description_assist_as` (service role only) says
-// whether the account may (`can_publish_routes`), counts the use (5 per annotation, 30 a day)
-// and hands the Tuggi story of an approved POI within 30 m. Nothing else is written here.
+// whether the account may (`can_publish_routes`, and an annotation already in the database must
+// be the caller's), counts the use (5 per annotation, 30 a day), says the kind of the place (the
+// annotation's `point_type`, else `p_place_kind`) and, on an attraction, hands the Tuggi story of
+// an approved POI within 30 m. Nothing else is written here.
 //
 // Gemini by the CMS path (`runGeminiPromptWithUsage`), one pinned model, no Google Search and no
 // grounding. Key: `GEMINI_API_KEY` (or `GOOGLE_GEMINI_API_KEY`), the same secret of

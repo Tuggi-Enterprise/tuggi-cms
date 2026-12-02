@@ -46,7 +46,7 @@ function fakes(opts: { claim?: ClaimResult | Error; text?: string | Error; hasAp
     claim: async (userId: string, req: AssistRequest): Promise<ClaimResult> => {
       trail.claims.push({ userId, request: req });
       if (opts.claim instanceof Error) throw opts.claim;
-      return opts.claim ?? { ok: true, allowed: true, nearbyPoi: null };
+      return opts.claim ?? { ok: true, allowed: true, nearbyPoi: null, placeKind: null };
     },
     generate: async (prompt: string) => {
       trail.prompts.push(prompt);
@@ -131,14 +131,13 @@ Deno.test('#1394: one answer alone is enough to draft', async () => {
   assertEquals(out.status, 200);
 });
 
-Deno.test('#1394: the claim saying not_allowed is 403, and TGW19 (annotation of another user) is 403 too', async () => {
-  for (const claim of [{ ok: true, allowed: false, reason: 'not_allowed' }, { ok: false, code: 'TGW19' }] as ClaimResult[]) {
-    const { deps, trail } = fakes({ claim });
-    const out = await handleDescriptionAssist(body(), USER, deps);
-    assertEquals(out.status, 403);
-    assertEquals(out.body, { error: 'not_allowed' });
-    assertEquals(trail.prompts.length, 0);
-  }
+Deno.test('#1398: the claim saying not_allowed (no flag, or an annotation of another account) is 403, nothing generated', async () => {
+  const { deps, trail } = fakes({ claim: { ok: true, allowed: false, reason: 'not_allowed' } });
+  const out = await handleDescriptionAssist(body(), USER, deps);
+  assertEquals(out.status, 403);
+  assertEquals(out.body, { error: 'not_allowed' });
+  assertEquals(trail.claims.length, 1);
+  assertEquals(trail.prompts.length, 0);
 });
 
 Deno.test('#1394: the annotation and the daily limits are 429 limit with the reason, nothing generated', async () => {
@@ -179,12 +178,25 @@ Deno.test('#1394: the provider failing or answering nothing usable is 502 provid
 });
 
 Deno.test('#1394: the claim answer is read as the interface fixes it; anything else is out of shape', () => {
-  assertEquals(parseClaimAnswer({ allowed: true, reason: null, nearby_poi: null }), { ok: true, allowed: true, nearbyPoi: null });
-  assertEquals(parseClaimAnswer({ allowed: true, reason: null, nearby_poi: NEARBY }), { ok: true, allowed: true, nearbyPoi: NEARBY });
+  assertEquals(parseClaimAnswer({ allowed: true, reason: null, nearby_poi: null }), { ok: true, allowed: true, nearbyPoi: null, placeKind: null });
+  assertEquals(parseClaimAnswer({ allowed: true, reason: null, nearby_poi: NEARBY }), { ok: true, allowed: true, nearbyPoi: NEARBY, placeKind: null });
   assertEquals(parseClaimAnswer({ allowed: false, reason: 'daily_limit', nearby_poi: null }), { ok: true, allowed: false, reason: 'daily_limit' });
   assertEquals(parseClaimAnswer({ allowed: false, reason: 'other' }), null);
   assertEquals(parseClaimAnswer({ allowed: 'yes' }), null);
   assertEquals(parseClaimAnswer(null), null);
+});
+
+Deno.test('BR-ROTA-008 item 4.c (#1398): the claim\'s place_kind is read when present, may be absent or null, and any other value is out of shape', () => {
+  for (const kind of ['attraction', 'establishment'] as const) {
+    assertEquals(parseClaimAnswer({ allowed: true, reason: null, nearby_poi: null, place_kind: kind }), { ok: true, allowed: true, nearbyPoi: null, placeKind: kind });
+  }
+  assertEquals(parseClaimAnswer({ allowed: true, reason: null, nearby_poi: null, place_kind: null }), { ok: true, allowed: true, nearbyPoi: null, placeKind: null });
+  assertEquals(
+    parseClaimAnswer({ allowed: false, reason: 'not_allowed', nearby_poi: null, place_kind: null }),
+    { ok: true, allowed: false, reason: 'not_allowed' },
+  );
+  assertEquals(parseClaimAnswer({ allowed: true, reason: null, nearby_poi: null, place_kind: 'shop' }), null);
+  assertEquals(parseClaimAnswer({ allowed: true, reason: null, nearby_poi: null, place_kind: 1 }), null);
 });
 
 // ── The prompt ───────────────────────────────────────────────────────────────────────────────
@@ -202,7 +214,7 @@ Deno.test('BR-ROTA-009 item 2 (#1394): the prompt asks for the author\'s experie
 });
 
 Deno.test('BR-ROTA-009 item 2 (#1394): an establishment prompt never carries the nearby POI and never asks to describe the business', async () => {
-  const { deps, trail } = fakes({ claim: { ok: true, allowed: true, nearbyPoi: NEARBY } });
+  const { deps, trail } = fakes({ claim: { ok: true, allowed: true, nearbyPoi: NEARBY, placeKind: null } });
   const out = await handleDescriptionAssist(body({ placeKind: 'establishment', placeName: 'Bar do Zé' }), USER, deps);
   assertEquals(out.status, 200);
   const prompt = trail.prompts[0];
@@ -215,8 +227,40 @@ Deno.test('BR-ROTA-009 item 2 (#1394): an establishment prompt never carries the
   assertEquals(prompt.match(/history/gi)?.length, 1);
 });
 
+Deno.test('BR-ROTA-008 item 4.c (#1398): the claim saying establishment wins over the attraction the app sends; no nearby POI, the business rule in the prompt', async () => {
+  // The old database could not hand a POI to an establishment; the fake does, to prove the handler drops it.
+  const { deps, trail } = fakes({ claim: { ok: true, allowed: true, nearbyPoi: NEARBY, placeKind: 'establishment' } });
+  const out = await handleDescriptionAssist(body({ placeKind: 'attraction', placeName: 'Bar do Zé' }), USER, deps);
+  assertEquals(out.status, 200);
+  const prompt = trail.prompts[0];
+  assert(!prompt.includes(NEARBY.name), 'the nearby POI name reached an establishment prompt');
+  assert(!prompt.includes('1740'), 'the nearby POI story reached an establishment prompt');
+  assert(!prompt.includes('guide_background'));
+  assert(prompt.includes('Do not describe the business itself'));
+  assert(!prompt.includes('This place is an attraction'));
+});
+
+Deno.test('BR-ROTA-008 item 4.c (#1398): the claim saying attraction wins over an establishment body', async () => {
+  const { deps, trail } = fakes({ claim: { ok: true, allowed: true, nearbyPoi: NEARBY, placeKind: 'attraction' } });
+  await handleDescriptionAssist(body({ placeKind: 'establishment' }), USER, deps);
+  const prompt = trail.prompts[0];
+  assert(prompt.includes('This place is an attraction'));
+  assert(prompt.includes('<guide_background>'));
+  assert(!prompt.includes('Do not describe the business itself'));
+});
+
+Deno.test('#1398: a claim without place_kind (database before the migration) keeps the body\'s kind, as before', async () => {
+  for (const kind of ['attraction', 'establishment'] as const) {
+    const { deps, trail } = fakes({ claim: { ok: true, allowed: true, nearbyPoi: NEARBY, placeKind: null } });
+    await handleDescriptionAssist(body({ placeKind: kind }), USER, deps);
+    const prompt = trail.prompts[0];
+    assertEquals(prompt.includes('Do not describe the business itself'), kind === 'establishment');
+    assertEquals(prompt.includes('<guide_background>'), kind === 'attraction');
+  }
+});
+
 Deno.test('#1394: on an attraction the nearby POI enters only as background, fenced and marked as not to be copied', async () => {
-  const { deps, trail } = fakes({ claim: { ok: true, allowed: true, nearbyPoi: NEARBY } });
+  const { deps, trail } = fakes({ claim: { ok: true, allowed: true, nearbyPoi: NEARBY, placeKind: null } });
   await handleDescriptionAssist(body(), USER, deps);
   const prompt = trail.prompts[0];
   assert(prompt.includes('<guide_background>'));
@@ -304,6 +348,24 @@ Deno.test('#1394 (index): the database limit is 429 with the reason, and nothing
   assertEquals(res.status, 429);
   assertEquals(await res.json(), { error: 'limit', reason: 'daily_limit' });
   assertEquals(fetchCalls.length, 0);
+});
+
+Deno.test('#1398 (index): an annotation of another account comes back not_allowed from the claim: 403, one RPC and nothing reaches Gemini', async () => {
+  setScene(USER, { data: { allowed: false, reason: 'not_allowed', nearby_poi: null, place_kind: null }, error: null });
+  const res = await handler(request(body()));
+  assertEquals(res.status, 403);
+  assertEquals(await res.json(), { error: 'not_allowed' });
+  assertEquals(scenario.calls.filter((c) => c.startsWith('rpc:')), ['rpc:claim_description_assist_as']);
+  assertEquals(fetchCalls.length, 0);
+});
+
+Deno.test('BR-ROTA-008 item 4.c (#1398 index): the claim\'s establishment reaches the prompt sent to Gemini, without the nearby POI', async () => {
+  setScene(USER, { data: { allowed: true, reason: null, nearby_poi: NEARBY, place_kind: 'establishment' }, error: null });
+  const res = await handler(request(body({ placeKind: 'attraction' })));
+  assertEquals(res.status, 200);
+  const sent = fetchBodies[0] ?? '';
+  assert(sent.includes('Do not describe the business itself'));
+  assert(!sent.includes('1740'));
 });
 
 Deno.test('#1394 (index): Gemini down is 502 provider', async () => {
