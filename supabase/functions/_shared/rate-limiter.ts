@@ -193,6 +193,13 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitConfig> = {
     windowSeconds: 3600,
   },
 
+  // One Gemini call per draft of a route description (#1402). The database counts the real budget
+  // (BR-ROTA-009 item 2.a, `drive.claim_route_description_assist_as`); this only stops a burst.
+  'assist-route-description': {
+    maxRequests: 30,
+    windowSeconds: 3600,
+  },
+
   // One Vision call per profile photo (#1130). A person trying a few photos in a row stays far
   // below; a 429 only asks to try later.
   'register-profile-photo': {
