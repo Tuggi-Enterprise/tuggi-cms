@@ -312,7 +312,7 @@ export class OSMLocalDataService {
   }
 
   /** Municipal borders, whole (BR-POI-010): `admin-boundaries#importAdminBoundaries` on this database. */
-  public importAdminBoundaries(lines: AsyncIterable<string>, opts: { region: RegionPolygon; seatScan?: MunicipalSeatScan }): Promise<AdminBoundaryImport> {
+  public importAdminBoundaries(lines: AsyncIterable<string>, opts: { region: RegionPolygon; seatScan?: MunicipalSeatScan; countryFallback?: string }): Promise<AdminBoundaryImport> {
     return importAdminBoundaries(this.db, lines, opts);
   }
 

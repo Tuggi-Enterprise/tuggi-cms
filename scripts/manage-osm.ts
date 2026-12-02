@@ -72,7 +72,7 @@ async function main() {
       if (hasOsmium) {
         console.log('💎 Using Osmium for high-performance import...');
         await importWithOsmium(pbfPath, localData, dir);
-        await importMunicipalBorders(pbfPath, localData, region, regionPoly, dir);
+        await importMunicipalBorders(pbfPath, localData, region, regionPoly, dir, argValue(args, '--country'));
         await importIdentityRelations(pbfPath, localData, dir);
       } else {
         console.log('⚙️ Osmium not found. Using pbf2json fallback...');
@@ -118,7 +118,7 @@ async function main() {
     const dbPath = argValue(args, '--db') ?? regionDbPath(region);
     const localData = new OSMLocalDataService(dbPath);
     try {
-      await importMunicipalBorders(pbfPath, localData, region, parsePoly(fs.readFileSync(polySource, 'utf8')), path.dirname(path.resolve(dbPath)));
+      await importMunicipalBorders(pbfPath, localData, region, parsePoly(fs.readFileSync(polySource, 'utf8')), path.dirname(path.resolve(dbPath)), argValue(args, '--country'));
     } finally {
       localData.close();
     }
@@ -161,11 +161,11 @@ OSM Management Tool
 Local OSM data: one database per region in ${LOCAL_OSM_DIR_ENV} (default data/osm): <region>.db + <region>.poly
 Usage:
   npx tsx scripts/manage-osm.ts --cleanup [days]               Clean old cache (default 5)
-  npx tsx scripts/manage-osm.ts --import-pbf <file> --region <name> [--poly <file>]
+  npx tsx scripts/manage-osm.ts --import-pbf <file> --region <name> [--poly <file>] [--country <ISO2>]
                                                                Import PBF into <region>.db (runs hotfixes after).
                                                                --poly defaults to the Geofabrik <region>.poly beside the PBF
   npx tsx scripts/manage-osm.ts --import-pbf <file> --region <name> --skip-hotfixes
-  npx tsx scripts/manage-osm.ts --import-admin <file> --region <name> [--poly <file>] [--db <file>]
+  npx tsx scripts/manage-osm.ts --import-admin <file> --region <name> [--poly <file>] [--db <file>] [--country <ISO2>]
                                                                Only the municipal borders (BR-POI-010) into <region>.db
   npx tsx scripts/manage-osm.ts --import-relations <file> --region <name> [--db <file>]
                                                                Only the bridge/waterway relations (INV-E1a) into <region>.db
@@ -267,7 +267,7 @@ async function importWithOsmium(pbfPath: string, localData: OSMLocalDataService,
  * extract, `admin-boundaries#importAdminBoundaries`) and inside its `.poly`. Prints, for the human,
  * the count per level and the independent seat check (`admin-boundaries#seatLevelWarning`).
  */
-async function importMunicipalBorders(pbfPath: string, localData: OSMLocalDataService, region: string, poly: RegionPolygon, dir: string) {
+async function importMunicipalBorders(pbfPath: string, localData: OSMLocalDataService, region: string, poly: RegionPolygon, dir: string, countryFallback?: string) {
   const filteredPbf = path.join(dir, '.admin_boundaries.osm.pbf');
   console.log('🏛️  Municipal borders: filtering boundary=administrative relations...');
   const filter = spawnSync('osmium', ['tags-filter', pbfPath, 'r/boundary=administrative', '-o', filteredPbf, '--overwrite'], { stdio: 'inherit' });
@@ -276,14 +276,14 @@ async function importMunicipalBorders(pbfPath: string, localData: OSMLocalDataSe
     const seatScan = await streamOsmium(['cat', filteredPbf, '-f', 'opl,add_metadata=false', '-o', '-'], scanMunicipalSeats, 'cat (seats)');
     const result = await streamOsmium(
       ['export', filteredPbf, '-f', 'geojsonseq', '--geometry-types=polygon', '--attributes', 'type,id', '-o', '-'],
-      lines => localData.importAdminBoundaries(lines, { region: poly, seatScan }),
+      lines => localData.importAdminBoundaries(lines, { region: poly, seatScan, countryFallback }),
       'export (admin)',
     );
     const perLevel = (m: Record<string, number>) => Object.entries(m).sort(([a], [b]) => Number(a) - Number(b)).map(([l, n]) => `${l}→${n}`).join(', ') || 'none';
     console.log(`   Relations centred inside ${region}.poly, by admin_level: ${perLevel(result.byLevel)}`);
     console.log(`   Of those, with a city/town/village seat:            ${perLevel(result.seatsByLevel)}`);
     if (!result.country || result.level === null) {
-      console.warn(`⚠️ No country found in the extract (no admin_level=2 relation with ISO3166-1 holding the region, no ISO3166-2 subdivision inside it): municipal border mode stays OFF for "${region}".`);
+      console.warn(`⚠️ No country found in the extract (no admin_level=2 relation with ISO3166-1 holding the region, no ISO3166-2 subdivision inside it): municipal border mode stays OFF for "${region}". Re-run with --country <ISO 3166-1 alpha-2> (ex.: --country US) if you know it.`);
       return;
     }
     console.log(`   Country: ${result.country} (from ${result.countrySource}) → municipal admin_level ${result.level} (admin-boundaries#MUNICIPALITY_ADMIN_LEVEL_BY_COUNTRY)`);

@@ -132,8 +132,8 @@ export const GLOBFP_CAL_OVER_SHARE = 0.75
  */
 export const OVERTURE_BUILDINGS = {
   id: 'overture-buildings',
-  release: '2026-09-23.1',
-  stacCollectionUrl: 'https://stac.overturemaps.org/2026-09-23.1/buildings/building/collection.json',
+  release: '2026-10-21.0', // 2026-09-23.1 retired upstream on 2026-11-22 (60-day retention); October re-promoted the same buildings
+  stacCollectionUrl: 'https://stac.overturemaps.org/2026-10-21.0/buildings/building/collection.json',
   licence: 'ODbL-1.0',
   attribution:
     'Overture Maps Foundation, buildings theme (ODbL 1.0): © OpenStreetMap contributors (ODbL); Microsoft Global ML Building Footprints (ODbL); Google Open Buildings (CC BY 4.0); Esri Community Maps contributors (CC BY 4.0)',

@@ -227,7 +227,7 @@ export interface AdminBoundaryImport {
   /** ISO 3166-1 alpha-2 found in the extract; null = municipal mode off for the region. */
   country: string | null
   /** How it was found: the country relation holding the region, or the ISO 3166-2 prefix of its subdivisions. */
-  countrySource: 'admin_level=2' | 'ISO3166-2' | null
+  countrySource: 'admin_level=2' | 'ISO3166-2' | 'flag' | null
   /** `municipalityAdminLevel(country)`; null without a country. */
   level: number | null
   /** Relations centred inside the region's `.poly`, by `admin_level` — for the human to check the level. */
@@ -265,7 +265,9 @@ const ISO_ALPHA2 = /^[A-Z]{2}$/
 export async function importAdminBoundaries(
   db: Database.Database,
   lines: AsyncIterable<string>,
-  opts: { region: RegionPolygon; seatScan?: MunicipalSeatScan },
+  // `countryFallback`: ISO 3166-1 alpha-2 used only when the extract names no country — a state
+  // whose own relation does not close in its Geofabrik cut (US-CT, US-NY, US-PA… 2026-12-02).
+  opts: { region: RegionPolygon; seatScan?: MunicipalSeatScan; countryFallback?: string },
 ): Promise<AdminBoundaryImport> {
   const byLevel: Record<string, number> = {}
   const seatsByLevel: Record<string, number> = {}
@@ -332,6 +334,9 @@ export async function importAdminBoundaries(
     if (!country) {
       const [prefix] = Object.entries(subdivisionPrefixes).sort(([, a], [, b]) => b - a)[0] ?? []
       if (prefix) { country = prefix; countrySource = 'ISO3166-2' }
+    }
+    if (!country && opts.countryFallback && ISO_ALPHA2.test(opts.countryFallback.toUpperCase())) {
+      country = opts.countryFallback.toUpperCase(); countrySource = 'flag'
     }
 
     const level = country ? municipalityAdminLevel(country) : null

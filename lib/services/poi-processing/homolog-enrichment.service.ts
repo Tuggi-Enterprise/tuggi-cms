@@ -168,7 +168,8 @@ export class HomologEnrichmentService {
 
       // Step 5: Extract relevant information
       const updates = this.extractUpdates(osmData)
-      
+      this.keepExistingLocation(updates, poiData)
+
       if (Object.keys(updates).length === 0) {
         return {
           success: true,
@@ -209,6 +210,26 @@ export class HomologEnrichmentService {
         message: 'Internal server error during enrichment',
         error: error.message
       }
+    }
+  }
+
+  // The geocode is a nearest-point guess: near a border it answers with the
+  // neighbouring country (Plitvice -> Bosnia, Palagruža -> Italy). The country,
+  // state and city that came with the import are trusted, so enrichment only
+  // fills the empty ones. When the geocode names a different country than the one
+  // already set, its whole address belongs to that other country and is dropped.
+  private static keepExistingLocation(
+    updates: any,
+    poi: { country?: string | null; state?: string | null; city?: string | null }
+  ): void {
+    const has = (v?: string | null) => typeof v === 'string' && v.trim() !== ''
+    const norm = (v: string) => v.trim().toLowerCase()
+    if (has(poi.country) && has(updates.country) && norm(updates.country) !== norm(poi.country!)) {
+      for (const k of ['country', 'state', 'city', 'postal_code', 'street_name', 'house_number', 'neighborhood']) delete updates[k]
+      return
+    }
+    for (const k of ['country', 'state', 'city'] as const) {
+      if (has(poi[k])) delete updates[k]
     }
   }
 
@@ -281,13 +302,16 @@ export class HomologEnrichmentService {
     osm_type?: 'node' | 'way' | 'relation'
     lat?: number
     lng?: number
+    country?: string | null
+    state?: string | null
+    city?: string | null
   } | null> {
     try {
-      // Load POI with osm_id and osm_type
+      // Load POI with osm_id, osm_type and the location it was imported with
       const { data: poi, error: poiError } = await supabaseAdmin
         .schema('homolog')
         .from('pois')
-        .select('osm_id, osm_type')
+        .select('osm_id, osm_type, country, state, city')
         .eq('uuid_id', uuid_id)
         .single()
 
@@ -321,7 +345,10 @@ export class HomologEnrichmentService {
         osm_id: poi?.osm_id,
         osm_type: osmType,
         lat: coord?.latitude,
-        lng: coord?.longitude
+        lng: coord?.longitude,
+        country: poi?.country,
+        state: poi?.state,
+        city: poi?.city
       }
     } catch (error) {
       console.error('Error loading homolog POI:', error)

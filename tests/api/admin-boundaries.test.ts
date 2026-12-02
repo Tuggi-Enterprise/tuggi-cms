@@ -274,6 +274,23 @@ describe('BR-POI-010 — the country is read from the extract, never configured'
     assert.equal(regionCountry(db), null)
     assert.equal((db.prepare('SELECT COUNT(*) AS n FROM admin_boundaries').get() as any).n, 0)
   })
+
+  it('--country: a state whose own relation does not close in its cut (US-CT) keeps its towns with the flag', async () => {
+    const { importAdminBoundaries, regionCountry } = await import('../../lib/services/admin-boundaries')
+    const { parsePoly } = await import('../../lib/services/local-osm-regions')
+    const db = new Database(':memory:')
+    const town = line('relation', 11, { admin_level: '8', name: 'Hartford' }, { type: 'Polygon', coordinates: [sq(ANGRA, 0.02)] })
+    const r = await importAdminBoundaries(db, lines(town), { region: parsePoly(POLY_PT), countryFallback: 'us' })
+    assert.deepEqual([r.country, r.countrySource, r.level, r.kept], ['US', 'flag', 8, 1])
+    assert.equal(regionCountry(db), 'US')
+  })
+
+  it('--country never overrides a country the extract names', async () => {
+    const { importAdminBoundaries } = await import('../../lib/services/admin-boundaries')
+    const { parsePoly } = await import('../../lib/services/local-osm-regions')
+    const r = await importAdminBoundaries(new Database(':memory:'), lines(ANGRA_LINE, PORTUGAL_LINE), { region: parsePoly(POLY_PT), countryFallback: 'US' })
+    assert.deepEqual([r.country, r.countrySource], ['PT', 'admin_level=2'])
+  })
 })
 
 describe('BR-POI-010 — seat check at import: a hint for the human, never a switch', () => {
