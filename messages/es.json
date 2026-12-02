@@ -2708,6 +2708,38 @@
             "high": "Concurrido"
           }
         }
+      },
+      "origin": {
+        "map": "Hecho en el mapa del portal",
+        "map_note": "Ruta armada en el mapa del portal Locales. El trazado es del motor de rutas, por las calles. Los puntos propios no tienen hora ni viaje grabado."
+      },
+      "own_point": "Punto propio",
+      "map_routed": "Por las calles",
+      "measure_km": "{km} km",
+      "measure_min": "{minutes} min",
+      "cover_title": "Portada",
+      "cover_alt": "Portada de la ruta",
+      "point_types": {
+        "attraction": "Atracción",
+        "establishment": "Establecimiento"
+      },
+      "establishment_types": {
+        "restaurant": "Restaurante",
+        "bar": "Bar",
+        "cafe": "Café",
+        "shop": "Tienda",
+        "hotel": "Hotel",
+        "guesthouse": "Posada",
+        "service": "Servicio"
+      },
+      "on_approval": {
+        "summary": "Al aprobar: {pois, plural, =0 {ningún punto se vuelve POI} one {# punto se vuelve POI} other {# puntos se vuelven POI}} y {places, plural, =0 {ninguno se vuelve place} one {# se vuelve place} other {# se vuelven place}}.",
+        "creates_poi": "Se vuelve POI al aprobar",
+        "creates_place": "Se vuelve place al aprobar",
+        "links": "Suena en el place ya publicado",
+        "keeps": "Ya es place",
+        "none_poi": "No se vuelve POI: sin texto",
+        "none_place": "No se vuelve place: sin nombre"
       }
     },
     "PoiSuggestions": {

@@ -4,6 +4,9 @@
  * The joined line of a version on the map (#1106): recorded stretches solid, the uncovered ones
  * (BR-ROTA-008 item 7, as the server stored them) dashed, and the stops numbered in the author's
  * order. Same Google Maps loader and styles of `RouteEditorModal`.
+ *
+ * `routed` (a route drawn on the portal map, #1417): the line is the routing engine's along the
+ * streets, never recorded, so the legend says so and names the own points; nothing is dashed.
  */
 
 import { useEffect, useRef } from 'react'
@@ -16,6 +19,7 @@ export interface RevisionMapProps {
   line: LatLng[]
   segments: UncoveredSegment[]
   stops: RevisionStop[]
+  routed?: boolean
 }
 
 const RECORDED_COLOR = '#00719F'
@@ -23,7 +27,7 @@ const UNCOVERED_COLOR = '#6B7280'
 const ANNOTATION_COLOR = '#FF6B35'
 const STORY_COLOR = '#00719F'
 
-function MapCanvas({ line, segments, stops }: RevisionMapProps) {
+function MapCanvas({ line, segments, stops }: Omit<RevisionMapProps, 'routed'>) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!ref.current || typeof google === 'undefined') return
@@ -74,12 +78,14 @@ export function RevisionMap(props: RevisionMapProps) {
         version={GOOGLE_MAPS_VERSION}
         render={(status) => (status === Status.FAILURE ? <p className="text-sm text-red-700">{t('map_failed')}</p> : <div className="h-80 w-full animate-pulse rounded-lg bg-gray-100 dark:bg-gray-800" />)}
       >
-        <MapCanvas {...props} />
+        <MapCanvas line={props.line} segments={props.segments} stops={props.stops} />
       </Wrapper>
       <p className="flex gap-4 text-xs text-gray-600 dark:text-gray-400">
-        <span><span aria-hidden className="mr-1 inline-block h-0.5 w-5 align-middle" style={{ background: RECORDED_COLOR }} />{t('map_recorded')}</span>
-        <span><span aria-hidden className="mr-1 inline-block w-5 border-t-2 border-dashed align-middle" style={{ borderColor: UNCOVERED_COLOR }} />{t('map_uncovered')}</span>
-        <span><span aria-hidden className="mr-1 inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: ANNOTATION_COLOR }} />{t('annotation')}</span>
+        <span><span aria-hidden className="mr-1 inline-block h-0.5 w-5 align-middle" style={{ background: RECORDED_COLOR }} />{props.routed ? t('map_routed') : t('map_recorded')}</span>
+        {!props.routed && (
+          <span><span aria-hidden className="mr-1 inline-block w-5 border-t-2 border-dashed align-middle" style={{ borderColor: UNCOVERED_COLOR }} />{t('map_uncovered')}</span>
+        )}
+        <span><span aria-hidden className="mr-1 inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: ANNOTATION_COLOR }} />{props.routed ? t('own_point') : t('annotation')}</span>
         <span><span aria-hidden className="mr-1 inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: STORY_COLOR }} />{t('story')}</span>
       </p>
     </div>

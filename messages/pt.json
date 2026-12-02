@@ -3068,6 +3068,38 @@
             "high": "Cheio"
           }
         }
+      },
+      "origin": {
+        "map": "Feito no mapa do portal",
+        "map_note": "Roteiro montado no mapa do portal Locais. O traçado é do motor de rotas, pelas ruas. Os pontos próprios não têm hora nem viagem gravada."
+      },
+      "own_point": "Ponto próprio",
+      "map_routed": "Pelas ruas",
+      "measure_km": "{km} km",
+      "measure_min": "{minutes} min",
+      "cover_title": "Capa",
+      "cover_alt": "Capa do roteiro",
+      "point_types": {
+        "attraction": "Atração",
+        "establishment": "Estabelecimento"
+      },
+      "establishment_types": {
+        "restaurant": "Restaurante",
+        "bar": "Bar",
+        "cafe": "Café",
+        "shop": "Loja",
+        "hotel": "Hotel",
+        "guesthouse": "Pousada",
+        "service": "Serviço"
+      },
+      "on_approval": {
+        "summary": "Ao aprovar: {pois, plural, =0 {nenhum ponto vira POI} one {# ponto vira POI} other {# pontos viram POI}} e {places, plural, =0 {nenhum vira place} one {# vira place} other {# viram place}}.",
+        "creates_poi": "Vira POI ao aprovar",
+        "creates_place": "Vira place ao aprovar",
+        "links": "Toca no place já no ar",
+        "keeps": "Já virou place",
+        "none_poi": "Não vira POI: sem texto",
+        "none_place": "Não vira place: sem nome"
       }
     },
     "PoiSuggestions": {

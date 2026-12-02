@@ -13,6 +13,13 @@
  * A stop whose description the author accepted from the AI help of the app carries the tag "Texto
  * com ajuda da IA" (#1394, BR-ROTA-009 item 2), for the curator only.
  *
+ * A route drawn on the map of the places portal (`origin` `map`, #1417, contract
+ * `portal-roteiros.md` §9) says so in the header; its line is the routing engine's, drawn as "pelas
+ * ruas", and its own points are annotation stops named "Ponto próprio". Every annotation stop says
+ * what the approval does with it (`approvalFate`, BR-ROTA-009 item 1 and 1.e): becomes a POI,
+ * becomes a place, plays at a linked place, or nothing. Approving and refusing are the same for
+ * every origin.
+ *
  * An author who publishes for a partner carries the badge "Parceiro" in the queue and in the header,
  * with the link to the record (#1261, `docs/design/spec-tuggi-do-parceiro-onda-2-2026-11.md` §2.2).
  *
@@ -24,7 +31,7 @@
 import { useCallback, useEffect, useState, type ReactNode, type RefObject } from 'react'
 import Link from 'next/link'
 import { CheckCircle, Inbox, Info, MessageCircle, RefreshCw } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useFormatter, useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { CELL, DIM, DenseTableScroller, HEAD_SOLO, HEAD_SOLO_NUM, ROW_HEAD } from '@/components/ui/dense-table'
@@ -54,7 +61,7 @@ import { useDialogShell } from '@/lib/hooks/use-dialog-shell'
 import { formatDate } from '@/lib/contract/snapshot'
 import { appUserLabel } from '@/lib/format/user-identity'
 import { partnerBrandHref } from '@/lib/partner-brand/brand'
-import { canPromote, type QueueItem } from '@/lib/routes/route-revisions'
+import { approvalFate, canPromote, MAP_ORIGIN, type ApprovalFate, type QueueItem, type RevisionContent, type RevisionStop } from '@/lib/routes/route-revisions'
 import type { RevisionDetail } from '@/lib/services/route-revision-service'
 import { RejectForm } from './RejectForm'
 import { PromoteForm, type PromoteValues } from './PromoteForm'
@@ -123,6 +130,46 @@ function PhotoBadge({ verdict, check }: { verdict?: PhotoVerdict; check: PhotoCh
   return <span className="text-[10px] text-green-800 dark:text-green-400">{t('photo_clean')}</span>
 }
 
+const FATE_CLASS: Record<Exclude<ApprovalFate, 'tuggi_poi'>, string> = {
+  creates_poi: CHANGE_CLASS.added,
+  creates_place: CHANGE_CLASS.added,
+  links: CHANGE_CLASS.moved,
+  keeps: CHANGE_CLASS.same,
+  none: CHANGE_CLASS.same,
+}
+
+/** What the approval does with an annotation stop, in one tag (#1417, BR-ROTA-009 item 1 and 1.e). */
+function FateTag({ fate, stop }: { fate: ApprovalFate; stop: RevisionStop }) {
+  const t = useTranslations('Pages.RouteReview.on_approval')
+  if (fate === 'tuggi_poi') return null
+  const key = fate === 'none' ? (stop.point_type === 'establishment' ? 'none_place' : 'none_poi') : fate
+  return <span className={`rounded px-1.5 text-[10px] font-bold ${FATE_CLASS[fate]}`}>{t(key)}</span>
+}
+
+/** "Atração" or "Estabelecimento · Café" of an annotation stop; an unknown value shows as stored. */
+function PointTypeTag({ stop }: { stop: RevisionStop }) {
+  const t = useTranslations('Pages.RouteReview')
+  if (!stop.point_type) return null
+  const type = t(`point_types.${stop.point_type}`)
+  const est = stop.establishment_type
+  const estLabel = est && t.has(`establishment_types.${est}`) ? t(`establishment_types.${est}`) : est
+  return <span className="text-[10px] font-semibold text-gray-600 dark:text-gray-400">{estLabel ? `${type} · ${estLabel}` : type}</span>
+}
+
+/** "A pé · 1,8 km · 25 min" of a version that carries the measures of its line. */
+function RouteMeasure({ revision }: { revision: RevisionContent }) {
+  const t = useTranslations('Pages.RouteReview')
+  const editor = useTranslations('CustomRoutes.editor')
+  const format = useFormatter()
+  const mode = revision.travel_mode
+  const parts: string[] = []
+  if (mode) parts.push(editor.has(`travel_mode_${mode}`) ? editor(`travel_mode_${mode}`) : mode)
+  if (typeof revision.distance_m === 'number') parts.push(t('measure_km', { km: format.number(revision.distance_m / 1000, { maximumFractionDigits: 1 }) }))
+  if (typeof revision.duration_s === 'number') parts.push(t('measure_min', { minutes: Math.max(1, Math.round(revision.duration_s / 60)) }))
+  if (parts.length === 0) return null
+  return <p className="mb-2 text-xs text-gray-600 dark:text-gray-400">{parts.join(' · ')}</p>
+}
+
 /** One version under review, without fetching: what the curator reads and the two decisions. */
 export function RevisionReview({ item, detail, photoCheck, busy, notice, onApprove, onReject, onPromote }: RevisionReviewProps) {
   const t = useTranslations('Pages.RouteReview')
@@ -131,6 +178,12 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
   const partner = item.author_partner ?? null
   const changeOf = new Map(diff.stops.map((s) => [`${s.kind}:${s.ref}`, s.change]))
   const removed = diff.stops.filter((s) => s.change === 'removed')
+  const isMap = revision.origin === MAP_ORIGIN
+  const fates = revision.stops.map((s) => approvalFate(s, detail.promoted[s.ref]))
+  const bornPois = fates.filter((f) => f === 'creates_poi').length
+  const bornPlaces = fates.filter((f) => f === 'creates_place').length
+  const hasAnnotations = revision.stops.some((s) => s.kind === 'annotation')
+  const cover = revision.cover_photo_key
 
   return (
     <div className="space-y-6">
@@ -150,7 +203,17 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
           ·{' '}
           {item.live_revision_no ? t('edit_of', { no: item.live_revision_no }) : t('first_submission')} ·{' '}
           {t('version', { no: revision.revision_no })} · {formatDate(revision.submitted_at)}
+          {isMap && (
+            <>
+              {' '}· <span className="rounded bg-blue-100 px-1 text-[10px] font-bold text-blue-900">{t('origin.map')}</span>
+            </>
+          )}
         </p>
+        {isMap && (
+          <p className="mt-2 flex items-start gap-2 rounded-md bg-gray-50 px-3 py-2 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">
+            <Info size={14} className="mt-0.5 shrink-0" aria-hidden /> {t('origin.map_note')}
+          </p>
+        )}
         {partner && (
           <p className="mt-2 flex items-start gap-2 rounded-md bg-blue-50 px-3 py-2 text-xs text-blue-900">
             <Info size={14} className="mt-0.5 shrink-0" aria-hidden /> {t('partner.what_changes')}
@@ -162,6 +225,19 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
           <p className="mt-2 text-sm italic text-gray-500 dark:text-gray-400">{t('no_description')}</p>
         )}
         <RouteGoodFor values={revision.good_for} />
+        {cover && (
+          <figure className="mt-3 w-40">
+            {detail.photoUrls[cover] ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={detail.photoUrls[cover]} alt={t('cover_alt')} className="h-28 w-40 rounded object-cover" />
+            ) : (
+              <div className="flex h-28 w-40 items-center justify-center rounded bg-gray-100 text-[10px] text-gray-500 dark:bg-gray-800 dark:text-gray-400">{t('photo_unavailable')}</div>
+            )}
+            <figcaption className="text-[10px] text-gray-600 dark:text-gray-400">
+              {t('cover_title')} · <PhotoBadge verdict={photoCheck.state === 'done' ? photoCheck.byKey[cover] : undefined} check={photoCheck} />
+            </figcaption>
+          </figure>
+        )}
         {(revision.filter_flag_reason || item.report_count > 0) && (
           <p className="mt-2 flex flex-wrap gap-2 text-xs">
             {revision.filter_flag_reason && (
@@ -175,7 +251,8 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
 
       <section aria-labelledby="rr-map" className={SECTION_CARD}>
         <h3 id="rr-map" className={SECTION_TITLE}>{t('map_title')}</h3>
-        <RevisionMap line={detail.line} segments={revision.uncovered_segments} stops={revision.stops} />
+        <RouteMeasure revision={revision} />
+        <RevisionMap line={detail.line} segments={revision.uncovered_segments} stops={revision.stops} routed={isMap} />
       </section>
 
       <section aria-labelledby="rr-diff" className={SECTION_CARD}>
@@ -208,18 +285,26 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
 
       <section aria-labelledby="rr-stops" className={SECTION_CARD}>
         <h3 id="rr-stops" className={SECTION_TITLE}>{t('stops_title')}</h3>
+        {hasAnnotations && (
+          <p className="mb-2 text-xs font-semibold text-gray-700 dark:text-gray-300">{t('on_approval.summary', { pois: bornPois, places: bornPlaces })}</p>
+        )}
         <ol className="divide-y divide-gray-100 dark:divide-gray-800">
           {revision.stops.map((s, i) => {
             const change = changeOf.get(`${s.kind}:${s.ref}`) ?? 'same'
             const promotedId = detail.promoted[s.ref]
+            const fate = fates[i]
+            const establishment = s.point_type === 'establishment'
             return (
               <li key={`${s.kind}:${s.ref}`} className="p-3">
                 <div className="flex items-start gap-2">
                   <span className="w-6 shrink-0 text-right text-xs font-bold tabular-nums text-gray-500 dark:text-gray-400">{i + 1}</span>
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-2 text-sm">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">{s.kind === 'annotation' ? t('annotation') : t('story')}</span>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">{s.kind === 'annotation' ? (isMap ? t('own_point') : t('annotation')) : t('story')}</span>
                       <span className="font-semibold text-gray-900 dark:text-white">{s.title ?? t('no_text')}</span>
+                      <PointTypeTag stop={s} />
+                      {/* An attraction already promoted says so where "Virar POI" would be. */}
+                      {!(fate === 'keeps' && !establishment) && <FateTag fate={fate} stop={s} />}
                       {!diff.first && change !== 'same' && <span className={`rounded px-1.5 text-[10px] font-bold ${CHANGE_CLASS[change]}`}>{t(`changes.${change}`)}</span>}
                       {s.description_ai_assisted && <span className={`rounded px-1.5 text-[10px] font-bold ${CHANGE_CLASS.same}`}>{t('ai_assisted')}</span>}
                     </p>
@@ -240,7 +325,8 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
                         ))}
                       </div>
                     )}
-                    {s.kind === 'annotation' && (
+                    {/* An establishment becomes a place at the approval, never a POI by hand (BR-ROTA-009 item 1.e). */}
+                    {s.kind === 'annotation' && !establishment && (
                       <div className="mt-2">
                         {promotedId ? (
                           <span className="text-xs font-semibold text-green-800 dark:text-green-400">{t('promote.already')}</span>

@@ -2720,6 +2720,38 @@
             "high": "Busy"
           }
         }
+      },
+      "origin": {
+        "map": "Made on the portal map",
+        "map_note": "Route built on the map of the Places portal. The line comes from the routing engine, along the streets. Own points have no recorded time or trip."
+      },
+      "own_point": "Own point",
+      "map_routed": "Along the streets",
+      "measure_km": "{km} km",
+      "measure_min": "{minutes} min",
+      "cover_title": "Cover",
+      "cover_alt": "Route cover",
+      "point_types": {
+        "attraction": "Attraction",
+        "establishment": "Establishment"
+      },
+      "establishment_types": {
+        "restaurant": "Restaurant",
+        "bar": "Bar",
+        "cafe": "Café",
+        "shop": "Shop",
+        "hotel": "Hotel",
+        "guesthouse": "Guesthouse",
+        "service": "Service"
+      },
+      "on_approval": {
+        "summary": "On approval: {pois, plural, =0 {no point becomes a POI} one {# point becomes a POI} other {# points become POIs}} and {places, plural, =0 {none becomes a place} one {# becomes a place} other {# become places}}.",
+        "creates_poi": "Becomes a POI on approval",
+        "creates_place": "Becomes a place on approval",
+        "links": "Plays at a place already live",
+        "keeps": "Already a place",
+        "none_poi": "No POI: no text",
+        "none_place": "No place: no name"
       }
     },
     "PoiSuggestions": {

@@ -92,6 +92,19 @@ export interface RevisionStop {
    * absent (a story stop, a version sent before #1394) reads as false.
    */
   description_ai_assisted?: boolean
+  /**
+   * The type of an annotation stop (BR-ROTA-008 item 4.c): `establishment` becomes a place at the
+   * approval, `attraction` a POI (BR-ROTA-009 item 1.e). `null` on a story stop and on a version
+   * sent before the type, which the approval reads as an attraction.
+   */
+  point_type?: 'attraction' | 'establishment' | null
+  /** `restaurant`, `cafe`... of an establishment that has one; shown as stored when unknown. */
+  establishment_type?: string | null
+  /**
+   * The stop carries a link to a place already on the air (`linked_origin` creator or curator, #1337):
+   * the approval links it instead of creating a place, while the link holds.
+   */
+  linked?: boolean
 }
 
 /**
@@ -161,10 +174,25 @@ export interface RevisionContent {
   submitted_at: string
   /** "Bom para quem" of the whole route, from `route_metadata.good_for` (#1325); `[]` when never said. */
   good_for: string[]
+  /**
+   * Where the version came from, `route_metadata.source_kind`: `map` is a route drawn on the map of
+   * the places portal (#1414, contract `portal-roteiros.md` §9), whose line is the routing engine's
+   * and whose own points are annotation stops with no time nor trip. `null` when the version does
+   * not say (a diary or trip version sent before #1414).
+   */
+  origin?: string | null
+  /** `car`, `walk` or `bike` (BR-ROTA-001); `null` when the version has none. */
+  travel_mode?: string | null
+  /** Meters and seconds of the line, `route_metadata.distance` and `.duration`; `null` when absent. */
+  distance_m?: number | null
+  duration_s?: number | null
 }
 
 export const REVISION_COLUMNS =
-  'id, route_id, revision_no, state, name, description, visibility, cover_photo_key, stops, uncovered_segments, linestring, filter_flag_reason, submitted_at, route_metadata'
+  'id, route_id, revision_no, state, name, description, visibility, cover_photo_key, stops, uncovered_segments, linestring, filter_flag_reason, submitted_at, route_metadata, travel_mode'
+
+/** A route drawn on the map of the places portal (#1414): `route_metadata.source_kind = 'map'`. */
+export const MAP_ORIGIN = 'map'
 
 /** BR-ROTA-008 item 7: a join between two trips of 2,000 m or more, as the server stored it. */
 export interface UncoveredSegment {
@@ -181,6 +209,8 @@ export function normalizeStops(raw: unknown): RevisionStop[] {
   const out: RevisionStop[] = []
   for (const s of raw as Record<string, unknown>[]) {
     if (!s || (s.kind !== 'annotation' && s.kind !== 'poi') || typeof s.ref !== 'string') continue
+    const annotation = s.kind === 'annotation'
+    const pointType = annotation && (s.point_type === 'attraction' || s.point_type === 'establishment') ? s.point_type : null
     out.push({
       kind: s.kind,
       ref: s.ref,
@@ -191,7 +221,11 @@ export function normalizeStops(raw: unknown): RevisionStop[] {
       at: str(s.at),
       photo_keys: Array.isArray(s.photo_keys) ? (s.photo_keys as unknown[]).filter((k): k is string => typeof k === 'string') : [],
       place_details: normalizePlaceDetails(s.place_details),
-      description_ai_assisted: s.kind === 'annotation' && s.description_ai_assisted === true,
+      description_ai_assisted: annotation && s.description_ai_assisted === true,
+      point_type: pointType,
+      establishment_type: pointType === 'establishment' ? str(s.establishment_type) : null,
+      linked: pointType === 'establishment' && (s.linked_origin === 'creator' || s.linked_origin === 'curator')
+        && isUuid(s.linked_attraction_id),
     })
   }
   return out
@@ -204,8 +238,12 @@ export function normalizeSegments(raw: unknown): UncoveredSegment[] {
     .filter((s): s is UncoveredSegment => s.from_index !== null && s.to_index !== null && s.meters !== null)
 }
 
+const metaOf = (routeMetadata: unknown): Record<string, unknown> =>
+  routeMetadata && typeof routeMetadata === 'object' && !Array.isArray(routeMetadata) ? (routeMetadata as Record<string, unknown>) : {}
+
 /** A database row of `core.custom_route_revisions` as the review uses it. */
 export function toRevisionContent(row: Record<string, unknown>): RevisionContent {
+  const meta = metaOf(row.route_metadata)
   return {
     id: String(row.id),
     route_id: String(row.route_id),
@@ -220,6 +258,10 @@ export function toRevisionContent(row: Record<string, unknown>): RevisionContent
     filter_flag_reason: str(row.filter_flag_reason),
     submitted_at: String(row.submitted_at ?? ''),
     good_for: goodForOf(row.route_metadata),
+    origin: str(meta.source_kind),
+    travel_mode: str(row.travel_mode),
+    distance_m: num(meta.distance),
+    duration_s: num(meta.duration),
   }
 }
 
@@ -428,9 +470,43 @@ export function parsePromotion(body: unknown): { ok: true; input: PromotionInput
   return { ok: true, input: { annotationId: b.annotationId, ...fields.fields, photoKey: (b.photoKey as string | null | undefined) ?? null } }
 }
 
-/** Whether an annotation can become a POI: it needs the author's text (BR-ROTA-009, edge case). */
-export function canPromote(stop: Pick<RevisionStop, 'kind' | 'title' | 'description'>): boolean {
-  return stop.kind === 'annotation' && Boolean(stop.title || stop.description)
+/**
+ * Whether the curator can turn an annotation into a POI by hand: it needs the author's text
+ * (BR-ROTA-009, edge case), and an establishment becomes a place at the approval, never a POI
+ * (BR-ROTA-009 item 1.e; `core.promote_annotation_to_poi` refuses it with TGW22).
+ */
+export function canPromote(stop: Pick<RevisionStop, 'kind' | 'title' | 'description' | 'point_type'>): boolean {
+  return stop.kind === 'annotation' && stop.point_type !== 'establishment' && Boolean(stop.title || stop.description)
+}
+
+/**
+ * What approving the version does with a stop, so the curator knows before deciding (#1417):
+ *
+ * - `tuggi_poi`: a POI of the Tuggi already on the air; nothing is born.
+ * - `keeps`: the annotation became a POI or a place before; it stands as it is.
+ * - `creates_poi`: an attraction with text becomes a narrated POI (BR-ROTA-009 item 1).
+ * - `creates_place`: an establishment with its name becomes a place (BR-ROTA-009 item 1.e).
+ * - `links`: an establishment linked to a place on the air plays there; nothing is born, while the
+ *   link holds (the database checks it at the approval, `core.route_stop_link_target`).
+ * - `none`: no text (an attraction) or no name (an establishment); nothing is born.
+ *
+ * Only what the screen says: the approval decides in the database
+ * (`core.publish_route_annotations_as_pois`), and this reads the same fields it reads.
+ */
+export type ApprovalFate = 'tuggi_poi' | 'keeps' | 'creates_poi' | 'creates_place' | 'links' | 'none'
+
+export function approvalFate(
+  stop: Pick<RevisionStop, 'kind' | 'title' | 'description' | 'point_type' | 'linked'>,
+  promotedId: string | null | undefined,
+): ApprovalFate {
+  if (stop.kind === 'poi') return 'tuggi_poi'
+  if (promotedId) return 'keeps'
+  const title = stop.title?.trim() ?? ''
+  if (stop.point_type === 'establishment') {
+    if (!title) return 'none'
+    return stop.linked ? 'links' : 'creates_place'
+  }
+  return title || stop.description?.trim() ? 'creates_poi' : 'none'
 }
 
 /**
