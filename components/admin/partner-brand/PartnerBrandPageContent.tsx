@@ -6,8 +6,9 @@
  *
  * - Logos to decide (BR-B2B-070 item 2): nothing of the partner reaches the tourist before a human
  *   approves it here.
- * - Place suggestions to answer (#1261, BR-B2B-073 item 3.b), under the logos: link to a POI,
- *   create it, or refuse with a reason (`PlaceSuggestionQueue`).
+ * - Place suggestions (#1261, BR-B2B-073 item 3.b) are hidden since #1412 (epic #1411): the
+ *   partner's picks left the portal menu, so the queue left this rail. `PlaceSuggestionQueue` and
+ *   `/api/admin/partner-brand/suggestions` stay; bringing it back is one entry in `SECTIONS`.
  * - The brand term in days (item 7) and the three switches (item 4 and the gift per platform). The
  *   writes go to the routes that already own them: `/api/admin/reward-settings` and
  *   `/api/admin/trip-reminder/switches`; this page only names the keys of this product.
@@ -66,16 +67,15 @@ import {
 } from '@/lib/partner-brand/brand'
 import { parseRewardValue, validateRewardValue } from '@/lib/rewards/settings'
 import { PendingLogoCard } from './PendingLogoCard'
-import { PlaceSuggestionQueue, type QueueNotice } from './PlaceSuggestionQueue'
+import type { QueueNotice } from './PlaceSuggestionQueue'
 import { usePartnerBrandErrorText } from './usePartnerBrandErrorText'
 
-/** The sections of the rail, in the order of the work: the two queues first, then the settings. */
-const SECTIONS = ['logos', 'suggestions', 'settings', 'packages'] as const
+/** The sections of the rail, in the order of the work: the queue first, then the settings. */
+const SECTIONS = ['logos', 'settings', 'packages'] as const
 type Section = (typeof SECTIONS)[number]
 /** The title of each section, the one its block had when the four were stacked. */
 const SECTION_TITLE_KEY: Record<Section, string> = {
   logos: 'logo.queueTitle',
-  suggestions: 'suggestions.queueTitle',
   settings: 'settingsTitle',
   packages: 'packages.title',
 }
@@ -222,13 +222,6 @@ export function PartnerBrandPageContent() {
                   ))}
                 </ul>
               )}
-            </section>
-          )}
-
-          {section === 'suggestions' && (
-            <section aria-labelledby={headingId('suggestions')} className="space-y-3">
-              <p className="text-sm text-gray-600 dark:text-gray-400">{t('suggestions.queueIntro')}</p>
-              <PlaceSuggestionQueue onNotice={setNotice} />
             </section>
           )}
 

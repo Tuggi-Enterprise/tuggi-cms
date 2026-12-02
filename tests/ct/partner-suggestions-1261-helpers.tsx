@@ -7,6 +7,7 @@ import { NextIntlClientProvider } from 'next-intl'
 import ptMessages from '@/messages/pt.json'
 import { PartnerBrandPageContent } from '@/components/admin/partner-brand/PartnerBrandPageContent'
 import { BrandTab } from '@/components/admin/clients/tabs/BrandTab'
+import { PlaceSuggestionQueue } from '@/components/admin/partner-brand/PlaceSuggestionQueue'
 import { RouteReviewPageContent } from '@/components/admin/route-review/RouteReviewPageContent'
 
 // `RevisionMap` reads `process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`, which the CT Vite config does
@@ -21,6 +22,15 @@ export function PartnerBrandPageHost() {
   return (
     <NextIntlClientProvider locale="pt" messages={messages} timeZone="America/Sao_Paulo">
       <PartnerBrandPageContent />
+    </NextIntlClientProvider>
+  )
+}
+
+/** The queue alone: no page reaches it since #1412, and the component stays proven. */
+export function PlaceSuggestionQueueHost({ clientId }: { clientId?: string }) {
+  return (
+    <NextIntlClientProvider locale="pt" messages={messages} timeZone="America/Sao_Paulo">
+      <PlaceSuggestionQueue clientId={clientId} />
     </NextIntlClientProvider>
   )
 }

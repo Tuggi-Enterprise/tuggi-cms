@@ -1,10 +1,12 @@
 'use client'
 
 /**
- * The queue of the partners' place suggestions (#1261, BR-B2B-073 item 3.b). Two doors to the same
- * queue, as the logos: /admin/partner-brand (every partner, under the logos) and the Marca tab of the
- * client record (`clientId`, that partner only). The host owns the heading; this owns loading,
- * empty, the cards and the sentence of each answer (`onNotice`, or its own `role="status"`).
+ * The queue of the partners' place suggestions (#1261, BR-B2B-073 item 3.b). No door today: #1412
+ * (epic #1411) took it off /admin/partner-brand and the Marca tab of the client record, with the
+ * partner's picks hidden in the portal. The component stays tested so either door can come back:
+ * every partner when `clientId` is absent, that partner only otherwise. The host owns the heading;
+ * this owns loading, empty, the cards and the sentence of each answer (`onNotice`, or its own
+ * `role="status"`).
  */
 
 import { useCallback, useEffect, useState } from 'react'

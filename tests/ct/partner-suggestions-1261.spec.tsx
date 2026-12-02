@@ -7,20 +7,17 @@
  * este" sends `link` with that POI; "Criar o ponto" sends the fields with the partner's name already
  * filled; a refusal without a reason never leaves the browser, and one with a reason travels as
  * written (BR-B2B-073 item 3.b); only one form shows at a time and switching keeps the text; TGB86
- * reads as the sentence and the queue reloads; the Marca tab reads only its partner; the route review
+ * reads as the sentence and the queue reloads; the queue of one partner reads only it; the route review
  * shows the badge "Parceiro" in the queue and in the header, with the link to the record, and the
  * "Contado por" line before "Virar POI" (item 7.b and 8).
+ * Since #1412 (epic #1411) no page opens the queue: the rail of /admin/partner-brand and the Marca tab
+ * no longer show it, so the queue is mounted alone and a test pins that both doors stay closed.
  * Set CT_SHOTS=<folder> to also write the 390 and 1440 px captures.
  */
 
 import { test, expect } from '@playwright/experimental-ct-react'
 import type { Locator, Page, Route } from '@playwright/test'
-import { BrandTabHost, PartnerBrandPageHost, RouteReviewHost } from './partner-suggestions-1261-helpers'
-
-/** The page shows one section at a time since #1320 (padrao-paginas-cms 5): open the queue from the rail. */
-async function openSuggestions(c: Locator) {
-  await c.getByRole('button', { name: 'Sugestões de local' }).click()
-}
+import { BrandTabHost, PartnerBrandPageHost, PlaceSuggestionQueueHost, RouteReviewHost } from './partner-suggestions-1261-helpers'
 
 const CLIENT_ID = 'cccccccc-1111-4222-8333-444444444444'
 const OTHER_CLIENT = 'dddddddd-1111-4222-8333-444444444444'
@@ -101,9 +98,7 @@ const card = (c: Locator, id: string) => c.locator(`[data-suggestion="${id}"]`)
 test('#1261 BR-B2B-073 item 3.b: each suggestion shows what the partner sent beside the POIs near the pin, and links to one', async ({ mount, page }) => {
   await stubBrand(page)
   const s = await stubSuggestions(page)
-  const c = await mount(<PartnerBrandPageHost />)
-  await openSuggestions(c)
-  await expect(c.getByRole('heading', { name: 'Sugestões de local' })).toBeVisible()
+  const c = await mount(<PlaceSuggestionQueueHost />)
   const first = card(c, S1)
   await expect(first.getByRole('link', { name: 'Hotel Mar Azul' })).toHaveAttribute('href', `/admin/clients?clientId=${CLIENT_ID}&tab=brand`)
   await expect(first.getByText('Quiosque do Tonho', { exact: true })).toBeVisible()
@@ -125,8 +120,7 @@ test('#1261 BR-B2B-073 item 3.b: each suggestion shows what the partner sent bes
 test('#1261 BR-B2B-073 item 3.b: "Criar o ponto" sends the fields with the name the partner sent', async ({ mount, page }) => {
   await stubBrand(page)
   const s = await stubSuggestions(page, { decision: (r) => json(r, { decision: { status: 'created' }, attraction_id: POI }) })
-  const c = await mount(<PartnerBrandPageHost />)
-  await openSuggestions(c)
+  const c = await mount(<PlaceSuggestionQueueHost />)
   const first = card(c, S1)
   await first.getByRole('button', { name: 'Criar o ponto' }).click()
   await expect(first.getByLabel('Nome')).toHaveValue('Quiosque do Tonho')
@@ -145,8 +139,7 @@ test('#1261 BR-B2B-073 item 3.b: "Criar o ponto" sends the fields with the name 
 test('#1261 BR-B2B-073 item 3.b: a refusal without a reason never leaves the browser; with one it travels as written; switching forms keeps it', async ({ mount, page }) => {
   await stubBrand(page)
   const s = await stubSuggestions(page)
-  const c = await mount(<PartnerBrandPageHost />)
-  await openSuggestions(c)
+  const c = await mount(<PlaceSuggestionQueueHost />)
   const first = card(c, S1)
   await first.getByRole('button', { name: 'Recusar', exact: true }).click()
   await expect(first.getByRole('button', { name: 'Recusar sugestão' })).toBeDisabled()
@@ -168,8 +161,7 @@ test('#1261 BR-B2B-073 item 3.b: a refusal without a reason never leaves the bro
 test('#1261: TGB86 (answered or cancelled meanwhile) reads as the sentence and the queue reloads', async ({ mount, page }) => {
   await stubBrand(page)
   const s = await stubSuggestions(page, { decision: (r) => json(r, { error: { code: 'suggestion_not_pending' } }, 409) })
-  const c = await mount(<PartnerBrandPageHost />)
-  await openSuggestions(c)
+  const c = await mount(<PlaceSuggestionQueueHost />)
   await expect(card(c, S1)).toBeVisible()
   const before = s.reads.length
   await card(c, S1).getByRole('button', { name: 'Ligar a Praia do Forte' }).click()
@@ -177,7 +169,15 @@ test('#1261: TGB86 (answered or cancelled meanwhile) reads as the sentence and t
   await expect.poll(() => s.reads.length).toBeGreaterThan(before)
 })
 
-test('#1261: the Marca tab of the record reads only the suggestions of its partner, and ties its route partner', async ({ mount, page }) => {
+test('#1261: the queue of one partner reads only the suggestions of that partner', async ({ mount, page }) => {
+  const s = await stubSuggestions(page)
+  const c = await mount(<PlaceSuggestionQueueHost clientId={OTHER_CLIENT} />)
+  await expect(card(c, S2)).toBeVisible()
+  await expect(card(c, S1)).toHaveCount(0)
+  expect(s.reads).toContain(`?client_id=${OTHER_CLIENT}`)
+})
+
+test('#1412: no door opens the suggestion queue, and the Marca tab still ties its route partner (#1261 item 6)', async ({ mount, page }) => {
   await stubBrand(page)
   const s = await stubSuggestions(page)
   const patches: unknown[] = []
@@ -194,15 +194,19 @@ test('#1261: the Marca tab of the record reads only the suggestions of its partn
       ],
     })
   })
-  const c = await mount(<BrandTabHost clientId={OTHER_CLIENT} />)
-  await expect(card(c, S2)).toBeVisible()
-  await expect(card(c, S1)).toHaveCount(0)
-  expect(s.reads).toContain(`?client_id=${OTHER_CLIENT}`)
-  await expect(c.getByRole('option', { name: 'Hotel Mar Azul (ligado a outro parceiro)' })).toBeDisabled()
+  const tab = await mount(<BrandTabHost clientId={OTHER_CLIENT} />)
+  await expect(tab.getByRole('option', { name: 'Hotel Mar Azul (ligado a outro parceiro)' })).toBeDisabled()
+  await expect(tab.getByText('Sugestões de local')).toHaveCount(0)
   await shoot(page, 'c01-brand-tab')
-  await c.getByLabel('Parceiro de roteiro').selectOption('rp-2')
+  await tab.getByLabel('Parceiro de roteiro').selectOption('rp-2')
   await expect.poll(() => patches.length).toBe(1)
   expect(patches[0]).toEqual({ id: 'rp-2', client_id: OTHER_CLIENT })
+  await tab.unmount()
+
+  const pageHost = await mount(<PartnerBrandPageHost />)
+  await expect(pageHost.getByRole('button', { name: /Logos para aprovar/ })).toBeVisible()
+  await expect(pageHost.getByRole('button', { name: 'Sugestões de local' })).toHaveCount(0)
+  expect(s.reads).toHaveLength(0)
 })
 
 // ─── Route review ────────────────────────────────────────────────────────────────────────────
