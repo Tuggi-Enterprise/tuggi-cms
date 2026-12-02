@@ -221,6 +221,14 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitConfig> = {
     windowSeconds: 3600,
   },
 
+  // One OSRM or Valhalla call per edit of a route in the partner portal (#1417): adding, moving or
+  // reordering a stop redraws the line. 120 an hour covers a long writing session of a route with
+  // thirty stops and stops a client stuck in a loop; the public servers are fair use.
+  'route-preview': {
+    maxRequests: 120,
+    windowSeconds: 3600,
+  },
+
   // Extração de imagens (menos cara mas ainda significativa)
   'extract-iphan-images': {
     maxRequests: 10,
