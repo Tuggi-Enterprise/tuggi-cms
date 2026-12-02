@@ -3,7 +3,11 @@
 // The one way a diary photo gets its row. The app uploads the object to the private bucket
 // `travel-diary-photos`, then calls here; this function screens the object with Google Cloud
 // Vision SafeSearch (the rule of `_shared/photo-moderation.ts`) and only a clean photo reaches
-// `drive.add_annotation_photo_as`, which only the service role may execute. An improper photo is
+// `drive.add_annotation_photo_as` (a stop photo, body with `annotationId`) or
+// `drive.add_diary_cover_photo_as` (the diary's own cover, body with `diaryId`, #1393), which only
+// the service role may execute. Exactly one of the two ids. The cover replaces the previous one:
+// the RPC answers the replaced keys and this function deletes them from the bucket; a failed delete
+// is logged by count only and the object stays for the orphan sweep. An improper photo is
 // deleted from the bucket and never registered (BR-ROTA-008 item 4). The time read right before the
 // object is read goes to the RPC as `p_screened_at`, and the database refuses (TGW16) an object
 // written after it, so bytes swapped during the provider call are never registered. The provider down, the bucket
@@ -17,8 +21,8 @@
 // key (which carries the user id), the user id or the provider answer goes to the log: the status
 // and the outcome only.
 //
-// Deploy: supabase functions deploy register-diary-photo (verify_jwt stays on), after the migration
-// that creates `drive.add_annotation_photo_as`.
+// Deploy: supabase functions deploy register-diary-photo (verify_jwt stays on), after the migrations
+// that create `drive.add_annotation_photo_as` and `drive.add_diary_cover_photo_as`.
 
 import { createAdminClient } from '../_shared/supabase-client.ts';
 import { isOwnMachineKey } from '../_shared/auth-middleware.ts';
@@ -92,6 +96,30 @@ Deno.serve(async (req) => {
       const row = (Array.isArray(data) ? data[0] : data) as { photo_id?: unknown; created?: unknown } | null;
       if (!row || typeof row.photo_id !== 'string') return { ok: false, code: null };
       return { ok: true, photoId: row.photo_id, created: row.created === true };
+    },
+    registerCover: async (uid, photo, screenedAt) => {
+      const { data, error } = await db.schema('drive').rpc('add_diary_cover_photo_as', {
+        p_user_id: uid,
+        p_photo_id: photo.photoId,
+        p_diary_id: photo.diaryId,
+        p_storage_key: photo.storageKey,
+        p_taken_at: photo.takenAt,
+        p_screened_at: screenedAt,
+      });
+      if (error) return { ok: false, code: typeof error.code === 'string' ? error.code : null };
+      const row = (Array.isArray(data) ? data[0] : data) as
+        | { photo_id?: unknown; created?: unknown; replaced_storage_keys?: unknown }
+        | null;
+      if (!row || typeof row.photo_id !== 'string') return { ok: false, code: null };
+      const replaced = Array.isArray(row.replaced_storage_keys)
+        ? row.replaced_storage_keys.filter((k): k is string => typeof k === 'string')
+        : [];
+      return { ok: true, photoId: row.photo_id, created: row.created === true, replacedStorageKeys: replaced };
+    },
+    removeReplaced: async (keys) => {
+      const { error } = await db.storage.from(DIARY_PHOTO_BUCKET).remove(keys);
+      if (error) console.warn(`[${FUNCTION_NAME}] replaced_remove_failed count=${keys.length}`);
+      return !error;
     },
   });
 
