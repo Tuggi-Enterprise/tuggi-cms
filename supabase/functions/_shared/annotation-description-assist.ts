@@ -53,7 +53,12 @@ const NEARBY_TEXT_MAX_CHARS = 1200;
 
 /** Room for the low thinking level of the model plus 500 characters of any script. */
 export const ASSIST_MAX_OUTPUT_TOKENS = 1024;
-export const ASSIST_TEMPERATURE = 0.4;
+/**
+ * The Gemini 3 default. The shared caller always sends a temperature, and Google asks to leave it
+ * at its default on Gemini 3 models (lower values can loop or degrade); sending the default is
+ * the same as not sending it.
+ */
+export const ASSIST_TEMPERATURE = 1.0;
 
 /**
  * The codes of `AUDIO_LANGUAGE_OPTIONS` (tuggi-drive-v2 `src/constants/audioLanguages.ts`), the
