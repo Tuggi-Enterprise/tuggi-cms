@@ -88,11 +88,11 @@ const body = (over: Record<string, unknown> = {}) => ({ waypoints: [A, B, C], tr
 
 async function call(
   payload: unknown,
-  opts: { user?: string | null; token?: string | null; method?: string; ip?: string } = {},
+  opts: { user?: string | null; token?: string | null; method?: string; ip?: string; anonymous?: boolean } = {},
 ): Promise<{ status: number; json: Record<string, unknown> }> {
   sent.length = 0;
   const user = opts.user === undefined ? newUser() : opts.user;
-  scenario.user = user ? { id: user, is_anonymous: false } : null;
+  scenario.user = user ? { id: user, is_anonymous: opts.anonymous === true } : null;
   const token = opts.token === undefined ? tokenOf(user ?? 'nobody') : opts.token;
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (token !== null) headers.authorization = `Bearer ${token}`;
@@ -254,6 +254,13 @@ Deno.test('#1417 401: no token, a token with no user, or our machine key', async
     assertEquals(json, { error: 'unauthorized' });
     assertEquals(sent.length, 0, 'no provider call');
   }
+});
+
+Deno.test('#1417 401: a guest (anonymous) session is refused before any provider, since only the partner portal calls this', async () => {
+  const r = await call(body(), { anonymous: true });
+  assertEquals(r.status, 401);
+  assertEquals(r.json, { error: 'unauthorized' });
+  assertEquals(sent.length, 0);
 });
 
 Deno.test('#1417 404 no_route: OSRM NoRoute, NoSegment or no routes, and a stop snapped more than 2 km away', async () => {

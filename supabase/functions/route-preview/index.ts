@@ -308,7 +308,9 @@ Deno.serve(async (req) => {
   let userId: string | null = null;
   if (token && !isOwnMachineKey(token)) {
     const { data, error } = await createAdminClient().auth.getUser(token);
-    userId = error ? null : data.user?.id ?? null;
+    // Only the partner portal calls this, and it never runs on a guest session: an anonymous
+    // account would let anyone with the publishable key spend our share of the public routers.
+    userId = error || data.user?.is_anonymous ? null : data.user?.id ?? null;
   }
   if (!userId) return done(401, { error: 'unauthorized' }, 'unauthorized');
 
