@@ -58,6 +58,17 @@ export interface QueueItem {
   live_revision_no: number | null
   filter_flag_reason: string | null
   report_count: number
+  /** The partner the author publishes for (#1261); `null` for any other author. Added by the CMS. */
+  author_partner?: AuthorPartner | null
+}
+
+/** The partner record behind an author: the badge, the link to the record and the "Contado por" @. */
+export interface AuthorPartner {
+  client_id: string
+  /** `partner.clients.name`, the trade name. */
+  name: string | null
+  /** The @ of the partner page; `null` when the record has none. */
+  handle: string | null
 }
 
 /** One stop of a version, as `core.resolve_user_route_stops` writes it. */
@@ -70,6 +81,62 @@ export interface RevisionStop {
   lng: number | null
   at: string | null
   photo_keys: string[]
+  /**
+   * "O que tem no local" of an annotation (BR-ROTA-008 item 4.a), only what is known: no `unknown`,
+   * no empty list. `{}` on a story stop and on a version sent before 20261129210000.
+   */
+  place_details: PlaceDetails
+}
+
+/**
+ * The keys and values of `core.place_details_vocabulary()` (db-tuggiApp 20261129210000), the one
+ * list. The CMS keeps no copy of the values: it shows whatever the version carries, and a key or
+ * value it has no label for shows as stored, so nothing reaches the air unread (BR-ROTA-006 item 3).
+ */
+export type PlaceDetailValue = string | string[] | number
+export type PlaceDetails = Record<string, PlaceDetailValue>
+
+/**
+ * Display order of the keys, the order of `core.place_details_vocabulary()`. Only an order: a key
+ * outside it still shows, after these, alphabetically.
+ */
+export const PLACE_DETAIL_ORDER = [
+  'wheelchair_access', 'parking', 'restrooms', 'rest_areas', 'pet_friendly', 'photogenic_rating', 'activities',
+  'tips', 'good_for', 'best_time', 'entrance_fee', 'suggested_minutes', 'crowd_level',
+] as const
+
+/**
+ * BR-ROTA-008 item 4.a: `unknown` is not shown. Drops null, "unknown", blank text and empty lists,
+ * as `core.place_details_known` does; a list keeps only its non blank strings.
+ */
+export function normalizePlaceDetails(raw: unknown): PlaceDetails {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out: PlaceDetails = {}
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value === 'string') {
+      if (value.trim() && value !== 'unknown') out[key] = value
+    } else if (typeof value === 'number') {
+      if (Number.isFinite(value)) out[key] = value
+    } else if (Array.isArray(value)) {
+      const items = value.filter((v): v is string => typeof v === 'string' && v.trim() !== '' && v !== 'unknown')
+      if (items.length > 0) out[key] = items
+    }
+  }
+  return out
+}
+
+/** The known keys of a stop in display order: the vocabulary's first, then any other alphabetically. */
+export function placeDetailEntries(details: PlaceDetails): Array<[string, PlaceDetailValue]> {
+  const order: readonly string[] = PLACE_DETAIL_ORDER
+  const rank = (k: string) => (order.includes(k) ? order.indexOf(k) : order.length)
+  return Object.entries(details).sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
+}
+
+/** `route_metadata.good_for` of a version (BR-ROTA-008 item 4.a, BR-USUARIO-043 item 8); `[]` when never said. */
+export function goodForOf(routeMetadata: unknown): string[] {
+  if (!routeMetadata || typeof routeMetadata !== 'object') return []
+  const raw = (routeMetadata as Record<string, unknown>).good_for
+  return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string' && v.trim() !== '') : []
 }
 
 /** The columns of `core.custom_route_revisions` the review reads. */
@@ -86,10 +153,12 @@ export interface RevisionContent {
   uncovered_segments: UncoveredSegment[]
   filter_flag_reason: string | null
   submitted_at: string
+  /** "Bom para quem" of the whole route, from `route_metadata.good_for` (#1325); `[]` when never said. */
+  good_for: string[]
 }
 
 export const REVISION_COLUMNS =
-  'id, route_id, revision_no, state, name, description, visibility, cover_photo_key, stops, uncovered_segments, linestring, filter_flag_reason, submitted_at'
+  'id, route_id, revision_no, state, name, description, visibility, cover_photo_key, stops, uncovered_segments, linestring, filter_flag_reason, submitted_at, route_metadata'
 
 /** BR-ROTA-008 item 7: a join between two trips of 2,000 m or more, as the server stored it. */
 export interface UncoveredSegment {
@@ -115,6 +184,7 @@ export function normalizeStops(raw: unknown): RevisionStop[] {
       lng: num(s.lng),
       at: str(s.at),
       photo_keys: Array.isArray(s.photo_keys) ? (s.photo_keys as unknown[]).filter((k): k is string => typeof k === 'string') : [],
+      place_details: normalizePlaceDetails(s.place_details),
     })
   }
   return out
@@ -142,6 +212,7 @@ export function toRevisionContent(row: Record<string, unknown>): RevisionContent
     uncovered_segments: normalizeSegments(row.uncovered_segments),
     filter_flag_reason: str(row.filter_flag_reason),
     submitted_at: String(row.submitted_at ?? ''),
+    good_for: goodForOf(row.route_metadata),
   }
 }
 
@@ -225,6 +296,8 @@ export interface RevisionDiff {
 }
 
 const stopKey = (s: Pick<RevisionStop, 'kind' | 'ref'>) => `${s.kind}:${s.ref}`
+/** A changed "o que tem no local", tips included, is an edit the curator has to see (BR-ROTA-006 item 10). */
+const placeDetailsKey = (d: PlaceDetails | undefined) => JSON.stringify(placeDetailEntries(d ?? {}))
 
 /**
  * What changed from the version on the air to the pending one, in the pending order, removed stops
@@ -261,6 +334,7 @@ export function diffRevisions(
     if (!before) return { kind: s.kind, ref: s.ref, title: s.title, change: 'added' as const }
     const edited = before.title !== s.title || before.description !== s.description
       || before.photo_keys.join('|') !== s.photo_keys.join('|')
+      || placeDetailsKey(before.place_details) !== placeDetailsKey(s.place_details)
     if (edited) return { kind: s.kind, ref: s.ref, title: s.title, change: 'edited' as const }
     const moved = keptLive.indexOf(stopKey(s)) !== keptPending.indexOf(stopKey(s))
     return { kind: s.kind, ref: s.ref, title: s.title, change: moved ? 'moved' as const : 'same' as const }
@@ -308,34 +382,43 @@ export interface PromotionInput {
   photoKey: string | null
 }
 
-export type PromotionError =
-  | 'invalid_annotation' | 'name_required' | 'description_required' | 'city_required'
-  | 'country_required' | 'invalid_photo'
+export type PromotionError = 'invalid_annotation' | NewPoiFieldsError | 'invalid_photo'
 
-/** The body of the promotion. The text is the author's, corrected only (BR-ROTA-009 item 2). */
-export function parsePromotion(body: unknown): { ok: true; input: PromotionInput } | { ok: false; error: PromotionError } {
+/** The text of a POI the curator creates: name, description, city and country required, state optional. */
+export interface NewPoiFields {
+  name: string
+  description: string
+  city: string
+  country: string
+  state: string | null
+}
+
+export type NewPoiFieldsError = 'name_required' | 'description_required' | 'city_required' | 'country_required'
+
+/**
+ * The fields of a POI born from the CMS, trimmed. One check for the two doors that create one: the
+ * promotion of an annotation (BR-ROTA-009) and the partner's place suggestion (BR-B2B-073 item 3.b).
+ */
+export function parseNewPoiFields(body: unknown): { ok: true; fields: NewPoiFields } | { ok: false; error: NewPoiFieldsError } {
   const b = (body ?? {}) as Record<string, unknown>
-  if (!isUuid(b.annotationId)) return { ok: false, error: 'invalid_annotation' }
   const t = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
   if (!t(b.name)) return { ok: false, error: 'name_required' }
   if (!t(b.description)) return { ok: false, error: 'description_required' }
   if (!t(b.city)) return { ok: false, error: 'city_required' }
   if (!t(b.country)) return { ok: false, error: 'country_required' }
+  return { ok: true, fields: { name: t(b.name), description: t(b.description), city: t(b.city), country: t(b.country), state: t(b.state) || null } }
+}
+
+/** The body of the promotion. The text is the author's, corrected only (BR-ROTA-009 item 2). */
+export function parsePromotion(body: unknown): { ok: true; input: PromotionInput } | { ok: false; error: PromotionError } {
+  const b = (body ?? {}) as Record<string, unknown>
+  if (!isUuid(b.annotationId)) return { ok: false, error: 'invalid_annotation' }
+  const fields = parseNewPoiFields(b)
+  if (!fields.ok) return fields
   if (b.photoKey !== undefined && b.photoKey !== null && (typeof b.photoKey !== 'string' || !b.photoKey)) {
     return { ok: false, error: 'invalid_photo' }
   }
-  return {
-    ok: true,
-    input: {
-      annotationId: b.annotationId,
-      name: t(b.name),
-      description: t(b.description),
-      city: t(b.city),
-      country: t(b.country),
-      state: t(b.state) || null,
-      photoKey: (b.photoKey as string | null | undefined) ?? null,
-    },
-  }
+  return { ok: true, input: { annotationId: b.annotationId, ...fields.fields, photoKey: (b.photoKey as string | null | undefined) ?? null } }
 }
 
 /** Whether an annotation can become a POI: it needs the author's text (BR-ROTA-009, edge case). */
@@ -361,12 +444,16 @@ export function photoContentType(path: string): string {
   return 'image/jpeg'
 }
 
-/** A POI next to an annotation, nearest first. */
+/** A POI next to an annotation or a suggested pin, nearest first. */
 export interface NearbyPoi {
   id: string
   name: string
   city: string | null
   country: string | null
+  /** `primary_category`, the slug of the catalog. */
+  category: string | null
+  /** `false` while the POI waits for the usual review: linked to a suggestion, it shows off the air. */
+  approved: boolean
   distance_m: number
 }
 

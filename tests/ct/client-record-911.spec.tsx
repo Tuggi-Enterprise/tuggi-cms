@@ -11,8 +11,9 @@
 import { test, expect } from '@playwright/experimental-ct-react'
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { ClientRecordModal, ContractPage, GlobalCouponsList, type AppUserRow } from './client-record-911-helpers'
+import { ClientRecordModal, ClosableClientRecordModal, ContractPage, GlobalCouponsList, type AppUserRow } from './client-record-911-helpers'
 import { contractState, detailInCuration } from './fixtures/partnerships'
+import { axeClean } from './axe-brand-fill'
 
 const CLIENT_ID = 'client-0005'
 
@@ -116,7 +117,9 @@ async function expectNoAxeViolations(page: Page) {
 }
 
 test.describe('#911 §8 — the frame of the record', () => {
-  test('item 1: seven items, in the order of the spec', async ({ mount, page }) => {
+  // Seven in the #911 spec; the eighth, "Marca no app", came with 5b4560cd (#1257, the curation
+  // approves the partner logo) and sits last.
+  test('item 1: eight items, in the order of the spec plus the brand tab', async ({ mount, page }) => {
     await mockRecord(page)
     await mount(<ClientRecordModal clientId={CLIENT_ID} />)
     await expect(sidebar(page).getByRole('button').filter({ hasNotText: 'Salvar' })).toHaveText([
@@ -127,7 +130,16 @@ test.describe('#911 §8 — the frame of the record', () => {
       'Pessoas',
       'Locais',
       'Cupons',
+      'Marca no app',
     ])
+  })
+
+  test('#1320: the icon of the active tab does not pulse (SC 2.2.2, padrao-paginas-cms §0)', async ({ mount, page }) => {
+    await mockRecord(page)
+    await mount(<ClientRecordModal clientId={CLIENT_ID} />)
+    const active = sidebar(page).locator('button[aria-current="page"]')
+    await expect(active).toHaveCount(1)
+    await expect(active.locator('svg')).toHaveCSS('animation-name', 'none')
   })
 
   test('item 2: no visible "Configuração" over the menu; the <aside> is named by it', async ({ mount, page }) => {
@@ -296,14 +308,50 @@ test.describe('#911 §8 — Cupons', () => {
     await expect(main(page).getByText('Só os cupons deste cliente. Os outros estão em Cupons.')).toBeVisible()
   })
 
-  test('the global coupons page is unchanged: heading, search and the table header with no coupon', async ({ mount, page }) => {
+  // #1320 lote 6: with no coupon the global page shows the empty panel of padrao-paginas-cms §1, not
+  // an empty table, and "Novo cupom" sits in the bar. What #911 holds stays: the global page keeps
+  // its heading and its search, and never the sentence of the record.
+  test('the global coupons page is unchanged: heading, search and the main action with no coupon', async ({ mount, page }) => {
     await mockRecord(page)
     await mount(<GlobalCouponsList />)
     await expect(page.getByRole('heading', { name: 'Cupons' })).toBeVisible()
     await expect(page.getByRole('searchbox')).toBeVisible()
-    await expect(page.locator('th').first()).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Novo cupom' })).toBeVisible()
     await expect(page.getByText('Nenhum cupom — crie o primeiro.')).toBeVisible()
     await expect(page.getByText('Nenhum cupom para este cliente.')).toHaveCount(0)
+  })
+})
+
+// #1320 lote 8: the coupon drawer is a record drawer (`RecordShell`) that opens over the client
+// record. One Escape closes only the coupon and gives focus back to "Novo cupom"; the second closes
+// the record. Before the stack in `useDialogShell`, one key closed both.
+test.describe('#1320 — the coupon drawer over the client record', () => {
+  test('Escape closes only the coupon, the second Escape closes the record', async ({ mount, page }) => {
+    await mockRecord(page)
+    await mount(<ClosableClientRecordModal clientId={CLIENT_ID} />)
+    const newCoupon = page.getByRole('button', { name: 'Novo cupom' })
+    await newCoupon.click()
+    const coupon = page.getByRole('dialog', { name: 'Criar cupom' })
+    await expect(coupon).toBeVisible()
+    await expect(coupon.getByRole('button', { name: 'Cancelar' }).first()).toBeFocused()
+
+    await page.keyboard.press('Escape')
+    await expect(coupon).toHaveCount(0)
+    await expect(page.getByRole('dialog')).toHaveCount(1)
+    await expect(newCoupon).toBeFocused()
+
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'record closed' })).toBeVisible()
+  })
+
+  test('the coupon drawer has labelled fields and passes axe once it stops sliding', async ({ mount, page }) => {
+    await mockRecord(page)
+    await mount(<ClosableClientRecordModal clientId={CLIENT_ID} />)
+    await page.getByRole('button', { name: 'Novo cupom' }).click()
+    const coupon = page.getByRole('dialog', { name: 'Criar cupom' })
+    await expect(coupon.getByLabel('Código *')).toBeVisible()
+    await axeClean(page, ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'], '[aria-labelledby="coupon-drawer-title"]')
   })
 })
 

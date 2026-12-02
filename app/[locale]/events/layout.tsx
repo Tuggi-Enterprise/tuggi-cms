@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { useRouter } from '@/navigation';
 import { Header } from '@/components/ui/Header';
+import { GROUP_FRAME, GROUP_MAIN } from '@/components/ui/page-shell';
 import { useCmsUser } from '@/lib/hooks/useCmsUser';
 
 // Layout do Módulo Eventos: gate por entitlement (espelha o layout do Marketing)
@@ -19,9 +20,9 @@ export default function EventosLayout({ children }: { children: React.ReactNode 
   if (!isLoading && !hasEvents) return null;
 
   return (
-    <>
+    <div className={GROUP_FRAME}>
       <Header />
-      <main className="min-h-screen bg-gray-50/50 dark:bg-gray-950">{children}</main>
-    </>
+      <main className={GROUP_MAIN}>{children}</main>
+    </div>
   );
 }

@@ -7,11 +7,15 @@
  * page owns the read (`GET /api/admin/reward-settings`, every key) and the header.
  *
  * pt-BR only, by card. The page gate is `resolveAccess` (proxy); the API gate is `withAuth`.
+ *
+ * Frame: the configuration of one thing (docs/design/padrao-paginas-cms.md 5.1, #1320): one
+ * editable table, nothing to filter or navigate, so full width with the title in the bar.
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { Container } from '@/components/ui/Container'
+import { Hourglass } from 'lucide-react'
 import { DIM } from '@/components/ui/dense-table'
+import { ERROR_PANEL, ICON_BOX, PAGE, PAGE_COLUMN, PAGE_TITLE, SPINNER, STATE_PANEL, TOOLBAR, TOOLBAR_ROW } from '@/components/ui/page-shell'
 import { RewardSettingsTable } from '@/components/admin/rewards/RewardSettingsTable'
 import {
   rewardSettingErrorText,
@@ -48,32 +52,49 @@ export function RewardSettingsPageContent() {
   }, [fetchSettings])
 
   return (
-    <div className="cms-width min-h-screen bg-gray-50/50">
-      <Container className="py-8">
-        <header className="mb-4">
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Horas concedidas</h1>
-          <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-            Valor novo vale para concessões futuras. Hora já creditada não muda.
-          </p>
-          {load.state === 'ready' && load.data.updated_at ? (
-            <p className={`mt-1 text-xs ${DIM}`}>
-              Última alteração: {dateFormat.format(new Date(load.data.updated_at))}
-            </p>
-          ) : null}
-        </header>
+    <div className={PAGE}>
+      <div className={PAGE_COLUMN}>
+        <div className={TOOLBAR}>
+          <div className={TOOLBAR_ROW}>
+            <div className="flex flex-wrap items-center gap-x-8 gap-y-3 pl-2">
+              <div className="flex items-center gap-3">
+                <div className={ICON_BOX}>
+                  <Hourglass className="h-5 w-5 text-tuggi-blue" aria-hidden="true" />
+                </div>
+                <h1 className={PAGE_TITLE}>Horas concedidas</h1>
+              </div>
+              <div className="hidden h-8 w-px bg-gray-200 dark:bg-gray-800 lg:block" aria-hidden="true" />
+              <p className="max-w-md text-[11px] leading-relaxed text-gray-600 dark:text-gray-400">
+                Valor novo vale para concessões futuras. Hora já creditada não muda.
+              </p>
+              {load.state === 'ready' && load.data.updated_at ? (
+                <p className={`text-[11px] ${DIM}`}>
+                  Última alteração: {dateFormat.format(new Date(load.data.updated_at))}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        </div>
 
-        {load.state === 'loading' ? <p className={`text-sm ${DIM}`}>Carregando…</p> : null}
+        {load.state === 'loading' ? (
+          <div role="status" className={`${STATE_PANEL} flex flex-col items-center`}>
+            <div className={SPINNER} />
+            <p className="mt-4 text-xs font-semibold uppercase tracking-widest text-gray-500">Carregando…</p>
+          </div>
+        ) : null}
 
         {load.state === 'error' ? (
-          <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-            Não foi possível ler os parâmetros. {rewardSettingErrorText(load.error)}
+          <div role="alert" className={ERROR_PANEL}>
+            <p className="text-sm text-red-800 dark:text-red-300">
+              Não foi possível ler os parâmetros. {rewardSettingErrorText(load.error)}
+            </p>
           </div>
         ) : null}
 
         {load.state === 'ready' ? (
           <RewardSettingsTable settings={load.data.settings} onSaved={fetchSettings} />
         ) : null}
-      </Container>
+      </div>
     </div>
   )
 }

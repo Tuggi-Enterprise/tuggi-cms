@@ -42,6 +42,8 @@ interface VenueCompositionModule {
     language: string,
     venueId: string | null
   ) => T | null
+  pickSourceDescription: <T extends TranslationCandidate>(rows: T[]) => T | null
+  isAuthorOriginal: (row: { is_original?: boolean | null; generation_kind?: string | null }) => boolean
   VENUE_META_KEY: string
 }
 
@@ -49,6 +51,7 @@ interface TranslationCandidate {
   language?: string | null
   description?: string | null
   generation_meta?: unknown
+  is_original?: boolean | null
 }
 
 const MODULE_PATH = resolve(
@@ -271,4 +274,54 @@ test('uma lista vazia ou ausente devolve null sem lançar', () => {
     mod.selectTranslationSource(undefined as unknown as TranslationCandidate[], 'en-us', CHURCH),
     null
   )
+})
+
+// ── 5. #1336, BR-ROTA-010 item 4.a: the original is the source, an outdated row never is ──
+
+const OUTDATED = { outdated_by_suggestion: '11111111-2222-4333-8444-555555555555' }
+
+test('BR-ROTA-010 item 4.a (#1336): the original in another language wins over a current pt-br', () => {
+  const picked = mod.selectTranslationSource(
+    [
+      { language: 'pt-br', description: 'Texto em português.', is_original: false },
+      { language: 'en-us', description: 'The author text.', is_original: true },
+    ],
+    'fr-fr',
+    null
+  )
+  assert.equal(picked?.language, 'en-us')
+})
+
+test('BR-ROTA-010 item 4.a (#1336): a row an approved suggestion outdated is never the source', () => {
+  const picked = mod.selectTranslationSource(
+    [
+      { language: 'pt-br', description: 'Texto velho.', generation_meta: OUTDATED },
+      { language: 'de-de', description: 'Alter Text.', generation_meta: OUTDATED },
+    ],
+    'fr-fr',
+    null
+  )
+  assert.equal(picked, null, 'without a current source the caller generates, never narrates the old text')
+})
+
+test('BR-ROTA-010 item 4.a (#1336): the original of the asked language is not its own source', () => {
+  const picked = mod.selectTranslationSource([{ language: 'en-us', description: 'x', is_original: true }], 'en-us', null)
+  assert.equal(picked, null)
+})
+
+test('BR-ROTA-010 item 4.a (#1336): the full package translates from the original, else the newest current row', () => {
+  const newestOutdated = { language: 'pt-br', description: 'Velho.', generation_meta: OUTDATED }
+  const original = { language: 'es-es', description: 'Texto del autor.', is_original: true }
+  const current = { language: 'de-de', description: 'Aktuell.' }
+  assert.equal(mod.pickSourceDescription([newestOutdated, current, original]), original)
+  assert.equal(mod.pickSourceDescription([newestOutdated, current]), current)
+  assert.equal(mod.pickSourceDescription([newestOutdated]), null)
+  assert.equal(mod.pickSourceDescription([]), null)
+})
+
+test('BR-ROTA-009 item 2 (#1336): only an original written by an author is kept from generation', () => {
+  assert.equal(mod.isAuthorOriginal({ is_original: true, generation_kind: 'author_text' }), true)
+  assert.equal(mod.isAuthorOriginal({ is_original: false, generation_kind: 'author_text' }), false)
+  assert.equal(mod.isAuthorOriginal({ is_original: true, generation_kind: 'master_2step' }), false)
+  assert.equal(mod.isAuthorOriginal({}), false)
 })

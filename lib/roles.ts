@@ -65,7 +65,7 @@ export const ALLOWED_CLIENT_PATHS = [
   '/pois',
   '/pois/',
   '/pois/page',
-  // '/poi-importer' is admin-only; clients can view and create via POI modal and API
+  // Clients create POIs through the POI modal and the API below, never through an importer.
   '/pois/create',
   '/api/pois/create-manual',
   '/api/pois/reverse-geocode',

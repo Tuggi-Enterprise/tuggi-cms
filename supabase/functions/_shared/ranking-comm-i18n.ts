@@ -1,6 +1,11 @@
 /**
  * The copy catalogue of the three ranking pieces — the sentences are `design`'s, transcribed.
  *
+ * Since epic #1312 this is the E-MAIL half only. The push sentences are the campaigns
+ * `ranking_streak_at_risk`, `ranking_rank_at_risk` and `ranking_rank_drop`, edited in the CMS and
+ * read by `daily-gamification-orchestrator` (`rankingPushCopy` in `ranking-communication.ts`); what
+ * stays here for them is the language cascade and the variables (`rankingCopyVars`).
+ *
  * Card #747. The mechanism shipped on 2026-09-17 with the KEYS declared and NO VALUES, because
  * user-facing text is written by `design` (CLAUDE.md §1) and the sentences did not exist yet.
  * They exist now: `docs/design/spec-comunicacao-ranking-2026-09.md` (§1.2, §1.3, §1.4) and the
@@ -174,12 +179,6 @@ export function formatRankOrdinal(rank: number, lang: RankingCopyLang): string {
   }
 }
 
-/** The i18n keys of one push piece. */
-export interface PushCopyKeys {
-  title: string;
-  body: string;
-}
-
 /** The i18n keys of one e-mail piece. */
 export interface EmailCopyKeys {
   subject: string;
@@ -188,24 +187,9 @@ export interface EmailCopyKeys {
 }
 
 /**
- * The key of every sentence this mechanism can emit. This object IS the list `design` fills;
- * nothing sends until the matching entry exists in `RANKING_COPY_CATALOG`.
+ * The key of every e-mail sentence this mechanism can emit. The push sentences are not here any
+ * more: they are the campaigns `ranking_*` of the CMS (epic #1312, `daily-gamification-orchestrator`).
  */
-export const RANKING_PUSH_COPY_KEYS: Record<RankingPiece, PushCopyKeys> = {
-  streak_at_risk: {
-    title: 'ranking.push.streak_at_risk.title',
-    body: 'ranking.push.streak_at_risk.body',
-  },
-  rank_at_risk: {
-    title: 'ranking.push.rank_at_risk.title',
-    body: 'ranking.push.rank_at_risk.body',
-  },
-  rank_drop: {
-    title: 'ranking.push.rank_drop.title',
-    body: 'ranking.push.rank_drop.body',
-  },
-};
-
 export const RANKING_EMAIL_COPY_KEYS: Record<RankingPiece, EmailCopyKeys> = {
   streak_at_risk: {
     subject: 'ranking.email.streak_at_risk.subject',
@@ -225,10 +209,11 @@ export const RANKING_EMAIL_COPY_KEYS: Record<RankingPiece, EmailCopyKeys> = {
 };
 
 /** Every key this module knows, flattened — what the `design` handover has to cover. */
-export const RANKING_COPY_KEYS: readonly string[] = [
-  ...Object.values(RANKING_PUSH_COPY_KEYS).flatMap((k) => [k.title, k.body]),
-  ...Object.values(RANKING_EMAIL_COPY_KEYS).flatMap((k) => [k.subject, k.heading, k.body]),
-];
+export const RANKING_COPY_KEYS: readonly string[] = Object.values(RANKING_EMAIL_COPY_KEYS).flatMap((k) => [
+  k.subject,
+  k.heading,
+  k.body,
+]);
 
 /** The only variables a sentence of this mechanism may name. */
 export const RANKING_COPY_VARIABLES: readonly string[] = ['rank', 'points', 'count'];
@@ -251,92 +236,11 @@ export type CopyValue = string | PluralForms;
 /**
  * key → language → sentence.
  *
- * The push half comes from spec §1.2 / §1.3 / §1.4; the e-mail half from §2.6. A key with no
+ * The e-mail sentences of spec §2.6 (the push half left for the campaigns, epic #1312). A key with no
  * value for a language means that piece does not leave for that language; there is no fallback,
  * and silence beats a sentence in the wrong language.
  */
 export const RANKING_COPY_CATALOG: Record<string, Partial<Record<RankingCopyLang, CopyValue>>> = {
-  // -------------------------------------------------------------------------------------------
-  // Piece 1 — rank drop. Spec §1.2, read there as `rankingPush.drop.*`.
-  //
-  // The body names the EXTERNAL cause (`someone moved ahead of you`) and not the recipient's
-  // failure, which is DS-COPY-071: the account dropped because another one scored, and a piece
-  // that accuses somebody who did nothing wrong costs an iOS permission that never comes back.
-  // `fr` and `it` carry no drop verb in the TITLE because `être`/`essere` + participle inflects
-  // for the reader's gender, which we decided not to know (DS-COPY-069).
-  // -------------------------------------------------------------------------------------------
-  'ranking.push.rank_drop.title': {
-    pt: 'Você caiu para {{rank}} lugar',
-    en: 'You dropped to {{rank}} place',
-    es: 'Bajaste al {{rank}} puesto',
-    fr: 'Tu passes {{rank}} au classement',
-    it: 'Ora sei {{rank}} in classifica',
-    de: 'Du bist jetzt auf dem {{rank}} Platz',
-  },
-  'ranking.push.rank_drop.body': {
-    pt: 'Alguém passou à sua frente no placar desta semana. E a semana ainda não acabou.',
-    en: "Someone moved ahead of you on this week's scoreboard. And the week is not over.",
-    es: 'Alguien te adelantó en el marcador de esta semana. Y la semana no ha terminado.',
-    fr: "Quelqu'un est passé devant toi au classement de cette semaine. Et la semaine n'est pas finie.",
-    it: 'Qualcuno ti ha superato nella classifica di questa settimana. E la settimana non è finita.',
-    de: 'Jemand ist in der Rangliste dieser Woche an dir vorbeigezogen. Und die Woche ist noch nicht vorbei.',
-  },
-
-  // -------------------------------------------------------------------------------------------
-  // Piece 2 — streak at risk. Spec §1.3, read there as `rankingPush.streak.title.one` /
-  // `.other` / `rankingPush.streak.body`.
-  //
-  // `one` never renders — the sender only evaluates this piece from two days up — and it is
-  // written anyway, because a missing plural form becomes an empty string or an exception, not a
-  // visible bug. The body is the SAME sentence the app's band already publishes
-  // (`ranking.streak.at_risk`, #746): push and screen saying the same thing in different words is
-  // what makes the tourist believe they are two states.
-  // -------------------------------------------------------------------------------------------
-  'ranking.push.streak_at_risk.title': {
-    pt: { one: 'Sua sequência está em {{count}} dia', other: 'Sua sequência está em {{count}} dias' },
-    en: { one: 'Your streak is at {{count}} day', other: 'Your streak is at {{count}} days' },
-    es: { one: 'Tu racha está en {{count}} día', other: 'Tu racha está en {{count}} días' },
-    fr: { one: 'Ta série est à {{count}} jour', other: 'Ta série est à {{count}} jours' },
-    it: { one: 'La tua serie è a {{count}} giorno', other: 'La tua serie è a {{count}} giorni' },
-    de: { one: 'Deine Serie steht bei {{count}} Tag', other: 'Deine Serie steht bei {{count}} Tagen' },
-  },
-  'ranking.push.streak_at_risk.body': {
-    pt: 'Falta uma história para ela continuar.',
-    en: 'One more story keeps it going.',
-    es: 'Falta una historia para que continúe.',
-    fr: "Il manque une histoire pour qu'elle continue.",
-    it: 'Manca una storia perché continui.',
-    de: 'Eine Geschichte noch, und sie geht weiter.',
-  },
-
-  // -------------------------------------------------------------------------------------------
-  // Piece 3 — the balance ran out with the position in dispute. Spec §1.4, read there as
-  // `rankingPush.balanceAtRisk.*`.
-  //
-  // Speaking of HOURS in a ranking piece opens no new purpose: *hours consumed* is purpose 1.1
-  // and *ranking* is 1.4, both already on the closed list of BR-COMUNICACAO-012 item 1, and this
-  // piece is their intersection (spec §1.4 and §8 item 5). The body orders nothing — it states
-  // three facts about the recipient and stops, because in `free` the act would be refused
-  // (BR-COMUNICACAO-008, BR-MONETIZACAO-055). "Someone a few points away" is neither the total
-  // nor deducible from it (BR-RANKING-002 item 2).
-  // -------------------------------------------------------------------------------------------
-  'ranking.push.rank_at_risk.title': {
-    pt: 'Suas horas acabaram',
-    en: 'Your hours have run out',
-    es: 'Se acabaron tus horas',
-    fr: 'Tes heures sont terminées',
-    it: 'Le tue ore sono finite',
-    de: 'Deine Stunden sind aufgebraucht',
-  },
-  'ranking.push.rank_at_risk.body': {
-    pt: 'Você está em {{rank}} lugar, com alguém a poucos pontos de distância. Sem horas, o guia para de narrar.',
-    en: 'You are in {{rank}} place, with someone just a few points away. With no hours, the guide stops narrating.',
-    es: 'Estás en el {{rank}} puesto, con alguien a pocos puntos de distancia. Sin horas, la guía deja de narrar.',
-    fr: "Tu es {{rank}} au classement, avec quelqu'un à quelques points de toi. Sans heures, le guide arrête de raconter.",
-    it: 'Sei {{rank}} in classifica, con qualcuno a pochi punti da te. Senza ore, la guida smette di raccontare.',
-    de: 'Du bist auf dem {{rank}} Platz, jemand ist nur wenige Punkte hinter dir. Ohne Stunden schweigt der Guide.',
-  },
-
   // ===========================================================================================
   // THE E-MAIL HALF — spec §2.6, and the audience is BR-COMUNICACAO-017 item 9: the account that
   // IS in the roster, reached by e-mail because push does not reach it (item 2).
@@ -517,23 +421,6 @@ export function resolveRankingCopy(
     return String(vars[name]);
   });
   return unresolved ? null : rendered;
-}
-
-/**
- * The whole push copy of one piece, or `null` if ANY of its keys is missing. A push with a title
- * and no body, or a body in the wrong language, is not a degraded piece — it is a defect that
- * costs an iOS permission that never comes back (BR-COMUNICACAO-012, `Contexto`).
- */
-export function resolveRankingPushCopy(
-  piece: RankingPiece,
-  lang: RankingCopyLang,
-  vars: Readonly<Record<string, string | number>>
-): { title: string; body: string } | null {
-  const keys = RANKING_PUSH_COPY_KEYS[piece];
-  const title = resolveRankingCopy(keys.title, lang, vars);
-  const body = resolveRankingCopy(keys.body, lang, vars);
-  if (title === null || body === null) return null;
-  return { title, body };
 }
 
 /** The whole e-mail copy of one piece, or `null` if any of its three keys is missing. */

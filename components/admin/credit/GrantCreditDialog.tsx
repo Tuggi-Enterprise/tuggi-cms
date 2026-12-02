@@ -23,12 +23,11 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { useSupabaseClient } from '@supabase/auth-helpers-react'
 import { AlertTriangle, Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { FIELD_INPUT, FIELD_LABEL, SAVE_ACTION, SECONDARY_ACTION } from '@/components/ui/page-shell'
 import { formatDuration } from '@/lib/format/duration'
 import { grantTargetLabel } from '@/lib/format/user-identity'
 import { DialogShell } from './DialogShell'
@@ -42,6 +41,7 @@ import {
   type RunResult,
 } from './outcome'
 import { tierGrantsAccess } from '@/lib/credit/tiers'
+import { formatDateInput, maxPeriodDate, minPeriodDate, periodEndIso } from './period'
 import type { EntitlementState, GrantDraft, GrantTarget } from './types'
 
 /** Above this many recipients the list no longer fits the modal without scrolling. */
@@ -57,17 +57,8 @@ interface TargetSnapshot {
   unknown: boolean
 }
 
-/** Every date on this screen is read the same way, and comparisons use this, not instants. */
-const displayDate = (iso: string): string => new Date(iso).toLocaleDateString()
-
 function emptyDraft(): GrantDraft {
   return { grantType: 'minutes', hours: 1, minutes: 0, endsAt: '', tierId: '', sourceRef: '' }
-}
-
-function oneYearFromToday(): string {
-  const max = new Date()
-  max.setFullYear(max.getFullYear() + 1)
-  return max.toISOString().slice(0, 10)
 }
 
 interface Props {
@@ -85,6 +76,7 @@ interface Props {
  */
 export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
   const t = useTranslations('Pages.AppUsers.credit')
+  const locale = useLocale()
   const supabase = useSupabaseClient()
   const cancelRef = useRef<HTMLButtonElement | null>(null)
   const stopRef = useRef(false)
@@ -94,13 +86,24 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
   const [queue, setQueue] = useState<GrantTarget[]>(targets)
   const [snapshots, setSnapshots] = useState<Record<string, TargetSnapshot>>({})
   const [tiers, setTiers] = useState<TierOption[]>([])
+  // #1323: a failed licence read used to leave the select with "—" alone and "Revisar" disabled
+  // with no reason given. `null` while it loads; `attempt` is what the retry bumps.
+  const [tiersFailed, setTiersFailed] = useState<boolean | null>(null)
+  const [tiersAttempt, setTiersAttempt] = useState(0)
+  const [snapshotsReady, setSnapshotsReady] = useState(false)
   const [typed, setTyped] = useState('')
   const [done, setDone] = useState(0)
   const [results, setResults] = useState<RunResult[]>([])
   const [grantedIds, setGrantedIds] = useState<string[]>([])
   const [stopped, setStopped] = useState(false)
 
-  const maxUntil = useMemo(() => oneYearFromToday(), [])
+  // The field's value space, not an instant: `YYYY-MM-DD` of the last day the route accepts.
+  const maxUntil = useMemo(() => maxPeriodDate(), [])
+  const minUntil = useMemo(() => minPeriodDate(), [])
+  /** Every date on this screen is read the same way, and comparisons use this, not instants. */
+  const displayDate = (iso: string): string => new Date(iso).toLocaleDateString(locale)
+  /** The picked day, read in the operator's zone (`new Date('YYYY-MM-DD')` is UTC midnight). */
+  const pickedDay = formatDateInput(draft.endsAt, locale)
   const totalMinutes = draftTotalMinutes(draft)
   const isBatch = queue.length > 1
 
@@ -109,11 +112,18 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
     if (draft.grantType !== 'until' || tiers.length > 0) return
     let cancelled = false
     void (async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .schema('drive')
         .from('subscription_tiers')
         .select('id, display_name, name')
         .eq('is_active', true)
+      if (cancelled) return
+      if (error) {
+        console.error('[credit] licence list failed:', error.code ?? error.message)
+        setTiersFailed(true)
+        return
+      }
+      setTiersFailed(false)
       // Free is active in `drive.subscription_tiers` and must never be offered here: a
       // period on it writes a paid end date onto a profile the published app still reads
       // as free, so the operator would see success and the tourist would get nothing. The
@@ -125,9 +135,10 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
     return () => {
       cancelled = true
     }
-  }, [draft.grantType, tiers.length, supabase])
+  }, [draft.grantType, tiers.length, supabase, tiersAttempt])
 
   const loadSnapshots = useCallback(async (people: GrantTarget[]) => {
+    setSnapshotsReady(false)
     const entries = await Promise.all(
       people.map(async (target): Promise<[string, TargetSnapshot]> => {
         try {
@@ -154,6 +165,7 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
       })
     )
     setSnapshots(Object.fromEntries(entries))
+    setSnapshotsReady(true)
   }, [])
 
   const goToReview = () => {
@@ -185,10 +197,15 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
     (target) => snapshots[target.userId]?.state === 'unlimited'
   ).length
 
+  // A half-typed or out-of-range date never reaches review: the route would refuse it anyway, and
+  // the review step is where the operator stops reading the field.
   const composeIsValid =
     draft.grantType === 'minutes'
       ? totalMinutes > 0
-      : Boolean(draft.endsAt) && Boolean(draft.tierId)
+      : periodEndIso(draft.endsAt) !== null &&
+        draft.endsAt >= minUntil &&
+        draft.endsAt <= maxUntil &&
+        Boolean(draft.tierId)
 
   const needsTypedConfirmation = queue.length > TYPED_CONFIRMATION_THRESHOLD
   const confirmWord = t('batch.confirm_word')
@@ -196,17 +213,22 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
     !needsTypedConfirmation ||
     typed.trim().toLocaleLowerCase() === confirmWord.trim().toLocaleLowerCase()
 
-  const body =
+  /**
+   * Built when the grant runs and never during render (#1323): with "Prazo de acesso" picked and
+   * the date still empty, the old render-time body threw `RangeError` and took the CMS down.
+   */
+  const requestBody = () =>
     draft.grantType === 'minutes'
       ? { grant_type: 'minutes', minutes: totalMinutes, source_ref: draft.sourceRef }
       : {
           grant_type: 'until',
-          ends_at: new Date(`${draft.endsAt}T23:59:59`).toISOString(),
+          ends_at: periodEndIso(draft.endsAt),
           tier_id: draft.tierId,
           source_ref: draft.sourceRef,
         }
 
   const run = async () => {
+    const body = requestBody()
     stopRef.current = false
     setStopped(false)
     setStep('running')
@@ -243,7 +265,7 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
               ? t('errors.network')
               : creditFailureText(t, refusal, {
                   requestedMinutes: totalMinutes,
-                  maxUntilLabel: displayDate(maxUntil),
+                  maxUntilLabel: formatDateInput(maxUntil, locale),
                 }),
           })
         } else {
@@ -261,11 +283,7 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
                 : // The result says what HAPPENED: the effective date, and — when the
                   // period stacked on live access — that it was added to what was there.
                   t(
-                    periodWasStacked(
-                      envelope.requested_ends_at,
-                      envelope.ends_at,
-                      displayDate
-                    )
+                    periodWasStacked(envelope)
                       ? 'result.granted_until_stacked'
                       : 'result.granted_until',
                     { date: envelope.ends_at ? displayDate(envelope.ends_at) : '' }
@@ -337,7 +355,18 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
       footer={renderFooter()}
     >
       {step === 'compose' ? (
-        <GrantCreditForm draft={draft} onChange={setDraft} tiers={tiers} maxUntil={maxUntil} />
+        <GrantCreditForm
+          draft={draft}
+          onChange={setDraft}
+          tiers={tiers}
+          tiersFailed={tiersFailed}
+          onRetryTiers={() => {
+            setTiersFailed(null)
+            setTiersAttempt((n) => n + 1)
+          }}
+          minUntil={minUntil}
+          maxUntil={maxUntil}
+        />
       ) : null}
 
       {step === 'review' && !isBatch && singleTarget ? (
@@ -351,10 +380,21 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
                 })
               : t('confirm.sentence_until', {
                   who: personLabel(singleTarget),
-                  date: new Date(draft.endsAt).toLocaleDateString(),
+                  date: pickedDay,
                 })}
           </p>
           <p className="text-gray-700 dark:text-gray-300">{t('confirm.permanence')}</p>
+          {!snapshotsReady ? (
+            <p role="status" className="text-gray-700 dark:text-gray-300">{t('confirm.checking')}</p>
+          ) : singleSnapshot?.unknown ? (
+            // The read failed: the operator is told the period may stack, and can read it again.
+            <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400">
+              <span className="flex-1">{t('confirm.snapshot_error', { who: personLabel(singleTarget) })}</span>
+              <Button size="sm" variant="outline" onClick={() => void loadSnapshots(queue)}>
+                {t('panel.retry')}
+              </Button>
+            </div>
+          ) : null}
           {singleSnapshot?.state === 'unlimited' ? (
             <p className="flex gap-2 text-gray-900 dark:text-white">
               <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -412,11 +452,12 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
           </ul>
           {needsTypedConfirmation ? (
             <div>
-              <Label htmlFor="credit-typed-confirmation" className="dark:text-gray-300">
+              <label htmlFor="credit-typed-confirmation" className={FIELD_LABEL}>
                 {t('batch.type_to_confirm', { word: confirmWord })}
-              </Label>
-              <Input
+              </label>
+              <input
                 id="credit-typed-confirmation"
+                className={FIELD_INPUT}
                 value={typed}
                 onChange={(event) => setTyped(event.target.value)}
               />
@@ -430,7 +471,7 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
           <p aria-live="polite">{t('batch.running', { done, count: queue.length })}</p>
           <div className="h-2 w-full rounded-full bg-gray-200 dark:bg-gray-700">
             <div
-              className="h-2 rounded-full bg-primary transition-all"
+              className="h-2 rounded-full bg-tuggi-blue transition-all"
               style={{ width: `${queue.length ? (done / queue.length) * 100 : 0}%` }}
             />
           </div>
@@ -466,18 +507,18 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
     if (step === 'compose') {
       return (
         <>
-          <Button variant="outline" onClick={onClose}>
+          <button type="button" onClick={onClose} className={SECONDARY_ACTION}>
             {t('form.cancel')}
-          </Button>
-          <span className="flex items-center gap-3">
+          </button>
+          <span className="flex flex-wrap items-center gap-3">
             {draft.grantType === 'minutes' && totalMinutes === 0 ? (
               <span className="text-sm text-gray-700 dark:text-gray-300">
                 {t('form.min_amount')}
               </span>
             ) : null}
-            <Button disabled={!composeIsValid} onClick={goToReview}>
+            <button type="button" disabled={!composeIsValid} onClick={goToReview} className={SAVE_ACTION}>
               {t('form.review')}
-            </Button>
+            </button>
           </span>
         </>
       )
@@ -486,24 +527,32 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
     if (step === 'review') {
       return (
         <>
-          <Button ref={cancelRef} variant="outline" onClick={onClose}>
+          <button ref={cancelRef} type="button" onClick={onClose} className={SECONDARY_ACTION}>
             {t('form.cancel')}
-          </Button>
-          <Button disabled={!typedConfirmed} onClick={() => void run()}>
+          </button>
+          {/* Not before the current access is read: the stacking warning (BR-MONETIZACAO-065)
+              exists to be read before this click, and it can only appear once the read is back. */}
+          <button
+            type="button"
+            disabled={!typedConfirmed || !snapshotsReady}
+            onClick={() => void run()}
+            className={SAVE_ACTION}
+          >
             {isBatch
               ? t('batch.cta_confirm', { count: queue.length })
               : draft.grantType === 'minutes'
                 ? t('confirm.cta_minutes', { minutes: totalMinutes })
-                : t('confirm.cta_until', { date: new Date(draft.endsAt).toLocaleDateString() })}
-          </Button>
+                : t('confirm.cta_until', { date: pickedDay })}
+          </button>
         </>
       )
     }
 
     if (step === 'running') {
       return (
-        <Button
-          variant="outline"
+        <button
+          type="button"
+          className={SECONDARY_ACTION}
           onClick={() => {
             // Stops the NEXT call. What is already in flight is not cancelled, and the
             // copy says so.
@@ -512,25 +561,25 @@ export function GrantCreditDialog({ targets, onClose, onGranted }: Props) {
           }}
         >
           {t('batch.stop')}
-        </Button>
+        </button>
       )
     }
 
     return (
       <>
-        <Button variant="outline" onClick={copyResult}>
+        <button type="button" onClick={copyResult} className={SECONDARY_ACTION}>
           {t('batch.copy')}
-        </Button>
+        </button>
         {/* Absent, not disabled, when the only failures are uncertain — an individual grant
             that timed out ends with no way back at all, and that is the design. */}
         {retryable.length > 0 ? (
-          <Button variant="outline" onClick={retryFailed}>
+          <button type="button" onClick={retryFailed} className={SECONDARY_ACTION}>
             {t('batch.retry_failed', { count: retryable.length })}
-          </Button>
+          </button>
         ) : null}
         {/* The compose step never comes back and the confirm button never re-enables:
             the same composition must not be sendable twice (DS-COMPONENTE-014). */}
-        <Button onClick={onClose}>{t('batch.close')}</Button>
+        <button type="button" onClick={onClose} className={SAVE_ACTION}>{t('batch.close')}</button>
       </>
     )
   }

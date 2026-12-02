@@ -13,11 +13,30 @@
  *
  * A banner appears when editing a coupon that already has redemptions, so
  * the admin knows the changes affect users with active Premium gifts.
+ *
+ * The frame is the record drawer of padrao-paginas-cms §2 (#1320 lote 8): `RecordShell` in the
+ * drawer strings, fields of `page-shell`, and `useDialogShell` for Escape and focus. It also opens
+ * over the client record (#911), where one Escape closes only the coupon.
  */
 
-import { useEffect, useState } from 'react';
-import { AlertCircle, AlertTriangle, CheckCircle, Loader2, Lock, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { AlertCircle, AlertTriangle, CheckCircle, Gift, Loader2, Lock, Save } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { RecordShell } from '@/components/admin/clients/shared/RecordShell';
+import {
+  CHECKBOX,
+  DRAWER_OVERLAY,
+  DRAWER_PANEL,
+  FIELD_HINT,
+  FIELD_INPUT,
+  FIELD_LABEL,
+  FIELD_REQUIRED,
+  FIELD_WARNING,
+  SAVE_ACTION,
+  SECONDARY_ACTION,
+} from '@/components/ui/page-shell';
+import { useDialogShell } from '@/lib/hooks/use-dialog-shell';
+import { cn } from '@/lib/utils';
 import type {
   Coupon,
   CouponCreateInput,
@@ -41,6 +60,12 @@ interface CouponFormDrawerProps {
    * create mode.
    */
   lockedOwnerClientId?: string;
+  /**
+   * The record this drawer opens over, for the header (the client name in `CouponsTab`). The
+   * drawer covers the client record whole, so it says whose coupon it is (padrao §2, Gaveta sobre
+   * gaveta; #1320).
+   */
+  subtitle?: string;
 }
 
 const EMPTY_FORM: CouponCreateInput = {
@@ -106,6 +131,7 @@ export function CouponFormDrawer({
   onSuccess,
   coupon,
   lockedOwnerClientId,
+  subtitle,
 }: CouponFormDrawerProps) {
   const t = useTranslations('Coupons.form');
   const isEditing = Boolean(coupon);
@@ -242,282 +268,296 @@ export function CouponFormDrawer({
     }
   };
 
+  const requestClose = useCallback(() => {
+    if (!submitting) onClose();
+  }, [submitting, onClose]);
+  const closeRef = useDialogShell(isOpen, requestClose) as React.RefObject<HTMLButtonElement | null>;
+
   if (!isOpen) return null;
 
   const redeemed = coupon?.redeemed_count ?? 0;
   const showRedemptionWarning = isEditing && redeemed > 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex">
-      <div
-        className="absolute inset-0 bg-black/40"
-        onClick={() => !submitting && onClose()}
-      />
-      <div className="relative ml-auto h-full w-full max-w-xl bg-white shadow-2xl overflow-y-auto">
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-200 bg-white px-6 py-4">
-          <h2 className="text-base font-bold text-gray-900 leading-tight">
-            {isEditing ? t('editTitle', { code: coupon?.code ?? '' }) : t('createTitle')}
-          </h2>
-          <button
-            onClick={() => !submitting && onClose()}
-            className="rounded-xl p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700">
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="space-y-5 px-6 py-5">
-          {error && (
-            <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-              <AlertCircle size={16} /> {error}
-            </div>
-          )}
-          {success && (
-            <div className="flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700">
-              <CheckCircle size={16} /> {success}
-            </div>
-          )}
-          {showRedemptionWarning && (
-            <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              <AlertTriangle size={16} className="mt-0.5 shrink-0" />
-              <p>{t('redemptionWarning', { count: redeemed })}</p>
-            </div>
-          )}
-
-          {/* Code — readonly in edit mode */}
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-1">
-              {t('code')} {!isEditing && <span className="text-red-500">*</span>}
-              {isEditing && <Lock size={12} className="inline ml-1 text-gray-400" />}
-            </label>
-            <input
-              type="text"
-              value={form.code}
-              onChange={e => set('code', e.target.value.toUpperCase())}
-              placeholder={t('codePlaceholder')}
-              maxLength={32}
-              readOnly={isEditing}
-              disabled={isEditing}
-              className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 font-mono uppercase tracking-wider text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-tuggi-blue/30 disabled:opacity-60"
-            />
-            <p className="mt-1 text-xs text-gray-500">
-              {isEditing ? t('codeHelp.edit') : t('codeHelp.create')}
-            </p>
-          </div>
-
-          {/* Owner — readonly in edit mode; hidden when locked in create mode */}
-          {isEditing ? (
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1">
-                {t('owner')} <Lock size={12} className="inline ml-1 text-gray-400" />
-              </label>
-              <input
-                type="text"
-                value={coupon?.owner?.name ?? (coupon?.owner_client_id ? t('ownerAttributed') : t('noOwner'))}
-                readOnly
-                disabled
-                className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold text-gray-600"
-              />
-              <p className="mt-1 text-xs text-gray-500">{t('ownerHelp')}</p>
-            </div>
-          ) : !isOwnerLocked && (
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1">
-                {t('ownerCreateHelp')}
-              </label>
-              <select
-                value={form.owner_client_id ?? ''}
-                onChange={e =>
-                  set('owner_client_id', e.target.value === '' ? null : e.target.value)
-                }
-                className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-tuggi-blue/30">
-                <option value="">{t('noOwner')}</option>
-                {owners.map(o => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                    {o.client_type ? ` · ${o.client_type}` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {/* Grant — days of access (`until`) or hours of balance (`minutes`), BR-MONETIZACAO-047 */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1">
-                {t('grantKind')}
-              </label>
-              <select
-                value={form.grant_kind}
-                onChange={e => set('grant_kind', e.target.value as CouponGrantKind)}
-                className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-tuggi-blue/30">
-                <option value="minutes">{t('grantKindHours')}</option>
-                <option value="until">{t('grantKindDays')}</option>
-              </select>
-            </div>
-            {form.grant_kind === 'minutes' ? (
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1">
-                  {t('hours')} <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  step={1}
-                  value={form.grant_minutes == null ? '' : form.grant_minutes / MINUTES_PER_HOUR}
-                  onChange={e => {
-                    const hours = parseInt(e.target.value);
-                    set('grant_minutes', Number.isFinite(hours) ? hours * MINUTES_PER_HOUR : null);
-                  }}
-                  className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-tuggi-blue/30"
-                />
-                <p className="mt-1 text-xs text-gray-500">{t('hoursHelp')}</p>
-              </div>
-            ) : (
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1">
-                  {t('duration')} <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  value={form.duration_days ?? ''}
-                  onChange={e => set('duration_days', parseInt(e.target.value) || 1)}
-                  className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-tuggi-blue/30"
-                />
-                <p className="mt-1 text-xs text-gray-500">{t('daysHelp')}</p>
-              </div>
-            )}
-          </div>
-
-          {/* Eligibility + Stack */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1">
-                {t('eligibility')}
-              </label>
-              <select
-                value={form.eligibility}
-                onChange={e =>
-                  set('eligibility', e.target.value as CouponEligibility)
-                }
-                className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-tuggi-blue/30">
-                <option value="any">{t('anyUser')}</option>
-                <option value="new_subscribers_only">{t('newSubscribersOnly')}</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1">
-                {t('stack')}
-              </label>
-              <label className="inline-flex items-center gap-2 text-sm text-gray-700">
-                <input
-                  type="checkbox"
-                  checked={form.stack_with_active}
-                  onChange={e => set('stack_with_active', e.target.checked)}
-                  className="rounded border-gray-300 text-tuggi-blue focus:ring-tuggi-blue"
-                />
-                {t('stackHelp')}
-              </label>
-            </div>
-          </div>
-
-          {/* Limits */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1">
-                {t('maxRedemptions')}
-              </label>
-              <input
-                type="number"
-                min={1}
-                placeholder={t('maxRedemptionsPlaceholder')}
-                value={form.max_redemptions ?? ''}
-                onChange={e =>
-                  set(
-                    'max_redemptions',
-                    e.target.value === '' ? null : parseInt(e.target.value) || null
-                  )
-                }
-                className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-tuggi-blue/30"
-              />
-              {isEditing && (
-                <p className="mt-1 text-xs text-gray-500">{t('alreadyRedeemed', { count: redeemed })}</p>
+    <div
+      className={DRAWER_OVERLAY}
+      onClick={event => {
+        if (event.target === event.currentTarget) requestClose();
+      }}>
+      <RecordShell
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="coupon-drawer-title"
+        className={DRAWER_PANEL}
+        icon={<Gift className="h-5 w-5 text-tuggi-blue" aria-hidden="true" />}
+        title={isEditing ? t('editTitle', { code: coupon?.code ?? '' }) : t('createTitle')}
+        titleId="coupon-drawer-title"
+        subtitle={subtitle}
+        closeLabel={t('cancel')}
+        onClose={requestClose}
+        closeRef={closeRef}>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <main className="flex-1 overflow-y-auto p-4 lg:p-8">
+            <div className="space-y-5">
+              {error && (
+                <div
+                  role="alert"
+                  className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400">
+                  <AlertCircle size={16} className="shrink-0" /> {error}
+                </div>
               )}
-            </div>
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1">
-                {t('maxPerUser')}
-              </label>
-              <input
-                type="number"
-                min={1}
-                value={form.max_redemptions_per_user}
-                onChange={e =>
-                  set('max_redemptions_per_user', parseInt(e.target.value) || 1)
-                }
-                className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-tuggi-blue/30"
-              />
-            </div>
-          </div>
+              {success && (
+                <div
+                  role="status"
+                  className="flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-700 dark:border-green-800 dark:bg-green-900/20 dark:text-green-400">
+                  <CheckCircle size={16} /> {success}
+                </div>
+              )}
+              {showRedemptionWarning && (
+                <div className={FIELD_WARNING}>
+                  <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                  <p>{t('redemptionWarning', { count: redeemed })}</p>
+                </div>
+              )}
 
-          {/* Validity window */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1">
-                {t('validFrom')}
-              </label>
-              <input
-                type="datetime-local"
-                value={form.valid_from ?? ''}
-                onChange={e => set('valid_from', e.target.value || null)}
-                className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-tuggi-blue/30"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1">
-                {t('validUntil')}
-              </label>
-              <input
-                type="datetime-local"
-                value={form.valid_until ?? ''}
-                onChange={e => set('valid_until', e.target.value || null)}
-                className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-tuggi-blue/30"
-              />
-            </div>
-          </div>
+              {/* Code — readonly in edit mode */}
+              <div>
+                <label htmlFor="coupon-code" className={FIELD_LABEL}>
+                  {t('code')} {!isEditing && <span className={FIELD_REQUIRED}>*</span>}
+                  {isEditing && <Lock size={12} className="ml-1 inline text-gray-500" aria-hidden="true" />}
+                </label>
+                <input
+                  id="coupon-code"
+                  type="text"
+                  value={form.code}
+                  onChange={e => set('code', e.target.value.toUpperCase())}
+                  placeholder={t('codePlaceholder')}
+                  maxLength={32}
+                  readOnly={isEditing}
+                  disabled={isEditing}
+                  className={cn(FIELD_INPUT, 'font-mono uppercase tracking-wider disabled:opacity-60')}
+                />
+                <p className={FIELD_HINT}>{isEditing ? t('codeHelp.edit') : t('codeHelp.create')}</p>
+              </div>
 
-          {/* Notes */}
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-1">
-              {t('notes')}
-            </label>
-            <textarea
-              rows={2}
-              value={form.notes ?? ''}
-              onChange={e => set('notes', e.target.value || null)}
-              placeholder={t('notesPlaceholder')}
-              className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-tuggi-blue/30"
-            />
-          </div>
+              {/* Owner — readonly in edit mode; hidden when locked in create mode */}
+              {isEditing ? (
+                <div>
+                  <label htmlFor="coupon-owner" className={FIELD_LABEL}>
+                    {t('owner')} <Lock size={12} className="ml-1 inline text-gray-500" aria-hidden="true" />
+                  </label>
+                  <input
+                    id="coupon-owner"
+                    type="text"
+                    value={coupon?.owner?.name ?? (coupon?.owner_client_id ? t('ownerAttributed') : t('noOwner'))}
+                    readOnly
+                    disabled
+                    className={cn(FIELD_INPUT, 'disabled:opacity-60')}
+                  />
+                  <p className={FIELD_HINT}>{t('ownerHelp')}</p>
+                </div>
+              ) : (
+                !isOwnerLocked && (
+                  <div>
+                    <label htmlFor="coupon-owner" className={FIELD_LABEL}>
+                      {t('ownerCreateHelp')}
+                    </label>
+                    <select
+                      id="coupon-owner"
+                      value={form.owner_client_id ?? ''}
+                      onChange={e => set('owner_client_id', e.target.value === '' ? null : e.target.value)}
+                      className={FIELD_INPUT}>
+                      <option value="">{t('noOwner')}</option>
+                      {owners.map(o => (
+                        <option key={o.id} value={o.id}>
+                          {o.name}
+                          {o.client_type ? ` · ${o.client_type}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )
+              )}
+
+              {/* Grant — days of access (`until`) or hours of balance (`minutes`), BR-MONETIZACAO-047 */}
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div>
+                  <label htmlFor="coupon-grant-kind" className={FIELD_LABEL}>
+                    {t('grantKind')}
+                  </label>
+                  <select
+                    id="coupon-grant-kind"
+                    value={form.grant_kind}
+                    onChange={e => set('grant_kind', e.target.value as CouponGrantKind)}
+                    className={FIELD_INPUT}>
+                    <option value="minutes">{t('grantKindHours')}</option>
+                    <option value="until">{t('grantKindDays')}</option>
+                  </select>
+                </div>
+                {form.grant_kind === 'minutes' ? (
+                  <div>
+                    <label htmlFor="coupon-hours" className={FIELD_LABEL}>
+                      {t('hours')} <span className={FIELD_REQUIRED}>*</span>
+                    </label>
+                    <input
+                      id="coupon-hours"
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={form.grant_minutes == null ? '' : form.grant_minutes / MINUTES_PER_HOUR}
+                      onChange={e => {
+                        const hours = parseInt(e.target.value);
+                        set('grant_minutes', Number.isFinite(hours) ? hours * MINUTES_PER_HOUR : null);
+                      }}
+                      className={FIELD_INPUT}
+                    />
+                    <p className={FIELD_HINT}>{t('hoursHelp')}</p>
+                  </div>
+                ) : (
+                  <div>
+                    <label htmlFor="coupon-days" className={FIELD_LABEL}>
+                      {t('duration')} <span className={FIELD_REQUIRED}>*</span>
+                    </label>
+                    <input
+                      id="coupon-days"
+                      type="number"
+                      min={1}
+                      value={form.duration_days ?? ''}
+                      onChange={e => set('duration_days', parseInt(e.target.value) || 1)}
+                      className={FIELD_INPUT}
+                    />
+                    <p className={FIELD_HINT}>{t('daysHelp')}</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Eligibility + Stack */}
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div>
+                  <label htmlFor="coupon-eligibility" className={FIELD_LABEL}>
+                    {t('eligibility')}
+                  </label>
+                  <select
+                    id="coupon-eligibility"
+                    value={form.eligibility}
+                    onChange={e => set('eligibility', e.target.value as CouponEligibility)}
+                    className={FIELD_INPUT}>
+                    <option value="any">{t('anyUser')}</option>
+                    <option value="new_subscribers_only">{t('newSubscribersOnly')}</option>
+                  </select>
+                </div>
+                <div>
+                  <p className={FIELD_LABEL}>{t('stack')}</p>
+                  <label className="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+                    <input
+                      type="checkbox"
+                      checked={form.stack_with_active}
+                      onChange={e => set('stack_with_active', e.target.checked)}
+                      className={CHECKBOX}
+                    />
+                    {t('stackHelp')}
+                  </label>
+                </div>
+              </div>
+
+              {/* Limits */}
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div>
+                  <label htmlFor="coupon-max-redemptions" className={FIELD_LABEL}>
+                    {t('maxRedemptions')}
+                  </label>
+                  <input
+                    id="coupon-max-redemptions"
+                    type="number"
+                    min={1}
+                    placeholder={t('maxRedemptionsPlaceholder')}
+                    value={form.max_redemptions ?? ''}
+                    onChange={e =>
+                      set('max_redemptions', e.target.value === '' ? null : parseInt(e.target.value) || null)
+                    }
+                    className={FIELD_INPUT}
+                  />
+                  {isEditing && <p className={FIELD_HINT}>{t('alreadyRedeemed', { count: redeemed })}</p>}
+                </div>
+                <div>
+                  <label htmlFor="coupon-max-per-user" className={FIELD_LABEL}>
+                    {t('maxPerUser')}
+                  </label>
+                  <input
+                    id="coupon-max-per-user"
+                    type="number"
+                    min={1}
+                    value={form.max_redemptions_per_user}
+                    onChange={e => set('max_redemptions_per_user', parseInt(e.target.value) || 1)}
+                    className={FIELD_INPUT}
+                  />
+                </div>
+              </div>
+
+              {/* Validity window */}
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div>
+                  <label htmlFor="coupon-valid-from" className={FIELD_LABEL}>
+                    {t('validFrom')}
+                  </label>
+                  <input
+                    id="coupon-valid-from"
+                    type="datetime-local"
+                    value={form.valid_from ?? ''}
+                    onChange={e => set('valid_from', e.target.value || null)}
+                    className={FIELD_INPUT}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="coupon-valid-until" className={FIELD_LABEL}>
+                    {t('validUntil')}
+                  </label>
+                  <input
+                    id="coupon-valid-until"
+                    type="datetime-local"
+                    value={form.valid_until ?? ''}
+                    onChange={e => set('valid_until', e.target.value || null)}
+                    className={FIELD_INPUT}
+                  />
+                </div>
+              </div>
+
+              {/* Notes */}
+              <div>
+                <label htmlFor="coupon-notes" className={FIELD_LABEL}>
+                  {t('notes')}
+                </label>
+                <textarea
+                  id="coupon-notes"
+                  rows={2}
+                  value={form.notes ?? ''}
+                  onChange={e => set('notes', e.target.value || null)}
+                  placeholder={t('notesPlaceholder')}
+                  className={cn(FIELD_INPUT, 'resize-none')}
+                />
+              </div>
+            </div>
+          </main>
+
+          <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-gray-100 px-4 py-4 dark:border-gray-800 lg:px-8 lg:py-5">
+            <button
+              type="button"
+              onClick={requestClose}
+              disabled={submitting}
+              className={cn(SECONDARY_ACTION, 'disabled:opacity-50')}>
+              {t('cancel')}
+            </button>
+            <button type="button" onClick={submit} disabled={submitting} className={SAVE_ACTION}>
+              {submitting ? (
+                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Save size={14} aria-hidden="true" />
+              )}
+              {isEditing ? t('saveButton') : t('createButton')}
+            </button>
+          </footer>
         </div>
-
-        <div className="sticky bottom-0 border-t border-gray-200 bg-white px-6 py-4 flex justify-end gap-2">
-          <button
-            onClick={() => !submitting && onClose()}
-            disabled={submitting}
-            className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50">
-            {t('cancel')}
-          </button>
-          <button
-            onClick={submit}
-            disabled={submitting}
-            className="inline-flex items-center gap-2 rounded-xl bg-tuggi-blue px-4 py-2 text-sm font-semibold text-white hover:bg-tuggi-blue/90 disabled:opacity-60 shadow-md shadow-tuggi-blue/10">
-            {submitting && <Loader2 size={14} className="animate-spin" />}
-            {isEditing ? t('saveButton') : t('createButton')}
-          </button>
-        </div>
-      </div>
+      </RecordShell>
     </div>
   );
 }

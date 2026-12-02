@@ -27,13 +27,16 @@
  * Tabs (design spec on #976, #977): Overview, Passaporte, Access and balance. There is no History
  * tab, because `subscription_history` goes under the credit tab and disappears when empty; and the
  * linked client sits on the overview, beside route publishing, instead of on a tab of its own.
+ * Usage, Value and Content (#1323, `AppUserInsightTabs`) read their RPC when they first open and
+ * stay enabled for everyone: the RPC is the gate, and its 42501 prints the admin-only sentence.
  */
 
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import {
-  Activity, BadgeCheck, Building2, CalendarClock, CreditCard, Gift, Hourglass, Infinity as InfinityIcon,
-  Map as MapIcon, MapPin, Navigation, Plane, Store, Timer, User, Wallet,
+  Activity, BadgeCheck, BarChart3, Building2, CalendarClock, Coins, CreditCard, Gift, Hourglass,
+  Infinity as InfinityIcon, Map as MapIcon, MapPin, MessageSquare, Navigation, Plane, RefreshCw, Store, Timer,
+  User, Wallet,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { StatCard, StatCardRow } from '@/components/ui/StatCard'
@@ -43,8 +46,16 @@ import { RoutePublishingToggle } from '@/components/admin/RoutePublishingToggle'
 import { PublicIdentityModeration } from '@/components/admin/PublicIdentityModeration'
 import { RecordShell } from '@/components/admin/clients/shared/RecordShell'
 import { RecordTabs } from '@/components/admin/clients/shared/RecordTabs'
-import { UserPassportTab, usePassport } from '@/components/admin/passport/UserPassportTab'
+import {
+  UserPassportTab, usePassport, usePassportStats, type PassportStatsState,
+} from '@/components/admin/passport/UserPassportTab'
+import {
+  DRAWER_OVERLAY, DRAWER_PANEL, ERROR_PANEL, SECONDARY_ACTION, SECTION_CARD, SECTION_TITLE, STATUS_PILL,
+} from '@/components/ui/page-shell'
 import { LinkedClientSection } from '@/components/dashboard/LinkedClientSection'
+import {
+  AppUserContentTab, AppUserUsageTab, AppUserValueTab, useAppUserInsight,
+} from '@/components/dashboard/AppUserInsightTabs'
 import { useCmsUser } from '@/lib/hooks/useCmsUser'
 import { useDialogShell } from '@/lib/hooks/use-dialog-shell'
 import { dashboardService, type UserDetail } from '@/lib/services/dashboard-service'
@@ -55,13 +66,21 @@ import { appUserLabel, type AppUserIdentity } from '@/lib/format/user-identity'
 import type { AppUserTab } from '@/lib/users/app-user-href'
 
 /** The actions `drive.subscription_history` records; anything else prints as it came. */
-const HISTORY_ACTIONS = ['subscribe', 'renew', 'upgrade', 'downgrade', 'cancel'] as const
+const HISTORY_ACTIONS = ['subscribe', 'renew', 'upgrade', 'downgrade', 'cancel', 'non_renewing_purchase'] as const
 
+/**
+ * The tone of a history row, from the state pill of padrao-paginas-cms §0. Every action here is a
+ * legitimate event, never an error: `cancel` and `non_renewing_purchase` (the CMS period grant and
+ * the store pass) fell to a red fallback and read as failures (#1323). Access gained is "on", access
+ * reduced or ended is "off", and an action nobody listed is neutral.
+ */
 const ACTION_TONE: Record<string, string> = {
-  subscribe: 'bg-green-100 text-green-700',
-  renew: 'bg-blue-100 text-blue-700',
-  upgrade: 'bg-purple-100 text-purple-700',
-  downgrade: 'bg-yellow-100 text-yellow-700',
+  subscribe: STATUS_PILL.on,
+  renew: STATUS_PILL.on,
+  upgrade: STATUS_PILL.on,
+  non_renewing_purchase: STATUS_PILL.on,
+  downgrade: STATUS_PILL.off,
+  cancel: STATUS_PILL.off,
 }
 
 /**
@@ -79,9 +98,9 @@ function UserHours({ detail }: { detail: UserDetail }) {
 
   if (!detail.state) {
     return (
-      <div className="rounded-xl border border-dashed border-gray-200 dark:border-gray-800 p-6 flex flex-col items-center justify-center text-center opacity-40">
-        <Wallet className="h-8 w-8 mb-2" />
-        <p className="text-[10px] font-black uppercase tracking-widest">
+      <div className="rounded-xl border border-dashed border-gray-200 dark:border-gray-800 p-6 flex flex-col items-center justify-center text-center text-gray-500 dark:text-gray-400">
+        <Wallet className="h-8 w-8 mb-2" aria-hidden="true" />
+        <p className="text-xs font-bold uppercase tracking-widest">
           {tLabels('no_paid_access_data')}
         </p>
       </div>
@@ -169,7 +188,9 @@ function UserHours({ detail }: { detail: UserDetail }) {
 
   return (
     <div className="space-y-3">
-      <StatCardRow columns={6} className="gap-3">
+      {/* Three to a row from md (#1320): six in one line of the 830 px record cut "CONSUMIDO" and
+          "ÚLTIMA CONCESSÃO". */}
+      <StatCardRow columns={3} className="gap-3">
         {cards.map((card) => (
           <StatCard
             key={card.key}
@@ -208,10 +229,13 @@ const LANGUAGE_BADGE =
 function OverviewTab({
   user,
   isAdmin,
+  passportStats,
   onChanged,
 }: {
   user: UserDetail
   isAdmin: boolean
+  /** The cities card reads the Passaporte's count; idle for a non-admin, who cannot read it. */
+  passportStats: PassportStatsState
   onChanged: () => void
 }) {
   const t = useTranslations('Pages.AppUsers')
@@ -223,8 +247,14 @@ function OverviewTab({
     { key: 'trips', label: t('modal.trips'), value: user.trip_count || 0, icon: MapIcon },
     { key: 'poi_visits', label: t('modal.poi_visits'), value: user.poi_visits_count || 0, icon: MapPin },
     { key: 'km', label: t('modal.km'), value: Math.round(user.total_km || 0), icon: Navigation },
-    { key: 'cities', label: t('modal.cities'), value: user.unique_cities_visited || 0, icon: Building2 },
   ]
+  // #1323: the count of `drive.user_city_footprint` (#1129), the one the Passaporte and the cities
+  // mission show. `unique_cities_visited` of the detail RPC counts distinct `poi_visits.poi_city`
+  // and disagreed with them. A viewer cannot read the Passaporte RPC, so the card says unknown.
+  const cities =
+    passportStats.status === 'ready' && passportStats.stats?.total_cities_count != null
+      ? passportStats.stats.total_cities_count
+      : UNKNOWN_VALUE
 
   return (
     <div className="space-y-6">
@@ -232,6 +262,14 @@ function OverviewTab({
         {stats.map((s) => (
           <StatCard key={s.key} size="compact" glow={false} icon={s.icon} label={s.label} value={s.value} />
         ))}
+        <StatCard
+          size="compact"
+          glow={false}
+          icon={Building2}
+          label={t('modal.cities')}
+          value={cities}
+          isLoading={passportStats.status === 'loading'}
+        />
       </StatCardRow>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-4 text-sm">
@@ -293,9 +331,9 @@ function CreditTab({
 
   return (
     <div className="space-y-6">
-      <section>
-        <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-3 flex items-center">
-          <Hourglass className="h-4 w-4 mr-2" aria-hidden="true" />
+      <section className={SECTION_CARD}>
+        <h3 className={SECTION_TITLE}>
+          <Hourglass className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
           {t('modal.hours')}
         </h3>
         <UserHours detail={user} />
@@ -313,9 +351,9 @@ function CreditTab({
       />
 
       {history.length > 0 && (
-        <section>
-          <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-3 flex items-center">
-            <Activity className="h-4 w-4 mr-2" aria-hidden="true" />
+        <section className={SECTION_CARD}>
+          <h3 className={SECTION_TITLE}>
+            <Activity className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
             {t('history.subscription')}
           </h3>
           <div className="space-y-2">
@@ -325,13 +363,13 @@ function CreditTab({
                 className="flex items-center justify-between p-2 bg-gray-50 dark:bg-gray-800/50 rounded-lg text-sm"
               >
                 <div className="flex items-center gap-2">
-                  <span className={cn('px-2 py-0.5 rounded text-xs font-bold', ACTION_TONE[h.action] ?? 'bg-red-100 text-red-700')}>
+                  <span className={cn(STATUS_PILL.base, ACTION_TONE[h.action] ?? STATUS_PILL.off)}>
                     {(HISTORY_ACTIONS as readonly string[]).includes(h.action) ? t(`history.action_${h.action}`) : h.action}
                   </span>
                   <span className="text-gray-600 dark:text-gray-400">{h.tier_name}</span>
-                  {h.previous_tier_name && <span className="text-gray-500">← {h.previous_tier_name}</span>}
+                  {h.previous_tier_name && <span className="text-gray-500 dark:text-gray-400">← {h.previous_tier_name}</span>}
                 </div>
-                <span className="text-gray-500 text-xs">{new Date(h.created_at).toLocaleDateString(locale)}</span>
+                <span className="text-gray-500 dark:text-gray-400 text-xs">{new Date(h.created_at).toLocaleDateString(locale)}</span>
               </div>
             ))}
           </div>
@@ -362,12 +400,35 @@ export function AppUserDrawer({
 
   const [user, setUser] = useState<UserDetail | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  // Why there is no `user`, once the read answered: no such tourist, or a read that failed.
+  const [missing, setMissing] = useState<'not_found' | 'failed' | null>(null)
+  // A re-read after a grant or a link that failed: the record stays, with a line that says so.
+  const [refreshFailed, setRefreshFailed] = useState(false)
+  const hasRecord = useRef(false)
   const [activeTab, setActiveTab] = useState<AppUserTab>(initialTab)
 
+  /**
+   * #1323: a failed re-read KEEPS the last record. It used to set `user` to `null`, which unmounted
+   * the credit tab with the grant dialog open on its result step, `period_applied_no_record`
+   * included: the operator lost the one screen that said the period was applied without a record.
+   */
   const fetchDetail = useCallback(async () => {
     setIsLoading(true)
     const res = await dashboardService.getUserDetail(userId)
-    setUser(res.success && res.data ? res.data : null)
+    if (res.success && res.data) {
+      hasRecord.current = true
+      setUser(res.data)
+      setMissing(null)
+      setRefreshFailed(false)
+    } else if (res.notFound) {
+      hasRecord.current = false
+      setUser(null)
+      setMissing('not_found')
+    } else if (hasRecord.current) {
+      setRefreshFailed(true)
+    } else {
+      setMissing('failed')
+    }
     setIsLoading(false)
   }, [userId])
 
@@ -377,16 +438,24 @@ export function AppUserDrawer({
   // overview; while the role is still loading the tab waits rather than flashing the overview.
   const passportBlocked = !roleLoading && !isAdmin
   const shown: AppUserTab = activeTab === 'passport' && passportBlocked ? 'overview' : activeTab
-  const passport = usePassport(userId, shown === 'passport' && isAdmin)
+  // Loaded on open for an admin: the overview's cities card and the Passaporte read the same answer.
+  const passportStats = usePassportStats(userId, isAdmin)
+  const passport = usePassport(userId, shown === 'passport' && isAdmin, passportStats)
+  const usage = useAppUserInsight('usage', userId, shown === 'usage')
+  const value = useAppUserInsight('value', userId, shown === 'value')
+  const content = useAppUserInsight('content', userId, shown === 'content')
 
   const changed = () => { void fetchDetail(); onUpdate?.() }
   const label = appUserLabel(user ?? identity ?? { user_id: userId })
-  const found = isLoading || user !== null
+  const found = user !== null || (isLoading && missing === null)
 
   const tabs = [
     { id: 'overview' as const, label: t('drawer.tabs.overview'), icon: User },
     { id: 'passport' as const, label: t('drawer.tabs.passport'), icon: Plane, disabled: passportBlocked },
     { id: 'credit' as const, label: t('drawer.tabs.access'), icon: Wallet },
+    { id: 'usage' as const, label: t('insights.tabs.usage'), icon: BarChart3 },
+    { id: 'value' as const, label: t('insights.tabs.value'), icon: Coins },
+    { id: 'content' as const, label: t('insights.tabs.content'), icon: MessageSquare },
   ]
 
   const spinner = (
@@ -397,14 +466,14 @@ export function AppUserDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex justify-end bg-black/50 backdrop-blur-sm transition-opacity duration-300"
+      className={DRAWER_OVERLAY}
       onClick={onClose}
     >
       <RecordShell
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="w-full lg:w-[85vw] shadow-2xl animate-in slide-in-from-right duration-300"
+        className={DRAWER_PANEL}
         onClick={(e) => e.stopPropagation()}
         icon={<User className="h-5 w-5 text-tuggi-blue" />}
         title={
@@ -426,6 +495,8 @@ export function AppUserDrawer({
         onClose={onClose}
         closeRef={closeRef}
       >
+        {/* Inside the body of `RecordShell`, which is `relative`: the veil covers the record and
+            leaves the header and its X reachable. */}
         {isLoading && (
           <div className="absolute inset-0 z-30 bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm flex items-center justify-center">
             <div className="flex flex-col items-center gap-3">
@@ -446,13 +517,40 @@ export function AppUserDrawer({
             />
 
             <main className="flex-1 overflow-y-auto p-4 lg:p-8">
-              {user && shown === 'overview' && <OverviewTab user={user} isAdmin={isAdmin} onChanged={changed} />}
+              {refreshFailed && (
+                <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400">
+                  <span>{t('drawer.refresh_error')}</span>
+                  <button type="button" onClick={() => void fetchDetail()} className={`${SECONDARY_ACTION} inline-flex items-center gap-2`}>
+                    <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                    {t('credit.panel.retry')}
+                  </button>
+                </div>
+              )}
+              {user && shown === 'overview' && (
+                <OverviewTab user={user} isAdmin={isAdmin} passportStats={passportStats} onChanged={changed} />
+              )}
               {shown === 'passport' && (isAdmin ? <UserPassportTab passport={passport} /> : spinner)}
               {user && shown === 'credit' && <CreditTab user={user} isAdmin={isAdmin} onChanged={changed} />}
+              {shown === 'usage' && <AppUserUsageTab state={usage} />}
+              {shown === 'value' && <AppUserValueTab state={value} />}
+              {shown === 'content' && <AppUserContentTab state={content} />}
             </main>
           </>
+        ) : missing === 'failed' ? (
+          <main className="flex-1 overflow-y-auto p-4 lg:p-8">
+            <div role="alert" className={ERROR_PANEL}>
+              <p className="text-sm text-red-800 dark:text-red-300">{t('drawer.load_error')}</p>
+              <button type="button" onClick={() => void fetchDetail()} className={`${SECONDARY_ACTION} mt-4 inline-flex items-center gap-2`}>
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                {t('credit.panel.retry')}
+              </button>
+            </div>
+          </main>
         ) : (
-          <div className="flex-1 flex items-center justify-center p-12 text-center text-gray-500">{t('modal.not_found')}</div>
+          <div className="flex-1 flex flex-col items-center justify-center gap-4 p-12 text-center text-gray-500 dark:text-gray-400">
+            <p>{t('modal.not_found')}</p>
+            <button type="button" onClick={onClose} className={SECONDARY_ACTION}>{t('modal.close')}</button>
+          </div>
         )}
       </RecordShell>
     </div>

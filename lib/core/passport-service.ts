@@ -2,7 +2,6 @@
  * Passport Service - Gamification & Trip Exploration
  */
 
-import { getSupabase } from './supabase-client'
 
 export interface PassportStats {
   total_trips: number
@@ -12,6 +11,11 @@ export interface PassportStats {
     category: string
     count: number
   }>
+  /**
+   * Municipalities of `drive.user_city_footprint`, the one count of cities (#1129, BR-MONETIZACAO-088
+   * item 3): the cities mission and the app's Passaporte read the same number.
+   */
+  total_cities_count?: number
 }
 
 export interface POIExp {
@@ -38,18 +42,16 @@ export interface TripExploration {
 
 export class PassportService {
   /**
-   * Fetch lifetime passport stats for a user
+   * Fetch lifetime passport stats for a user. A failed read THROWS (#1323): it used to come back
+   * as `null`, and the record printed "no trips yet" for a tourist whose read had failed.
    */
   static async getUserStats(supabase: any, userId: string): Promise<PassportStats | null> {
-    try {
-      const { data, error } = await supabase.schema('drive').rpc('get_user_passport_stats', { p_user_id: userId })
-      
-      if (error) throw error
-      return data as PassportStats
-    } catch (err) {
-      console.error('Error in PassportService.getUserStats:', err)
-      return null
+    const { data, error } = await supabase.schema('drive').rpc('get_user_passport_stats', { p_user_id: userId })
+    if (error) {
+      console.error('Error in PassportService.getUserStats:', error.code ?? error.message)
+      throw error
     }
+    return (data ?? null) as PassportStats | null
   }
 
   /**
@@ -72,19 +74,17 @@ export class PassportService {
   }
 
   /**
-   * List unique trips for a user (with POI counts)
+   * List unique trips for a user (with POI counts). Throws on a failed read, like `getUserStats`:
+   * an empty list is "no trips", and a failure is not that.
    */
   static async getUserTrips(supabase: any, userId: string) {
-    try {
-      const { data, error } = await supabase
-        .schema('drive')
-        .rpc('get_user_trips_with_stats', { p_user_id: userId })
-      
-      if (error) throw error
-      return data
-    } catch (err) {
-      console.error('Error in PassportService.getUserTrips:', err)
-      return []
+    const { data, error } = await supabase
+      .schema('drive')
+      .rpc('get_user_trips_with_stats', { p_user_id: userId })
+    if (error) {
+      console.error('Error in PassportService.getUserTrips:', error.code ?? error.message)
+      throw error
     }
+    return data ?? []
   }
 }

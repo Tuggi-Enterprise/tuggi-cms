@@ -1,14 +1,24 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { RefreshCw, AlertCircle, Activity, Globe } from 'lucide-react'
+import { RefreshCw, Activity, Globe } from 'lucide-react'
 import { useTranslations, useLocale } from 'next-intl'
 import { dashboardService, type RealtimeActiveUser } from '@/lib/services/dashboard-service'
 import { LIVE_PIN_STATES, livePinColor, livePinState, livePinTitle } from '@/lib/dashboard/live-pin'
 import { MapLegend } from '@/components/dashboard/MapLegend'
 import { getSupabaseClient } from '@/lib/core/supabase-client'
 import { RecentVisitCard, RecentVisit } from '@/components/dashboard/RecentVisitCard'
-import { GoogleMapComponent } from '@/components/ui/GoogleMapComponent' // Fixed import
+import { GoogleMapComponent } from '@/components/ui/GoogleMapComponent'
+import { SectionHeader, WidgetCard } from '@/components/dashboard/WidgetCard'
+import { CHART_COLORS } from '@/lib/constants/chart-colors'
+import { DASHBOARD_PAGE, ERROR_PANEL, REPORT_ICON, REPORT_SUBTITLE, REPORT_TITLE, SECONDARY_ACTION } from '@/components/ui/page-shell'
+
+/**
+ * /dashboard/realtime: the radar of the last ten minutes, the map of who is on the road and the
+ * feed of what was heard. Dashboard frame (docs/design/padrao-paginas-cms.md 4, #1320): the map
+ * and the feed are `WidgetCard`s in the 8 + 4 row of `DashboardPage`; the `h1` stays because this
+ * page, unlike the dashboard, opens with no numbers to stand for its name.
+ */
 
 export default function RealtimeDashboard() {
   const [activeUsers, setActiveUsers] = useState<RealtimeActiveUser[]>([])
@@ -99,19 +109,46 @@ export default function RealtimeDashboard() {
     // Fallback to coordinates somewhat central if no users (Santiago, Chile as example)
     : { lat: -33.4489, lng: -70.6693 }
 
-  // Error State
+  const header = (
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 className={REPORT_TITLE}>
+          <Activity className={REPORT_ICON} aria-hidden="true" />
+          {t('realtime.title')}
+          <span className="ml-3 rounded-full bg-green-100 px-2 py-1 text-xs text-green-700 dark:bg-green-900/40 dark:text-green-400">{t('live')}</span>
+        </h1>
+        <p className={REPORT_SUBTITLE}>{t('realtime.subtitle')}</p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs text-gray-500 shadow-sm dark:border-gray-800 dark:bg-gray-900 dark:text-gray-400">
+          <div className={`mr-2 h-2 w-2 rounded-full ${isLoading ? 'bg-yellow-400' : 'bg-green-500 animate-pulse'}`} />
+          {lastSync ? `Sync: ${lastSync.toLocaleTimeString(locale)}` : t('realtime.syncing')}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => fetchRealtimeData(false)}
+          disabled={isLoading}
+          className={`${SECONDARY_ACTION} inline-flex items-center gap-2 disabled:opacity-50`}
+        >
+          <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin text-tuggi-blue' : ''}`} aria-hidden="true" />
+          {t('realtime.refresh_btn')}
+        </button>
+      </div>
+    </div>
+  )
+
+  // Nothing read at all: the frame stays and the failure takes the place of the two cards.
   if (error && activeUsers.length === 0 && activePois.length === 0) {
     return (
-      <div className="min-h-[80vh] bg-gray-50 dark:bg-gray-950 p-8 flex items-center justify-center">
-        <div className="text-center">
-          <AlertCircle className="h-16 w-16 text-red-500 mx-auto mb-4" />
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">{t('error')}</h2>
-          <p className="text-gray-500 dark:text-gray-400 mb-6">{error}</p>
-          <button
-            onClick={() => fetchRealtimeData(false)}
-            className="px-6 py-3 bg-tuggi-blue text-white rounded-xl font-bold hover:bg-tuggi-blue/90 transition-colors"
-          >
-            <RefreshCw className="h-4 w-4 inline mr-2" />
+      <div className={DASHBOARD_PAGE}>
+        {header}
+        <div role="alert" className={ERROR_PANEL}>
+          <p className="text-sm font-semibold text-red-800 dark:text-red-300">{t('error')}</p>
+          <p className="mt-1 text-sm text-red-800 dark:text-red-300">{error}</p>
+          <button type="button" onClick={() => fetchRealtimeData(false)} className={`${SECONDARY_ACTION} mt-4 inline-flex items-center gap-2`}>
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
             {t('retry')}
           </button>
         </div>
@@ -120,57 +157,32 @@ export default function RealtimeDashboard() {
   }
 
   return (
-    <div className="h-[calc(100vh-80px)] bg-gray-50 dark:bg-gray-950 p-4 lg:p-6 flex flex-col relative overflow-hidden">
-      
-      {/* Header */}
-      <div className="flex justify-between items-center mb-4 flex-shrink-0">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center">
-            <Activity className="h-6 w-6 text-tuggi-blue mr-3 animate-pulse" />
-            {t('realtime.title')} <span className="text-xs ml-3 px-2 py-1 bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400 rounded-full">{t('live')}</span>
-          </h1>
-          <p className="text-sm text-gray-500 mt-1">
-            {t('realtime.subtitle')}
-          </p>
-        </div>
-        
-        <div className="flex items-center gap-3">
-          <div className="flex items-center px-3 py-1.5 bg-white dark:bg-gray-800 rounded-lg border border-gray-100 dark:border-gray-700 shadow-sm text-xs text-gray-500">
-            <div className={`h-2 w-2 rounded-full mr-2 ${isLoading ? 'bg-yellow-400' : 'bg-green-500 animate-pulse'}`} />
-            {lastSync ? `Sync: ${lastSync.toLocaleTimeString(locale)}` : t('realtime.syncing')}
-          </div>
-          
-          <button
-            onClick={() => fetchRealtimeData(false)}
-            disabled={isLoading}
-            className="flex items-center px-3 py-1.5 bg-white border border-gray-200 text-gray-700 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 transition-all text-sm font-medium disabled:opacity-50"
-          >
-            <RefreshCw className={`h-4 w-4 mr-2 ${isLoading ? 'animate-spin text-tuggi-blue' : ''}`} />
-            {t('realtime.refresh_btn')}
-          </button>
-        </div>
-      </div>
+    <div className={DASHBOARD_PAGE}>
+      {header}
 
-      {/* Main Content Splitted Area */}
-      <div className="flex-1 flex flex-col lg:flex-row gap-6 min-h-0">
-        
-        {/* LEFT COLUMN: Map Area */}
-        <div className="flex-1 bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 overflow-hidden relative shadow-sm flex flex-col">
-          <div className="p-4 border-b border-gray-100 dark:border-gray-800 bg-white/50 dark:bg-gray-900/50 flex justify-between items-center backdrop-blur-sm z-10">
-            <h3 className="font-bold flex items-center text-gray-800 dark:text-gray-200">
-              <Globe className="h-4 w-4 mr-2 text-tuggi-blue" />
-              {t('realtime.active_users_radar')}
-            </h3>
-            <span className="text-xs font-bold bg-tuggi-blue/10 text-tuggi-blue px-2 py-1 rounded-md">
-              {activeUsers.length} {t('realtime.users_detected')}
-            </span>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        {/* The map: the main piece of the row, as on the dashboard. */}
+        <WidgetCard padded={false} className="h-[460px] overflow-hidden lg:col-span-8 lg:h-[620px]">
+          <div className="border-b border-gray-100 px-5 py-3 dark:border-gray-800">
+            <SectionHeader
+              as="h2"
+              title={t('realtime.active_users_radar')}
+              icon={Globe}
+              iconColor={CHART_COLORS.blue}
+              className="mb-0"
+              right={
+                <span className="shrink-0 rounded-md bg-tuggi-blue/10 px-2 py-1 text-xs font-bold text-primary-800 dark:text-tuggi-blue">
+                  {activeUsers.length} {t('realtime.users_detected')}
+                </span>
+              }
+            />
           </div>
-          
-          <div className="flex-1 relative bg-gray-100 dark:bg-gray-950">
+
+          <div className="relative flex-1 bg-gray-100 dark:bg-gray-950">
             {isLoading && activeUsers.length === 0 ? (
-               <div className="absolute inset-0 flex items-center justify-center bg-white/50 dark:bg-gray-900/50 backdrop-blur-sm z-20">
-                 <RefreshCw className="h-8 w-8 text-tuggi-blue animate-spin" />
-               </div>
+              <div role="status" className="absolute inset-0 z-20 flex items-center justify-center bg-white/50 backdrop-blur-sm dark:bg-gray-900/50">
+                <RefreshCw className="h-8 w-8 animate-spin text-tuggi-blue" aria-hidden="true" />
+              </div>
             ) : (
               <div className="absolute inset-0">
                 <GoogleMapComponent
@@ -186,33 +198,31 @@ export default function RealtimeDashboard() {
               </div>
             )}
           </div>
-        </div>
+        </WidgetCard>
 
-        {/* RIGHT COLUMN: Feed Area */}
-        <div className="w-full lg:w-96 flex flex-col bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm min-h-0">
-          <div className="p-4 border-b border-gray-100 dark:border-gray-800 bg-white/50 dark:bg-gray-900/50 flex justify-between items-center backdrop-blur-sm sticky top-0 z-10">
-            <h3 className="font-bold flex items-center text-gray-800 dark:text-gray-200">
-              {t('realtime.recent_interactions')}
-            </h3>
-            <div className={`h-2 w-2 rounded-full ${isLoading ? 'bg-yellow-400' : 'bg-tuggi-orange animate-pulse'}`} />
-          </div>
-          
-          <div className="flex-1 overflow-y-auto p-4 custom-scrollbar">
-            <div className="flex flex-col gap-3">
-              {activePois.length > 0 ? (
-                activePois.map((visit) => (
-                  <RecentVisitCard key={visit.visit_id} visit={visit} locale={locale} />
-                ))
-              ) : (
-                <div className="flex flex-col items-center justify-center py-12 text-gray-400 text-center">
-                  <Activity className="h-10 w-10 mb-3 opacity-20" />
-                  <p className="text-sm">{t('realtime.no_interactions_10m')}</p>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        {/* The feed: fixed height only from lg, where it sits beside the map (section 3, 390 px). */}
+        <WidgetCard className="lg:col-span-4 lg:h-[620px]">
+          <SectionHeader
+            as="h2"
+            title={t('realtime.recent_interactions')}
+            icon={Activity}
+            iconColor={CHART_COLORS.orange}
+            right={<div className={`h-2 w-2 shrink-0 rounded-full ${isLoading ? 'bg-yellow-400' : 'bg-tuggi-orange animate-pulse'}`} />}
+          />
 
+          <div className="flex-1 space-y-2 overflow-y-auto pr-1 custom-scrollbar">
+            {activePois.length > 0 ? (
+              activePois.map((visit) => (
+                <RecentVisitCard key={visit.visit_id} visit={visit} locale={locale} />
+              ))
+            ) : (
+              <div className="flex h-full flex-col items-center justify-center py-12 text-center text-gray-500 dark:text-gray-400">
+                <Activity className="mb-2 h-10 w-10" aria-hidden="true" />
+                <p className="text-xs">{t('realtime.no_interactions_10m')}</p>
+              </div>
+            )}
+          </div>
+        </WidgetCard>
       </div>
     </div>
   )

@@ -85,6 +85,17 @@ function groups(ctx: NavContext) {
 
 // ── A invariante ──────────────────────────────────────────────────────────────────────────
 
+test('BR-USUARIO-032 item 2.f.iii: Install origin is admin only, right after Acquisition', () => {
+  const path = '/dashboard/reports/install-origin'
+  assert.equal(resolveAccess(path, ADMIN).kind, 'allow')
+  assert.deepEqual(resolveAccess(path, CLIENT), { kind: 'redirect', to: CLIENT_HOME })
+  assert.equal(resolveAccess(path, EDITOR).kind, 'unauthorized')
+  assert.equal(resolveAccess(path, VIEWER).kind, 'unauthorized')
+  for (const ctx of [CLIENT, EDITOR, VIEWER]) assert.equal(hrefs(ctx).includes(path), false, `${ctx.role} is not offered it`)
+  const admin = hrefs(ADMIN)
+  assert.equal(admin.indexOf(path), admin.indexOf('/dashboard/reports/acquisition') + 1)
+})
+
 test('todo item oferecido é um caminho que o portão admite — para os quatro roles', () => {
   for (const ctx of [ADMIN, CLIENT, EDITOR, VIEWER]) {
     for (const href of hrefs(ctx)) {
@@ -197,13 +208,19 @@ test('o catálogo do admin é exatamente este — apagar um destino tem de doer'
     '/admin/app-campaigns',
     '/admin/audit-logs',
     '/admin/clients',
+    // The contribution ranking (#1347), next to Routes.
+    '/admin/contribution-ranking',
     '/admin/coupons',
     '/admin/materials',
     // The Tuggi do parceiro (#1257): logos, term, switches, package prices.
     '/admin/partner-brand',
+    // The suggestions for a POI (#1336, BR-ROTA-010 item 3).
+    '/admin/poi-suggestions',
     '/admin/poi-trigger-map',
     // The moderation of public names (#1144, BR-USUARIO-051 item 5).
     '/admin/public-names',
+    // The push campaigns (#1318), where the weekly push lived.
+    '/admin/push-campaigns',
     // Os números das horas concedidas (#855).
     '/admin/reward-settings',
     // The approval of user route versions (#1106, BR-ROTA-006 item 3).
@@ -212,11 +229,9 @@ test('o catálogo do admin é exatamente este — apagar um destino tem de doer'
     '/admin/social',
     // Os votos nas histórias (#950).
     '/admin/story-feedback',
-    // The planned trip and its reminder (#1233), next to the weekly push.
+    // The planned trip and its reminder (#1233), next to the push campaigns.
     '/admin/trip-reminder',
     '/admin/users',
-    // The weekly push (#1047).
-    '/admin/weekly-push',
     '/clients/coordinator',
     '/dashboard',
     '/dashboard/marketing/newsletter',
@@ -227,6 +242,8 @@ test('o catálogo do admin é exatamente este — apagar um destino tem de doer'
     // The purchase funnel moved into Engagement (#1101): /dashboard/reports/conversion only redirects there.
     '/dashboard/reports/engagement',
     '/dashboard/reports/geography',
+    // Where each install came from, by week (#1373), right after Acquisition.
+    '/dashboard/reports/install-origin',
     // Who received and who opened each push (#1051).
     '/dashboard/reports/push',
     // O placar de pontuação (#741), irmão de `Base de Usuários` no grupo de relatórios.
@@ -238,10 +255,7 @@ test('o catálogo do admin é exatamente este — apagar um destino tem de doer'
     '/dashboard/system-audio',
     '/events',
     '/finance',
-    '/osm-importer',
     '/places',
-    '/poi-importer',
-    '/poi-processing',
     '/pois',
     '/routes',
     '/trail-visualization',
@@ -269,10 +283,9 @@ test('o módulo responde ANTES do ramo de client, e a ordem importa', () => {
 })
 
 test('prefixo é SEGMENTO, não pedaço de string', () => {
-  // `/poi-importer` começa com `/poi`, e `/client-registration` começa com `/client`. Com
-  // `startsWith` puro, um `client` entraria em `/poi-importer` — que é admin-only.
-  assert.equal(resolveAccess('/poi-importer', CLIENT).kind, 'unauthorized')
-  assert.equal(resolveAccess('/poi-processing', CLIENT).kind, 'unauthorized')
+  // `/pois-export` começa com `/pois`, e `/client-registration` começa com `/client`. Com
+  // `startsWith` puro, um `client` entraria em qualquer caminho que só comece com as letras de `/pois`.
+  assert.equal(resolveAccess('/pois-export', CLIENT).kind, 'unauthorized')
   assert.equal(resolveAccess('/client-registration', CLIENT).kind, 'unauthorized')
   // E o que É segmento continua entrando.
   assert.equal(resolveAccess('/pois', CLIENT).kind, 'allow')
@@ -300,10 +313,10 @@ test('cabeçalho de seção só existe quando há mais de uma seção para separ
       )
     }
   }
-  // Para o admin, `Pontos` tem as três seções e todas nomeadas.
+  // Para o admin, `Pontos` tem duas seções (publicar e diagnóstico), e as duas nomeadas.
   const points = groups(ADMIN).find((g) => g.id === 'points')
   assert.ok(points, 'o grupo de pontos existe para o admin')
-  assert.equal(points!.sections.length, 3)
+  assert.equal(points!.sections.length, 2)
   for (const section of points!.sections) {
     assert.ok(section.labelKey, 'com mais de uma seção, cada uma se nomeia')
   }

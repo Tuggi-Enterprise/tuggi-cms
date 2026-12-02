@@ -2,11 +2,9 @@
 
 import { useState, useEffect, Suspense } from 'react'
 import { useRouter } from 'next/navigation'
-import Link from 'next/link'
-import { ChevronRight } from 'lucide-react'
 import { UsersListAdmin } from '@/components/admin/UsersListAdmin'
 import { useSupabaseClient, useSessionContext } from '@supabase/auth-helpers-react'
-import { Container } from '@/components/ui/Container'
+import { PAGE } from '@/components/ui/page-shell'
 
 function AdminUsersContent() {
   const router = useRouter()
@@ -63,29 +61,16 @@ function AdminUsersContent() {
     return null
   }
 
+  // The full-width list of the CMS (docs/design/padrao-paginas-cms.md section 1.1): no Container frame,
+  // no breadcrumb bar and no rail; the `Header` is the way around and the `h1` is the label of the
+  // summary bar. `UsersListAdmin` brings `PAGE_COLUMN`, the one child of `PAGE`.
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header with breadcrumb */}
-      <div className="bg-white border-b border-gray-200">
-        <Container className="py-4">
-          <nav className="flex items-center gap-2 text-sm">
-            <Link href="/dashboard" className="text-blue-600 hover:text-blue-700">
-              Dashboard
-            </Link>
-            <ChevronRight className="w-4 h-4 text-gray-400" />
-            <span className="text-gray-900 font-medium">Users Management</span>
-          </nav>
-        </Container>
-      </div>
-
-      {/* Main content */}
-      <Container className="py-8">
-        <UsersListAdmin 
-          onCreateNew={() => {
-            // This would navigate to /admin/users/new
-          }}
-        />
-      </Container>
+    <div className={PAGE}>
+      <UsersListAdmin
+        onCreateNew={() => {
+          // This would navigate to /admin/users/new
+        }}
+      />
     </div>
   )
 }

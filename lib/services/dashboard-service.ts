@@ -1081,13 +1081,17 @@ class DashboardService {
    * Deep-dive de 1 usuário + timeline de assinatura (subscription_history).
    * Wrapper slim de dashboard_user_detail() — RPC já existente.
    */
-  static async getUserDetail(userId: string): Promise<{ success: boolean; data?: UserDetail; error?: string }> {
+  /**
+   * `notFound` tells "the RPC answered and there is no such tourist" apart from "the read failed":
+   * the drawer shows the first as a sentence and the second as an error with a retry (#1323).
+   */
+  static async getUserDetail(userId: string): Promise<{ success: boolean; data?: UserDetail; error?: string; notFound?: true }> {
     try {
       const supabase = getSupabaseClient()
       const { data, error } = await supabase.schema('core').rpc('dashboard_user_detail', { target_user_id: userId })
       if (error) throw error
       const row = (data?.[0] || null) as any
-      if (!row) return { success: false, error: 'User not found' }
+      if (!row) return { success: false, error: 'User not found', notFound: true }
       return { success: true, data: toUserDetail(row) }
     } catch (error: any) {
       console.error('Error fetching user detail:', error?.message || error)

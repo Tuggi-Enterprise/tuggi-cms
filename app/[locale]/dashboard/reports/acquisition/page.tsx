@@ -10,10 +10,12 @@ import { StatCard, StatCardRow } from '@/components/ui/StatCard'
 import { WidgetCard, SectionHeader } from '@/components/dashboard/WidgetCard'
 import { RankRow } from '@/components/dashboard/reports/acquisition/RankRow'
 import { AcquisitionFunnel } from '@/components/dashboard/reports/acquisition/AcquisitionFunnel'
+import { AcquisitionAso } from '@/components/dashboard/reports/acquisition/AcquisitionAso'
 import { useAcquisition, useAcquisitionMonths } from '@/lib/hooks/use-acquisition'
 import type { AcquisitionCity, AcquisitionCountry } from '@/lib/services/acquisition-service'
 import { splitCities, splitCountries, rankMax, dailyAverage, hasOriginCoverage } from '@/lib/acquisition/split'
 import { CHART_COLORS } from '@/lib/constants/chart-colors'
+import { REPORT_ICON, REPORT_PAGE, REPORT_TITLE, REPORT_SUBTITLE } from '@/components/ui/page-shell'
 
 // recharts é ~314 KB do JS inicial; nada acima da dobra depende dele.
 const chartLoader = () => <div className="h-full w-full animate-pulse rounded-lg bg-gray-100 dark:bg-gray-800" />
@@ -87,15 +89,15 @@ export default function AcquisitionReportPage() {
   const coverage = hasOriginCoverage(month)
 
   return (
-    <div className="cms-width p-6 lg:p-8 space-y-6 min-h-screen bg-gray-50 dark:bg-gray-950">
+    <div className={REPORT_PAGE}>
       {/* cabeçalho + filtro de mês */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center">
-            <MapPin className="mr-3 h-8 w-8 text-tuggi-purple" />
+          <h1 className={REPORT_TITLE}>
+            <MapPin className={REPORT_ICON} aria-hidden="true" />
             {t('reports.acquisition.title')}
           </h1>
-          <p className="text-gray-500">{t('reports.acquisition.subtitle')}</p>
+          <p className={REPORT_SUBTITLE}>{t('reports.acquisition.subtitle')}</p>
         </div>
 
         <label className="flex items-center gap-2">
@@ -112,7 +114,7 @@ export default function AcquisitionReportPage() {
             ))}
           </select>
           {isFetching && !isLoading && (
-            <span className="text-[11px] uppercase tracking-widest text-gray-400">{t('reports.acquisition.updating')}</span>
+            <span className="text-[11px] uppercase tracking-widest text-gray-500 dark:text-gray-400">{t('reports.acquisition.updating')}</span>
           )}
         </label>
       </div>
@@ -184,7 +186,7 @@ export default function AcquisitionReportPage() {
 
           {gaps.length > 0 && (
             <div className="mt-3 pt-3 border-t border-dashed border-gray-200 dark:border-gray-800">
-              <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 mb-1">
+              <p className="text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400 mb-1">
                 {t('reports.acquisition.gaps')}
               </p>
               {gaps.map((c, i) => (
@@ -238,7 +240,7 @@ export default function AcquisitionReportPage() {
               {countryGaps.map((c, i) => (
                 <RankRow key={`cgap-${i}`} label={countryGapLabel(c)} value={c.total} max={maxCountry} color={CHART_COLORS.blue} muted />
               ))}
-              <p className="text-[11px] text-gray-400 mt-1">{t('reports.acquisition.country_hint')}</p>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">{t('reports.acquisition.country_hint')}</p>
             </div>
           )}
         </WidgetCard>
@@ -258,7 +260,7 @@ export default function AcquisitionReportPage() {
                 muted={!p.platform}
                 right={
                   s && s.total > 0 ? (
-                    <span className="text-[11px] text-gray-400 tabular-nums">
+                    <span className="text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">
                       {Math.round((p.total / s.total) * 100)}%
                     </span>
                   ) : undefined
@@ -271,14 +273,14 @@ export default function AcquisitionReportPage() {
               </div>
             )}
           </div>
-          <p className="text-[11px] text-gray-400 mt-3">{t('reports.acquisition.platform_hint')}</p>
+          <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-3">{t('reports.acquisition.platform_hint')}</p>
         </WidgetCard>
       </div>
 
       {/* clusters */}
       <WidgetCard>
         <SectionHeader title={t('reports.acquisition.clusters')} icon={Sparkles} />
-        <p className="text-xs text-gray-400 -mt-1 mb-2">{t('reports.acquisition.clusters_hint')}</p>
+        <p className="text-xs text-gray-500 dark:text-gray-400 -mt-1 mb-2">{t('reports.acquisition.clusters_hint')}</p>
         <div className="divide-y divide-gray-100 dark:divide-gray-800">
           {(acq?.clusters ?? []).map((c, i) => (
             <RankRow
@@ -316,7 +318,7 @@ export default function AcquisitionReportPage() {
 
       {/* rodapé: como o número é apurado */}
       {s && (
-        <p className="text-xs text-gray-400 max-w-3xl">
+        <p className="text-xs text-gray-500 dark:text-gray-400 max-w-3xl">
           {t('reports.acquisition.footnote', {
             within1h: s.originWithin1h,
             located: s.located,
@@ -328,6 +330,9 @@ export default function AcquisitionReportPage() {
 
       {/* the funnel from store to sign-up (#1171): its own read, so a failure there leaves the geography intact */}
       <AcquisitionFunnel month={month} platforms={acq?.platforms} />
+
+      {/* stores by country and the store search position (#1309): two more reads, each with its own error */}
+      <AcquisitionAso month={month} />
     </div>
   )
 }

@@ -21,6 +21,10 @@
  *    diff and no trace; the tabs it wrote are flagged unreviewed until somebody edits them, and
  *    the confirmation dialog lists them. It warns, it does not block.
  *
+ * THE FRAME is the page of sections (padrao-paginas-cms section 5, #1320): the title and the three
+ * sections (write, preview, history) in the rail, the open section under the bar. Moving the frame
+ * did not touch the save, the audience, the schedule, the confirmation or the send.
+ *
  * TODO(#marketing-correcoes): DS-COPY-013 (the AI-tic copy ruler) is NOT enforced here. The rule
  * exists as code in the team — `copy-ruler`, in `tests/e2e/support/copy-ruler.ts` — but that file
  * is not in this repository (searched 2026-09-10). Writing a second implementation of one rule is
@@ -29,7 +33,6 @@
  */
 
 import { useCallback, useId, useRef, useState } from 'react';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -53,6 +56,26 @@ import { NewsletterPreview } from './NewsletterPreview';
 import { NewsletterHistory } from './NewsletterHistory';
 import { BlockEditor } from './BlockEditor';
 import { SendConfirmDialog } from './SendConfirmDialog';
+import {
+  ICON_BOX,
+  MAIN,
+  NAV_ITEM,
+  NAV_ITEM_ACTIVE,
+  NAV_ITEM_IDLE,
+  PAGE,
+  PAGE_ROW,
+  PAGE_SUBTITLE,
+  PAGE_TITLE,
+  SAVE_ACTION,
+  SECTION_BAR,
+  SECTION_BAR_ROW,
+  SECTION_BAR_TITLE,
+  SECTION_CARD,
+  SECTION_TITLE,
+  SIDEBAR,
+  SIDEBAR_PANEL,
+  TOOLBAR_LABEL,
+} from '@/components/ui/page-shell';
 
 type Tab = 'compose' | 'preview' | 'history';
 
@@ -269,47 +292,61 @@ export function NewsletterManager() {
     { id: 'history', label: t('tabs.history'), icon: History },
   ];
 
-  return (
-    <div className="space-y-8 animate-in fade-in duration-500">
-      {/* Header */}
-      <div>
-        <h1 className="text-3xl font-bold text-gray-900 dark:text-white flex items-center gap-3 tracking-tight">
-          <div className="p-2 bg-tuggi-blue/10 rounded-xl">
-            <Mail className="h-8 w-8 text-tuggi-blue" />
-          </div>
-          {t('title')}
-        </h1>
-        <p className="text-gray-500 mt-1 font-medium">{t('subtitle')}</p>
-      </div>
+  const activeTab = tabs.find((tb) => tb.id === tab) ?? tabs[0];
 
-      {/* Tabs (estilo pílula, consistente com Push) */}
-      <div className="flex space-x-1 bg-gray-100 dark:bg-gray-800/50 p-1.5 rounded-2xl w-fit border border-gray-200 dark:border-gray-700">
-        {tabs.map((tb) => {
-          const Icon = tb.icon;
-          return (
-            <button
-              key={tb.id}
-              onClick={() => setTab(tb.id)}
-              className={cn(
-                'flex items-center gap-2 px-6 py-2.5 text-sm font-bold rounded-xl transition-all duration-300',
-                tab === tb.id
-                  ? 'bg-white dark:bg-gray-700 shadow-lg text-tuggi-blue scale-105'
-                  : 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-200/50 dark:hover:bg-gray-700/50'
-              )}
-            >
-              <Icon className={cn('h-4 w-4', tab === tb.id ? 'text-tuggi-blue' : 'text-gray-400')} />
-              {tb.label}
-            </button>
-          );
-        })}
-      </div>
+  return (
+    <div className={PAGE}>
+      <div className={PAGE_ROW}>
+        <aside className={SIDEBAR}>
+          <div className={SIDEBAR_PANEL}>
+            <div className="p-6">
+              <div className="flex items-center gap-3">
+                <div className={ICON_BOX}>
+                  <Mail className="h-5 w-5 text-tuggi-blue" aria-hidden="true" />
+                </div>
+                <h1 className={PAGE_TITLE}>{t('title')}</h1>
+              </div>
+              <p className={PAGE_SUBTITLE}>{t('subtitle')}</p>
+
+              <nav aria-label={t('title')} className="mt-5 flex flex-col gap-1">
+                {tabs.map((tb) => {
+                  const Icon = tb.icon;
+                  return (
+                    <button
+                      key={tb.id}
+                      type="button"
+                      onClick={() => setTab(tb.id)}
+                      aria-current={tab === tb.id ? 'page' : undefined}
+                      className={cn(NAV_ITEM, tab === tb.id ? NAV_ITEM_ACTIVE : NAV_ITEM_IDLE)}
+                    >
+                      <Icon className="h-4 w-4" aria-hidden="true" />
+                      {tb.label}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+          </div>
+        </aside>
+
+        <div className={MAIN}>
+          <div className={SECTION_BAR}>
+            <div className={SECTION_BAR_ROW}>
+              <div className="min-w-0">
+                <span className={TOOLBAR_LABEL}>{t('title')}</span>
+                <h2 className={SECTION_BAR_TITLE}>{activeTab.label}</h2>
+              </div>
+            </div>
+          </div>
 
       {message && (
         <div
           role={message.type === 'err' ? 'alert' : 'status'}
           className={cn(
-            'rounded-lg px-4 py-3 text-sm',
-            message.type === 'ok' ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'
+            'mb-6 rounded-xl border px-4 py-3 text-sm',
+            message.type === 'ok'
+              ? 'border-green-200 bg-green-50 text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300'
+              : 'border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300'
           )}
         >
           {message.text}
@@ -333,7 +370,7 @@ export function NewsletterManager() {
             <h2 id={composeHeadingId} className="sr-only">{t('sections.content')}</h2>
 
             {locked && (
-              <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900">
+              <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
                 <Lock className="h-4 w-4 shrink-0" />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-bold">{t('locked.title')}</p>
@@ -346,13 +383,11 @@ export function NewsletterManager() {
               </div>
             )}
 
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Mail size={18} /> {t('compose.title')}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
+            <div className={SECTION_CARD}>
+              <h3 className={SECTION_TITLE}>
+                <Mail className="h-4 w-4 text-tuggi-blue" aria-hidden="true" /> {t('compose.title')}
+              </h3>
+              <div className="space-y-4">
                 {/* `fieldset` because the lock is one decision over the whole form, and a
                     `disabled` on each control is that decision copied nine times. */}
                 <fieldset disabled={locked} className="space-y-4 border-0 p-0">
@@ -386,7 +421,7 @@ export function NewsletterManager() {
                   </div>
 
                   {autoTranslated.includes(activeLang) && (
-                    <p role="status" className="flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                    <p role="status" className="flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                       {t('compose.autoTranslated')}
                     </p>
@@ -405,9 +440,9 @@ export function NewsletterManager() {
                       <CharCount value={active.preheader} max={90} />
                     </div>
                     <Input id={preheaderId} value={active.preheader || ''} onChange={(e) => setActiveField('preheader', e.target.value)} placeholder={t('compose.preheaderPlaceholder')} />
-                    <p className="text-xs text-gray-500 mt-1">{t('compose.preheaderHelp')}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{t('compose.preheaderHelp')}</p>
                   </div>
-                  <p className="text-xs text-tuggi-blue bg-tuggi-blue/5 rounded-lg px-3 py-2">
+                  <p className="text-xs text-primary-800 dark:text-tuggi-blue bg-tuggi-blue/5 rounded-lg px-3 py-2">
                     {t('compose.tokensHint')}
                   </p>
                   <div>
@@ -426,8 +461,8 @@ export function NewsletterManager() {
                     </Button>
                   </div>
                 </fieldset>
-              </CardContent>
-            </Card>
+              </div>
+            </div>
           </section>
 
           <section aria-labelledby={deliveryHeadingId} className="space-y-4">
@@ -441,11 +476,11 @@ export function NewsletterManager() {
               onEstimateChange={onEstimateChange}
             />
 
-            <Card>
-              <CardHeader>
-                <CardTitle>{t('compose.deliver')}</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
+            <div className={SECTION_CARD}>
+              <h3 className={SECTION_TITLE}>
+                <Send className="h-4 w-4 text-tuggi-blue" aria-hidden="true" /> {t('compose.deliver')}
+              </h3>
+              <div className="space-y-3">
                 <div className="space-y-2 pb-3 border-b border-gray-100 dark:border-gray-800">
                   <Label htmlFor="newsletter-test-email">{t('compose.testEmail')}</Label>
                   <Input
@@ -461,22 +496,22 @@ export function NewsletterManager() {
                   </Button>
                 </div>
 
-                {!contentReady && <p className="text-xs text-gray-500">{t('compose.requiresSubject')}</p>}
+                {!contentReady && <p className="text-xs text-gray-500 dark:text-gray-400">{t('compose.requiresSubject')}</p>}
 
-                <Button
-                  variant="cta"
-                  className="w-full"
+                <button
+                  type="button"
+                  className={cn(SAVE_ACTION, 'w-full justify-center')}
                   onClick={() => openConfirm('send')}
                   disabled={!canEdit || locked || busy !== null || !contentReady || !audienceReady}
                 >
-                  <Send size={16} />
-                  <span className="ml-2">{t('compose.sendNow')}</span>
-                </Button>
+                  <Send size={16} aria-hidden="true" />
+                  <span>{t('compose.sendNow')}</span>
+                </button>
 
                 <div className="space-y-2">
                   <Label htmlFor={scheduleId}>{t('compose.scheduleLabel')}</Label>
                   <Input id={scheduleId} type="datetime-local" value={scheduleAt} onChange={(e) => setScheduleAt(e.target.value)} />
-                  <p className="text-xs text-gray-500">
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
                     {t('compose.scheduleTzHint', { tz: Intl.DateTimeFormat().resolvedOptions().timeZone })}
                   </p>
                   <Button
@@ -489,8 +524,8 @@ export function NewsletterManager() {
                     <span className="ml-2">{t('compose.schedule')}</span>
                   </Button>
                 </div>
-              </CardContent>
-            </Card>
+              </div>
+            </div>
           </section>
         </div>
       )}
@@ -498,6 +533,8 @@ export function NewsletterManager() {
       {tab === 'preview' && <NewsletterPreview contentByLang={contentByLang} />}
 
       {tab === 'history' && <NewsletterHistory />}
+        </div>
+      </div>
 
       <SendConfirmDialog
         open={confirm !== null}

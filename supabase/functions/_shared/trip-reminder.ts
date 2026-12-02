@@ -7,8 +7,9 @@
  *   reminders and returns what each needs. Claimed never comes back: every channel is recorded with
  *   `drive.record_message_send`, sent or failed, and that row is the proof (item 7: a failure is a
  *   line in the CMS log, never a notice to the tourist);
- * - the reminder was asked for (019 3.s): outside every cap and the quiet hours. The push kind is
- *   `trip_reminder`, requested, so the gate asks consent only;
+ * - the reminder was asked for (019 3.s): outside the quiet hours. The push kind is
+ *   `trip_reminder`, requested, so the gate asks consent only; its text is the campaign
+ *   `trip_reminder` (epic #1312), read once per run, and switched off it sends no push;
  * - the e-mail carries its own stop link, scope `trip_reminder` (`unsubscribe-link.ts`), and the
  *   general unsubscribe stops it too (the database already leaves those addresses out);
  * - the phone goes down the ladder of `message-channels.ts`; with the channel unknown (confirmation
@@ -35,9 +36,16 @@ import { channelOrder, sendByLadder } from './message-channels.ts';
 import { isApplePrivateRelayAddress, isRelayDomainVerified } from './newsletter-metrics.ts';
 import { ladderDeps, type MessageDeps } from './phone-confirmation.ts';
 import { singleGateOutcome } from './push-gate.ts';
+import {
+  type BundleRead,
+  campaignSendField,
+  type CampaignSkipReason,
+  type PushCampaignBundle,
+  readActiveCampaign,
+} from './push-campaign.ts';
 import { phoneVars, copyPieceOf, tripReminderEmail, tripReminderPush, type TripFacts, type TripPiece } from './trip-message-copy.ts';
 import { TOURIST_APP_LINK } from './tourist-email.ts';
-import { buildScopedStopUrl, unsubscribeHeaders } from './unsubscribe-link.ts';
+import { buildScopedStopUrl, stopLinkHeaders } from './unsubscribe-link.ts';
 
 export const TRIP_REMINDER_TYPE = 'trip_reminder';
 export const TRIP_REMINDER_DEEPLINK = 'tuggi://map';
@@ -145,31 +153,50 @@ async function record(
   if (error) deps.log(`[trip-reminder] record_message_send failed: ${error.code ?? 'unknown'}`);
 }
 
-/** The one-person `/send` body of the reminder push, or `null` when a fact is missing. */
-export function tripReminderSendBody(r: DueReminder, facts: TripFacts): Record<string, unknown> | null {
-  const push = tripReminderPush(facts, r.language);
-  if (!push) return null;
+/**
+ * The one-person `/send` body of the reminder push, from the campaign `trip_reminder`, or why there
+ * is none. `record: false` (the CMS test send) leaves the campaign out, so a test is not counted
+ * as a send of the campaign.
+ */
+export function tripReminderSendBody(
+  r: DueReminder,
+  facts: TripFacts,
+  bundle: PushCampaignBundle,
+  opts: { record: boolean } = { record: true }
+): { body: Record<string, unknown> } | { skip: CampaignSkipReason } {
+  const push = tripReminderPush(facts, r.language, bundle);
+  if (!push.ok) return { skip: push.reason };
   return {
-    type: 'user',
-    userIds: [r.user_id],
-    push_kind: TRIP_REMINDER_TYPE,
-    notification: {
-      title: push.title,
-      body: push.body,
-      data: { type: TRIP_REMINDER_TYPE, deeplink: tripReminderDeeplink(r), piece: r.piece, variant: 'a' },
+    body: {
+      type: 'user',
+      userIds: [r.user_id],
+      push_kind: TRIP_REMINDER_TYPE,
+      ...(opts.record ? { campaign: campaignSendField(push.copy.campaign) } : {}),
+      notification: {
+        title: push.copy.title,
+        body: push.copy.body,
+        data: { type: TRIP_REMINDER_TYPE, deeplink: tripReminderDeeplink(r), piece: r.piece, variant: push.copy.campaign.variant },
+      },
+      priority: 'high',
+      // Sent at 10:00 local; a phone off for longer still gets it the same day.
+      ttl: 6 * 3600,
     },
-    priority: 'high',
-    // Sent at 10:00 local; a phone off for longer still gets it the same day.
-    ttl: 6 * 3600,
   };
 }
 
-async function pushOne(deps: TripReminderDeps, r: DueReminder, facts: TripFacts): Promise<boolean> {
-  const body = tripReminderSendBody(r, facts);
-  if (!body) {
-    await record(deps, r, 'push', 'failed', 'missing_fact', null);
+async function pushOne(deps: TripReminderDeps, r: DueReminder, facts: TripFacts, campaign: BundleRead): Promise<boolean> {
+  // Epic #1312: the campaign switched off or unreadable sends no push; e-mail and phone go on.
+  if (!campaign.ok) {
+    await record(deps, r, 'push', 'failed', campaign.reason, null);
     return false;
   }
+  const built = tripReminderSendBody(r, facts, campaign.bundle);
+  if ('skip' in built) {
+    deps.log(`[push-campaign] ${TRIP_REMINDER_TYPE} not sent: ${built.skip}`);
+    await record(deps, r, 'push', 'failed', built.skip, null);
+    return false;
+  }
+  const body = built.body;
   let outcome = 'failed';
   try {
     const answer = await deps.sendPush(body);
@@ -210,8 +237,8 @@ export async function renderTripReminderEmail(
     subject: copy.subject,
     html: renderEmail(content, opts),
     text: renderText(content, opts),
-    // RFC 8058: the one-click POST lands on the same `trip-reminder/stop`, which answers POST.
-    headers: unsubscribeHeaders(stopUrl),
+    // RFC 8058: the header URL is `trip-reminder/stop` marked `o=1`; there only the one-click POST writes.
+    headers: stopLinkHeaders(stopUrl),
   };
 }
 
@@ -304,6 +331,8 @@ export async function runTripReminders(deps: TripReminderDeps): Promise<TripRemi
     phone: { sent: 0, failed: 0, skipped_month: 0 },
   };
 
+  // The campaign of the push, read once and only when a reminder goes by push.
+  let campaign: Promise<BundleRead> | null = null;
   for (const r of reminders) {
     const facts: TripFacts = {
       piece: r.piece,
@@ -315,7 +344,8 @@ export async function runTripReminders(deps: TripReminderDeps): Promise<TripRemi
     };
     // Item 7: each channel on its own; one throwing does not stop the next.
     if (r.push) {
-      const ok = await pushOne(deps, r, facts).catch(() => false);
+      campaign ??= readActiveCampaign(deps.drive, TRIP_REMINDER_TYPE, deps.log);
+      const ok = await pushOne(deps, r, facts, await campaign).catch(() => false);
       report.push[ok ? 'sent' : 'failed'] += 1;
     }
     if (r.email) {

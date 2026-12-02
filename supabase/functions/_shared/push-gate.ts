@@ -1,17 +1,22 @@
 /**
- * The one gate of every push to a tourist: BR-COMUNICACAO-019 items 2, 4, 5 and 9 (#955).
+ * The one gate of every push to a tourist: BR-COMUNICACAO-019 items 2, 5 and 9 (#955; no cap since
+ * epic #1312, operator 2026-11-27).
  *
  * The decision itself is SQL and belongs to `data`: `drive.push_allowed` applies the consent
- * (`push_notifications_enabled` and `push_denied`), the cap, the quiet hours and the person's time
- * zone; `drive.user_active_within_days` says whether the person is using the app; the numbers live
- * only in `drive.unrequested_push_policy()` (db-tuggiApp `20261019200200`). This module is the
- * single place on the Edge side that asks those questions, sends only on a yes, and records the
- * send after the provider accepted it.
+ * (`push_notifications_enabled` and `push_denied`) and, for a push the person did not ask for, the
+ * quiet hours from 22h to 8h in the person's time zone; `drive.user_active_within_days` says
+ * whether the person is using the app (item 2), with the window of
+ * `drive.unrequested_push_policy()`. There is no cap: the operator answers for the volume of each
+ * push campaign (`drive.push_campaigns`). "Using the app" is not a cap, it is who the push is for
+ * (items 3.e, 3.j, 3.p, 3.q), and a campaign born unedited sends as before (12.h). This module is
+ * the single place on the Edge side that asks, sends only on a yes, and records after the provider
+ * accepted it: the send of a campaign in `drive.push_campaign_sends` (`drive.record_campaign_send`)
+ * and, for the podium, the line of `drive.push_send_log` (`drive.record_push_sent`).
  *
  * Every push of both repositories reaches FCM through `firebase-push-notification`, which is why
- * the gate is called there and nowhere else: `daily-gamification-orchestrator` (this repo) and
- * `referral-activation-push` / `weekly-result-push` (tuggi-drive-v2, `_shared/user-push.ts`) only
- * declare the `push_kind`. A second gate in a caller would count the same push twice.
+ * the gate is called there and nowhere else: the senders of this repo and `referral-activation-push`
+ * / `weekly-result-push` (tuggi-drive-v2, `_shared/user-push.ts`) only declare the `push_kind` and
+ * the campaign. A second record in a caller would count the same push twice.
  *
  * Pure: no remote import and no `Deno` global, so `tests/api/push-gate.test.ts` executes it.
  */
@@ -28,40 +33,40 @@ export type PushKind =
   | 'weekly_podium'
   | 'cms_broadcast'
   | 'cms_direct'
+  | 'cms_campaign'
   | 'weekly_thursday_local'
   | 'weekly_saturday_local'
+  | 'weekly_first_sunday_local'
   | 'daily_summary'
   | 'first_story'
   | 'route_revision'
+  | 'poi_suggestion'
   | 'account_welcome'
   | 'caravan_joined'
   | 'hours_gifted'
   | 'hours_expiring'
-  | 'trip_reminder';
+  | 'trip_reminder'
+  | 'partner_message';
 
 export interface PushKindPolicy {
   /**
-   * BR-COMUNICACAO-019 item 3.a to 3.c and 3.s: the person asked for it, so it is outside the cap
-   * and the quiet hours (never outside consent). The one sender is the trip reminder (#1231).
+   * The person asked for it, or it follows an act of theirs at that instant, so the quiet hours of
+   * item 5 do not hold it: `drive.push_allowed` answers consent only (never outside consent).
    */
   requested: boolean;
-  /** Item 2, 3.e and 3.j: push only for someone who opened the app or had the guide on lately. */
-  requiresActive: boolean;
   /**
-   * Item 7: who wins when two pieces want the same slot, by perishability. 1 beats 2. Inside the
-   * daily window the ranking part of this order is `RANKING_PIECES_BY_PERISHABILITY`; across
-   * senders it applies to the deferred queue that `data` still has to create (#955).
+   * BR-COMUNICACAO-019 item 2, 3.e, 3.j, 3.p and 3.q: push only for someone who opened the app or
+   * had the guide on lately (`drive.user_active_within_days`). The audience of the push, not a cap.
+   * Absent reads `false`. Ignored for a requested kind, which none of these is.
    */
-  vacancyPriority: number;
+  requiresActive?: true;
   /**
-   * BR-COMUNICACAO-019 items 3.i, 3.n, 4, 4.1 and 7 (operator, 2026-11-02): outside every cap, not
-   * only the cap of item 4. The gate still asks consent at send time, through `push_allowed` with
-   * `p_requested = true`, which is the one form of the SQL that answers consent and nothing else;
-   * the quiet hours of item 5 are applied by the candidate query of the sender
-   * (`drive.get_morning_push_candidates`, `drive.get_first_story_push_candidates`). Nothing goes to
-   * `record_push_sent`: `drive.push_send_log` exists to count caps, and this push takes no slot.
+   * The send is written to `drive.push_send_log` (`drive.record_push_sent`) after the provider
+   * accepted it. Only the podium: `drive.get_morning_push_candidates` reads its `weekly_podium`
+   * rows so that the podium replaces the summary of 8h on Monday, never both (3.j.2). No other kind
+   * is read from that log since the cap left (db-tuggiApp `20261127180000`). Absent reads `false`.
    */
-  outsideCaps: boolean;
+  sendLog?: true;
   /**
    * The Correio row is written before the gate asks, so it exists with push on or off; the push
    * itself still needs the gate's yes (`push-send.ts`, `gatedSendToUsers`). `route_revision`
@@ -73,54 +78,48 @@ export interface PushKindPolicy {
 }
 
 export const PUSH_KINDS: Readonly<Record<PushKind, PushKindPolicy>> = {
-  ranking_streak_at_risk: { requested: false, requiresActive: true, vacancyPriority: 1, outsideCaps: false },
-  referral_hours_credited: { requested: false, requiresActive: true, vacancyPriority: 2, outsideCaps: false },
-  // Item 3.q (#1136): the gift follows 3.e whole, and shares its place in item 7. Sender:
-  // tuggi-drive-v2 `referral-activation-push`.
-  hours_gifted: { requested: false, requiresActive: true, vacancyPriority: 2, outsideCaps: false },
-  ranking_rank_at_risk: { requested: false, requiresActive: true, vacancyPriority: 3, outsideCaps: false },
-  ranking_rank_drop: { requested: false, requiresActive: true, vacancyPriority: 3, outsideCaps: false },
-  weekly_podium: { requested: false, requiresActive: true, vacancyPriority: 3, outsideCaps: false },
-  // Item 3.p (#1136): the link stays true tomorrow and is on the Caravan, so it yields to the ranking
-  // pieces and beats only the CMS. Sender: tuggi-drive-v2 `referral-activation-push`.
-  caravan_joined: { requested: false, requiresActive: true, vacancyPriority: 4, outsideCaps: false },
-  // Item 3.l: the CMS broadcast counts against the cap and comes last.
-  cms_broadcast: { requested: false, requiresActive: false, vacancyPriority: 5, outsideCaps: false },
+  // Senders: `daily-gamification-orchestrator` (the three ranking pieces and the summary of
+  // yesterday), `first-story-push`, `weekly-local-push` (the weekly pieces and `cms_campaign`),
+  // `tourist-lifecycle-email/eve` (`hours_expiring`), and tuggi-drive-v2 `referral-activation-push`
+  // (referral hours, gift, caravan) and `weekly-result-push` (podium). All inside the quiet hours.
+  // Ranking and podium (3.j), referral hours (3.e), caravan (3.p) and gift (3.q): only for whoever
+  // is using the app (item 2), as before epic #1312.
+  ranking_streak_at_risk: { requested: false, requiresActive: true },
+  referral_hours_credited: { requested: false, requiresActive: true },
+  hours_gifted: { requested: false, requiresActive: true },
+  ranking_rank_at_risk: { requested: false, requiresActive: true },
+  ranking_rank_drop: { requested: false, requiresActive: true },
+  weekly_podium: { requested: false, requiresActive: true, sendLog: true },
+  caravan_joined: { requested: false, requiresActive: true },
+  cms_broadcast: { requested: false },
   // Operator, 2026-11-24: a push typed in the CMS for named people is sent by hand, so it leaves
-  // the cap and the quiet hours like a requested push. Consent still applies (push_allowed with
-  // p_requested = true answers consent only). The automatic senders and the broadcast keep the cap.
-  cms_direct: { requested: true, requiresActive: false, vacancyPriority: 5, outsideCaps: false },
-  // Item 3.m (#1046, #1047): the weekly pieces reach whoever has push on, using the app or not. They
-  // have their own cap (item 4.1) and stay out of the item 7 dispute: `drive.push_allowed` counts
-  // them apart, so their priority is never compared with the kinds above. Sender:
-  // `weekly-local-push` (`_shared/weekly-local-push.ts`).
-  weekly_thursday_local: { requested: false, requiresActive: false, vacancyPriority: 4, outsideCaps: false },
-  weekly_saturday_local: { requested: false, requiresActive: false, vacancyPriority: 4, outsideCaps: false },
-  // Item 3.i (#1071): the summary of yesterday, at the local morning hour, to whoever used the app
-  // the day before. Outside every cap; the vacancy order never compares it. Sender:
-  // `daily-gamification-orchestrator`.
-  daily_summary: { requested: false, requiresActive: false, vacancyPriority: 4, outsideCaps: true },
-  // Item 3.n (#1072): once in a life, after the first story. Outside every cap. Sender:
-  // `first-story-push` (`_shared/first-story-push.ts`).
-  first_story: { requested: false, requiresActive: false, vacancyPriority: 4, outsideCaps: true },
-  // BR-ROTA-006 item 3 (#1120): the answer to a version the author sent, once per decision. Outside
-  // every cap, consent only. No quiet hours either: the send follows the curator's click, and the
-  // decision has no candidate query to hold it. Sender: `firebase-push-notification/route-revision`
-  // (`_shared/route-revision-push.ts`). The Correio row is written with push on or off (#1123).
-  route_revision: { requested: false, requiresActive: false, vacancyPriority: 4, outsideCaps: true, inboxAlways: true },
-  // Item 3.r (#1182): the founder's welcome, once in a life, when a permanent account is born or a
-  // guest converts. A push the person asked for, as 3.o: outside every cap, never dropped, no quiet
-  // hours, consent only. The Correio row is written with push on or off, before the gate, by the
-  // sender: `firebase-push-notification/account-welcome` (`_shared/account-welcome-push.ts`).
-  account_welcome: { requested: false, requiresActive: false, vacancyPriority: 4, outsideCaps: true, inboxAlways: true },
-  // Item 3.h.2 (#1231): the eve of the expiry of a short concession, using the app or not. Outside
-  // every cap (3.h.2.e), consent only; the quiet hours are applied by the sender
-  // (`_shared/tourist-lifecycle-email.ts`, `planEveNotices`). Sender: `tourist-lifecycle-email/eve`.
-  hours_expiring: { requested: false, requiresActive: false, vacancyPriority: 4, outsideCaps: true },
-  // Item 3.s (#1231): the trip reminder the person asked for when giving the date (BR-COMUNICACAO-023).
-  // Requested, as 3.a: outside every cap and the quiet hours, consent only. Sender: `trip-reminder`
-  // (`_shared/trip-reminder.ts`).
-  trip_reminder: { requested: true, requiresActive: false, vacancyPriority: 4, outsideCaps: true },
+  // the quiet hours like a requested push. Consent still applies.
+  cms_direct: { requested: true },
+  // Epic #1312: a fixed-text campaign the operator created in the CMS, paged by
+  // `drive.claim_campaign_push` at its local day and hour (8h to 21h), so inside the quiet hours.
+  cms_campaign: { requested: false },
+  weekly_thursday_local: { requested: false },
+  weekly_saturday_local: { requested: false },
+  weekly_first_sunday_local: { requested: false },
+  daily_summary: { requested: false },
+  first_story: { requested: false },
+  // BR-ROTA-006 item 3 (#1120), BR-COMUNICACAO-019 item 3.o: the answer to a version the author
+  // sent, once per decision, a push the person asked for: no quiet hours, consent only. Sender:
+  // `firebase-push-notification/route-revision`. The Correio row is written with push on or off.
+  route_revision: { requested: true, inboxAlways: true },
+  // BR-ROTA-010 item 6 (#1336), BR-COMUNICACAO-019 3.o.7: the answer to a suggestion the author
+  // sent for a POI, as the route version above. Sender: `firebase-push-notification/poi-suggestion`.
+  poi_suggestion: { requested: true, inboxAlways: true },
+  // Item 3.r (#1182): the founder's welcome, once in a life, a push the person asked for, as 3.o.
+  // Sender: `firebase-push-notification/account-welcome`, which writes the row before the gate.
+  account_welcome: { requested: true, inboxAlways: true },
+  hours_expiring: { requested: false },
+  // Item 3.s (#1231): the trip reminder the person asked for when giving the date. Sender:
+  // `trip-reminder`.
+  trip_reminder: { requested: true },
+  // BR-COMUNICACAO-026 item 4.d (#1264): its own window in the person's zone and the yes of
+  // BR-B2B-072 are applied by `drive.claim_partner_message_recipients`. Sender: `partner-message-send`.
+  partner_message: { requested: false },
 };
 
 /** `null` for anything that is not a known kind: an unknown kind is refused, never defaulted. */
@@ -149,6 +148,8 @@ export function isMissingFunction(error: { code?: string } | null | undefined): 
 /**
  * `active_window_days` of `drive.unrequested_push_policy()`, read once per run. `null` when it
  * cannot be read: then nobody passes the "using the app" test, because unknown is not active.
+ * Read by the sender for a kind with `requiresActive`, and by the daily orchestrator to choose the
+ * channel of a ranking piece, push for whoever uses the app, e-mail for the rest (BR-COMUNICACAO-017).
  */
 export async function readActiveWindowDays(client: DriveRpc): Promise<number | null> {
   const { data, error } = await client.rpc('unrequested_push_policy');
@@ -168,14 +169,45 @@ export interface PushGateRequest {
   userId: string;
   kind: PushKind;
   requested: boolean;
-  requiresActive: boolean;
-  /** `PushKindPolicy.outsideCaps`. Absent reads `false`. */
-  outsideCaps?: boolean;
+  /** `PushKindPolicy.requiresActive`. Absent reads `false`. */
+  requiresActive?: boolean;
+  /** `readActiveWindowDays` of the run; `null` or absent fails a `requiresActive` kind as `gate_error`. */
+  activeWindowDays?: number | null;
+  /** `PushKindPolicy.sendLog`. Absent reads `false`. */
+  sendLog?: boolean;
 }
 
-export function pushGateRequest(userId: string, kind: PushKind): PushGateRequest {
-  const { requested, requiresActive, outsideCaps } = PUSH_KINDS[kind];
-  return { userId, kind, requested, requiresActive, outsideCaps };
+export function pushGateRequest(userId: string, kind: PushKind, activeWindowDays: number | null = null): PushGateRequest {
+  const { requested, requiresActive, sendLog } = PUSH_KINDS[kind];
+  return { userId, kind, requested, requiresActive: requiresActive === true, activeWindowDays, sendLog: sendLog === true };
+}
+
+/**
+ * The campaign a push belongs to, for `drive.record_campaign_send` (epic #1312): the régua
+ * (`drive.push_campaigns.id`), the variant whose text left and the language it left in.
+ */
+export interface PushCampaignSend {
+  campaignId: string;
+  variant: string;
+  language: string;
+}
+
+const CAMPAIGN_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CAMPAIGN_KEY_RE = /^[a-z0-9_]{1,64}$/;
+const CAMPAIGN_LANGS = new Set(['pt', 'en', 'es', 'fr', 'it', 'de']);
+
+/**
+ * The `campaign` field of a `/send` body, `{ campaign_id, variant, language }` (the tuggi-drive-v2
+ * senders send the same, `_shared/user-push.ts`); `null` when it is not exactly
+ * that shape. Nothing else of the body reaches the record.
+ */
+export function parsePushCampaign(value: unknown): PushCampaignSend | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const { campaign_id: id, variant, language } = value as Record<string, unknown>;
+  if (typeof id !== 'string' || !CAMPAIGN_ID_RE.test(id)) return null;
+  if (typeof variant !== 'string' || !CAMPAIGN_KEY_RE.test(variant)) return null;
+  if (typeof language !== 'string' || !CAMPAIGN_LANGS.has(language)) return null;
+  return { campaignId: id, variant, language };
 }
 
 /**
@@ -183,10 +215,10 @@ export function pushGateRequest(userId: string, kind: PushKind): PushGateRequest
  *
  * - `sent`: the provider accepted it.
  * - `not_delivered`: the gate said yes and the provider took nothing (no device, every token refused).
- * - `denied`: `push_allowed` said no. Consent, cap or quiet hours: the SQL answers a boolean, so
- *   the reason is not known here (#955 asks `data` for it).
+ * - `denied`: `push_allowed` said no: consent off, or the quiet hours for a push nobody asked for.
+ *   The SQL answers a boolean, so which of the two is not known here.
  * - `inactive`: a kind that needs "using the app" (item 2) and the person is not.
- * - `gate_missing`: the SQL functions do not exist yet. An unrequested push is NOT sent.
+ * - `gate_missing`: the SQL function does not exist yet. An unrequested push is NOT sent.
  * - `gate_error`: the gate could not answer. Nothing is sent: unknown is not a yes.
  * - `failed`: the delivery threw.
  */
@@ -212,10 +244,17 @@ export const PUSH_GATE_OUTCOMES: readonly PushGateOutcome[] = [
 export interface PushGateResult {
   outcome: PushGateOutcome;
   /**
-   * `record_push_sent` succeeded. `false` on a sent push means the cap did not see it. A kind
-   * outside every cap has no cap to see it and reads `true` when sent.
+   * `drive.record_campaign_send` succeeded for a sent push of a campaign. `false` on a sent push
+   * means the campaign report and its limit per person did not see it. `null` when the push
+   * carries no campaign or did not leave: there is nothing to record.
    */
-  recorded: boolean;
+  campaignRecorded: boolean | null;
+  /**
+   * `drive.record_push_sent` succeeded for a sent push of a `sendLog` kind. `false` on a sent podium
+   * means the morning summary does not see it and may also leave (3.j.2). `null` for any other kind
+   * or a push that did not leave.
+   */
+  sendLogged: boolean | null;
 }
 
 /**
@@ -228,44 +267,49 @@ export interface PushGateResult {
 export async function sendThroughPushGate(
   client: DriveRpc,
   request: PushGateRequest,
-  activeWindowDays: number | null,
-  deliver: () => Promise<boolean>
+  deliver: () => Promise<boolean>,
+  campaign: PushCampaignSend | null = null
 ): Promise<PushGateResult> {
-  const outsideCaps = request.outsideCaps === true;
-  // Outside every cap: the SQL is asked the consent question only (see `PushKindPolicy.outsideCaps`).
-  const args = { p_user_id: request.userId, p_kind: request.kind, p_requested: request.requested || outsideCaps };
+  const held = (outcome: PushGateOutcome): PushGateResult => ({ outcome, campaignRecorded: null, sendLogged: null });
+  const args = { p_user_id: request.userId, p_kind: request.kind, p_requested: request.requested };
 
-  if (request.requiresActive && !request.requested) {
-    if (activeWindowDays === null) return { outcome: 'gate_error', recorded: false };
-    const { data, error } = await client.rpc('user_active_within_days', {
-      p_user_id: request.userId,
-      p_days: activeWindowDays,
-    });
-    if (error) {
-      return { outcome: isMissingFunction(error) ? 'gate_missing' : 'gate_error', recorded: false };
-    }
-    if (data !== true) return { outcome: 'inactive', recorded: false };
+  if (request.requiresActive === true && !request.requested) {
+    const days = request.activeWindowDays ?? null;
+    if (days === null) return held('gate_error');
+    const { data, error } = await client.rpc('user_active_within_days', { p_user_id: request.userId, p_days: days });
+    if (error) return held(isMissingFunction(error) ? 'gate_missing' : 'gate_error');
+    if (data !== true) return held('inactive');
   }
 
   const { data: allowed, error: gateError } = await client.rpc('push_allowed', args);
   const gateMissing = isMissingFunction(gateError);
-  if (gateError && !(gateMissing && request.requested)) {
-    return { outcome: gateMissing ? 'gate_missing' : 'gate_error', recorded: false };
-  }
-  if (!gateError && allowed !== true) return { outcome: 'denied', recorded: false };
+  if (gateError && !(gateMissing && request.requested)) return held(gateMissing ? 'gate_missing' : 'gate_error');
+  if (!gateError && allowed !== true) return held('denied');
 
   let accepted: boolean;
   try {
     accepted = await deliver();
   } catch {
-    return { outcome: 'failed', recorded: false };
+    return held('failed');
   }
-  if (!accepted) return { outcome: 'not_delivered', recorded: false };
-  if (gateMissing) return { outcome: 'sent', recorded: false };
-  if (outsideCaps) return { outcome: 'sent', recorded: true };
+  if (!accepted) return held('not_delivered');
 
-  const { error: recordError } = await client.rpc('record_push_sent', args);
-  return { outcome: 'sent', recorded: !recordError };
+  let campaignRecorded: boolean | null = null;
+  if (campaign) {
+    const { error: recordError } = await client.rpc('record_campaign_send', {
+      p_campaign_id: campaign.campaignId,
+      p_user_id: request.userId,
+      p_variant: campaign.variant,
+      p_language: campaign.language,
+    });
+    campaignRecorded = !recordError;
+  }
+  let sendLogged: boolean | null = null;
+  if (request.sendLog === true) {
+    const { error: logError } = await client.rpc('record_push_sent', args);
+    sendLogged = !logError;
+  }
+  return { outcome: 'sent', campaignRecorded, sendLogged };
 }
 
 /**

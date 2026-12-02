@@ -373,3 +373,383 @@ Deno.test('BR-EVENTO-009 item 4 (#1088): a translation written before the hash e
     reset();
   }
 });
+
+// ---------------------------------------------------------------------------------------------
+// #1336, BR-ROTA-010 item 4.a and BR-ROTA-009 item 2: an approved suggestion makes the author's text
+// the original of its language; the generator only voices it, and translates the others from it.
+
+const POI_ID = '55555555-5555-4555-8555-555555555555';
+const AUTHOR_TEXT = 'O mirante fica no fim da trilha do Pontal, dez minutos a pé desde a praia.';
+const OLD_PT_TEXT = 'Do alto do morro dá para ver a baía inteira e as ilhas em fila.';
+const ORIGINAL_EN = {
+  id: 'original-en',
+  updated_at: '2026-01-01T00:00:00Z', // older than 30 days: an author's original is never stale by age
+  facts_pack_json: null,
+  description: 'The lookout sits at the end of the Pontal trail, ten minutes on foot from the beach.',
+  audio_url: null as string | null,
+  generation_meta: { kind: 'author_text', suggestion_id: 'x', corrected: false },
+  name: 'Mirante do Pontal',
+  verification_status: 'approved',
+  is_original: true,
+  generation_kind: 'author_text',
+};
+/** The pt-br row the approval outdated in place: same id, no audio, `updated_at` null. */
+const OUTDATED_PT = {
+  description: OLD_PT_TEXT, facts_pack_json: [{ f: 1 }], language: 'pt-br', is_original: false,
+  generation_kind: 'master_2step', generation_meta: { kind: 'master_2step', outdated_by_suggestion: 'x' },
+};
+
+function authorScenario(asked: Record<string, unknown> | null, candidates: unknown[]) {
+  scenario.user = PERMANENT;
+  scenario.entitlement = { data: [{ state: 'metered' }], error: null };
+  scenario.tables = {
+    attractions: { name: 'Mirante do Pontal', city: 'Paraty', state: 'RJ', country: 'Brazil', entity_kind: 'poi' },
+    attraction_descriptions: (chain: string[]) => {
+      if (isImportedRead(chain)) return [];
+      if (chain.includes('upsert') && chain.includes('single')) return { id: 'written-row' };
+      if (chain.includes('maybeSingle')) return asked;
+      if (chain.includes('neq')) return candidates;
+      return null;
+    },
+  };
+}
+
+const ttsAndGemini = (translation: string) => {
+  network.reply = (url) =>
+    url.includes('texttospeech.googleapis.com')
+      ? new Response(JSON.stringify({ audioContent: btoa('mp3') }), { status: 200 })
+      : geminiText(translation);
+};
+const writtenText = () =>
+  scenario.writes.find((w) =>
+    w.table === 'attraction_descriptions' && w.op === 'upsert' &&
+    (w.values as Record<string, unknown>).description !== '[PROCESSING]'
+  );
+const metaWrite = () =>
+  scenario.writes.find((w) => w.op === 'update' && 'generation_meta' in (w.values as Record<string, unknown>));
+
+Deno.test('BR-ROTA-009 item 2 (#1336): an author original with its voice is a hit, even with no facts and months old', async () => {
+  authorScenario({ ...ORIGINAL_EN, audio_url: 'https://voice.mp3' }, []);
+  ttsAndGemini('must not be asked');
+  try {
+    const response = await handler(request({ poi_id: POI_ID, language: 'en-us', gender: 'male' }));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals(answer.data.description, ORIGINAL_EN.description);
+    assertEquals(answer.data.status, 'hit');
+    assert(!('is_original' in answer.data) && !('generation_kind' in answer.data), JSON.stringify(answer.data));
+    assertEquals(fetchCalls, []);
+    assertEquals(scenario.writes.filter((w) => w.table === 'attraction_descriptions'), []);
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-ROTA-009 item 2 (#1336): an author original without voice, even with force, gets only the TTS of its own text', async () => {
+  authorScenario({ ...ORIGINAL_EN }, [OUTDATED_PT]);
+  ttsAndGemini('A rewritten text the model made up.');
+  try {
+    const response = await handler(request({ poi_id: POI_ID, language: 'en-us', gender: 'male', force: true }));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals((writtenText()?.values as Record<string, unknown>).description, ORIGINAL_EN.description);
+    assert(fetchCalls.some((u) => u.includes('texttospeech.googleapis.com')), JSON.stringify(fetchCalls));
+    const meta = (metaWrite()?.values as { generation_meta: Record<string, unknown> }).generation_meta;
+    assertEquals([meta.kind, meta.source_kind], ['tts_only', 'author_text']);
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-ROTA-010 item 4.a (#1336): an outdated language is translated from the original, never from the outdated pt-br', async () => {
+  const outdatedFr = {
+    id: 'fr-row', updated_at: null, facts_pack_json: [{ f: 1 }], description: 'Du haut de la colline...',
+    audio_url: null, generation_meta: { kind: 'translation', outdated_by_suggestion: 'x' }, name: 'Belvédère',
+    verification_status: 'approved', is_original: false, generation_kind: 'translation',
+  };
+  const originalPt = {
+    description: AUTHOR_TEXT, facts_pack_json: null, language: 'pt-br', is_original: true,
+    generation_kind: 'author_text', generation_meta: { kind: 'tts_only' },
+  };
+  const outdatedDe = {
+    description: 'Vom Hügel aus...', facts_pack_json: [{ f: 1 }], language: 'de-de', is_original: false,
+    generation_kind: 'translation', generation_meta: { outdated_by_suggestion: 'x' },
+  };
+  authorScenario(outdatedFr, [outdatedDe, originalPt]);
+  ttsAndGemini('Le belvédère est au bout du sentier du Pontal.');
+  try {
+    const response = await handler(request({ poi_id: POI_ID, language: 'fr-fr', gender: 'male', generate_audio: false }));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals((writtenText()?.values as Record<string, unknown>).description, 'Le belvédère est au bout du sentier du Pontal.');
+    const sent = fetchBodies.filter((b): b is string => typeof b === 'string');
+    assert(sent.some((b) => b.includes('trilha do Pontal')), 'the original was not the source');
+    assert(sent.every((b) => !b.includes('Vom Hügel') && !b.includes('Du haut de la colline')), 'an outdated row was the source');
+    const meta = (metaWrite()?.values as { generation_meta: Record<string, unknown> }).generation_meta;
+    assertEquals([meta.kind, meta.source_language, meta.source_kind], ['translation', 'pt-br', 'author_text']);
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('#1336: a translation of an author text with its voice is a hit next time, though it has no facts', async () => {
+  const translatedFr = {
+    id: 'fr-row', updated_at: new Date().toISOString(), facts_pack_json: null, description: 'Le belvédère...',
+    audio_url: 'https://fr.mp3', generation_meta: { kind: 'translation', source_kind: 'author_text' }, name: 'Belvédère',
+    verification_status: 'approved', is_original: false, generation_kind: 'translation',
+  };
+  authorScenario(translatedFr, []);
+  ttsAndGemini('must not be asked');
+  try {
+    const response = await handler(request({ poi_id: POI_ID, language: 'fr-fr', gender: 'male' }));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals(answer.data.status, 'hit');
+    assertEquals(fetchCalls, []);
+  } finally {
+    reset();
+  }
+});
+
+// ── #1337: the place of a creator speaks only its name (BR-ROTA-009 item 1.e, BR-B2B-016 item 10.b) ─────────────
+const CREATOR_PLACE_ID = '66666666-6666-4666-8666-666666666666';
+const PLACE_NAME = 'Bar do Zé';
+/** The row `core.publish_route_annotations_as_pois` writes: the name, male, no audio, `updated_at` null. */
+const NAME_ROW = {
+  id: 'name-row', updated_at: null as string | null, facts_pack_json: [], description: PLACE_NAME,
+  audio_url: null as string | null, generation_meta: { kind: 'partner_name_only', origin: 'creator_place' },
+  name: PLACE_NAME, verification_status: 'approved', is_original: false, generation_kind: null,
+};
+const NAME_CANDIDATE = {
+  description: PLACE_NAME, facts_pack_json: [], language: 'pt-br', is_original: false, generation_kind: null,
+  generation_meta: NAME_ROW.generation_meta,
+};
+const DAYS_40_AGO = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000).toISOString();
+
+function creatorPlaceScenario(asked: Record<string, unknown> | null, candidates: unknown[]) {
+  authorScenario(asked, candidates);
+  scenario.tables.attractions = {
+    name: PLACE_NAME, city: 'Búzios', state: 'RJ', country: 'Brazil', entity_kind: 'place', type: 'creator',
+    partner_client_id: null,
+  };
+}
+const askedAbout = (language: string, gender: 'male' | 'female', extra: Record<string, unknown> = {}) =>
+  request({ poi_id: CREATOR_PLACE_ID, language, gender, ...extra });
+/** The Master pack is the only call that sends the web search tool (`masterPackGenerator`). */
+const searchedTheWeb = () => fetchBodies.some((b) => typeof b === 'string' && b.includes('google_search'));
+const writtenMeta = () => (metaWrite()?.values as { generation_meta: Record<string, unknown> }).generation_meta;
+
+Deno.test('BR-ROTA-009 item 1.e (#1337): the name row of a creator place with updated_at null gets only the TTS of the name', async () => {
+  creatorPlaceScenario({ ...NAME_ROW }, [NAME_CANDIDATE]);
+  ttsAndGemini('A story about the bar the model found on the web.');
+  try {
+    const response = await handler(request({ poi_id: CREATOR_PLACE_ID, language: 'pt-br', gender: 'male' }));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals((writtenText()?.values as Record<string, unknown>).description, PLACE_NAME);
+    assert(!searchedTheWeb(), 'the Master pack ran');
+    assert(fetchCalls.some((u) => u.includes('texttospeech.googleapis.com')), JSON.stringify(fetchCalls));
+    assertEquals([writtenMeta().kind, writtenMeta().origin, writtenMeta().via], ['partner_name_only', 'creator_place', 'tts_only']);
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-ROTA-009 item 1.e (#1337): the female voice in the language of the name speaks the same name, never a new text', async () => {
+  creatorPlaceScenario(null, [NAME_CANDIDATE]);
+  ttsAndGemini('A story about the bar the model found on the web.');
+  try {
+    const response = await handler(askedAbout('pt-br', 'female'));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals((writtenText()?.values as Record<string, unknown>).description, PLACE_NAME);
+    assertEquals((writtenText()?.values as Record<string, unknown>).gender, 'female');
+    assert(!searchedTheWeb(), 'the Master pack ran');
+    assertEquals([writtenMeta().kind, writtenMeta().via], ['partner_name_only', 'tts_only']);
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-ROTA-009 item 1.e (#1337): a name row older than 30 days with its voice is a hit, nothing is paid or written', async () => {
+  creatorPlaceScenario({ ...NAME_ROW, updated_at: DAYS_40_AGO, audio_url: 'https://name.mp3' }, [NAME_CANDIDATE]);
+  ttsAndGemini('must not be asked');
+  try {
+    const response = await handler(askedAbout('pt-br', 'male'));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals([answer.data.status, answer.data.description], ['hit', PLACE_NAME]);
+    assertEquals(fetchCalls, []);
+    assertEquals(scenario.writes.filter((w) => w.table === 'attraction_descriptions'), []);
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-ROTA-009 item 1.e (#1337): a name row older than 30 days without voice, even with force, gets only the TTS', async () => {
+  creatorPlaceScenario({ ...NAME_ROW, updated_at: DAYS_40_AGO }, [NAME_CANDIDATE]);
+  ttsAndGemini('A story about the bar the model found on the web.');
+  try {
+    const response = await handler(askedAbout('pt-br', 'male', { force: true }));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals((writtenText()?.values as Record<string, unknown>).description, PLACE_NAME);
+    assert(!searchedTheWeb(), 'the Master pack ran');
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-ROTA-009 item 1.e (#1337): another language is a translation of the name, and keeps the name-only trail', async () => {
+  creatorPlaceScenario(null, [NAME_CANDIDATE]);
+  ttsAndGemini("Zé's Bar");
+  try {
+    const response = await handler(askedAbout('en-us', 'male', { generate_audio: false }));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals((writtenText()?.values as Record<string, unknown>).description, "Zé's Bar");
+    assert(!searchedTheWeb(), 'the Master pack ran');
+    assertEquals([writtenMeta().kind, writtenMeta().via, writtenMeta().source_language], ['partner_name_only', 'translation', 'pt-br']);
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-ROTA-009 item 1.e (#1337): with no name to reuse it is refused like a partner without input, and nothing is paid', async () => {
+  creatorPlaceScenario(null, []);
+  ttsAndGemini('A story about the bar the model found on the web.');
+  try {
+    const response = await handler(askedAbout('pt-br', 'male'));
+    assertEquals(response.status, 500);
+    assertEquals((await response.json()).error, 'Error: partner_place_requires_partner_input');
+    assertEquals(fetchCalls, []);
+    assertEquals(writtenText(), undefined);
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('#1337: a creator place that became a partner follows the partner guard, not the name-only one', async () => {
+  creatorPlaceScenario(null, []);
+  (scenario.tables.attractions as Record<string, unknown>).partner_client_id = '77777777-7777-4777-8777-777777777777';
+  ttsAndGemini('A story about the bar the model found on the web.');
+  try {
+    const response = await handler(askedAbout('pt-br', 'male'));
+    assertEquals(response.status, 500);
+    assertEquals((await response.json()).error, 'Error: partner_place_requires_partner_input');
+    assert(!searchedTheWeb(), 'the Master pack ran');
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('#1337: both reads of the attraction (single and batch) bring type in the same query as partner_client_id', async () => {
+  const source = await Deno.readTextFile(new URL('../generate-description/index.ts', import.meta.url));
+  assertEquals(source.split('entity_kind, type, partner_client_id').length - 1, 2);
+});
+
+// ── #1340: the name row of a partner's free tier keeps its trail (BR-B2B-016 item 10) ───────────────────────────
+const PARTNER_PLACE_ID = '88888888-8888-4888-8888-888888888888';
+const AFTER_TTS = JSON.parse(
+  await Deno.readTextFile(new URL('./fixtures/partner-name-row/after-tts.json', import.meta.url)),
+).row as { description: string; generation_meta: Record<string, unknown> };
+/** The row `core.cms_apply_name_only_description` writes: the name, `updated_at` now, no audio, no origin. */
+const PARTNER_NAME_ROW = {
+  id: 'partner-name-row', updated_at: new Date().toISOString(), facts_pack_json: [], description: PLACE_NAME,
+  audio_url: null as string | null, generation_meta: { kind: 'partner_name_only' },
+  name: PLACE_NAME, verification_status: 'approved', is_original: false, generation_kind: null,
+};
+
+function partnerPlaceScenario(asked: Record<string, unknown> | null, candidates: unknown[]) {
+  authorScenario(asked, candidates);
+  scenario.tables.attractions = {
+    name: PLACE_NAME, city: 'Búzios', state: 'RJ', country: 'Brazil', entity_kind: 'place', type: null,
+    partner_client_id: '77777777-7777-4777-8777-777777777777',
+  };
+}
+const askedAboutPartner = (language: string, gender: 'male' | 'female', extra: Record<string, unknown> = {}) =>
+  request({ poi_id: PARTNER_PLACE_ID, language, gender, ...extra });
+
+Deno.test('BR-B2B-016 item 10 (#1340): the TTS of the name row of a free tier partner keeps partner_name_only', async () => {
+  partnerPlaceScenario({ ...PARTNER_NAME_ROW }, []);
+  ttsAndGemini('A story about the bar the model found on the web.');
+  try {
+    const response = await handler(askedAboutPartner('pt-br', 'male'));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals((writtenText()?.values as Record<string, unknown>).description, PLACE_NAME);
+    assert(fetchCalls.some((u) => u.includes('texttospeech.googleapis.com')), JSON.stringify(fetchCalls));
+    assert(!searchedTheWeb(), 'the Master pack ran');
+    // The CMS side of the same row (tests/api/partner-name-row-after-tts-1340.test.ts) is seeded with this fixture.
+    assertEquals(writtenMeta(), AFTER_TTS.generation_meta);
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-B2B-016 item 10 (#1340): a translation of the name row of a free tier partner keeps partner_name_only', async () => {
+  partnerPlaceScenario(null, [{ ...NAME_CANDIDATE, generation_meta: { kind: 'partner_name_only' } }]);
+  ttsAndGemini("Zé's Bar");
+  try {
+    const response = await handler(askedAboutPartner('en-us', 'male', { generate_audio: false }));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals((writtenText()?.values as Record<string, unknown>).description, "Zé's Bar");
+    assertEquals([writtenMeta().kind, writtenMeta().via, writtenMeta().source_language], ['partner_name_only', 'translation', 'pt-br']);
+    assertEquals(writtenMeta().origin, undefined);
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-B2B-016 item 1 (#1340): the TTS of the paid story of a partner is tts_only, as before', async () => {
+  partnerPlaceScenario({ ...PARTNER_NAME_ROW, description: 'Meu avô abriu a cantina em 1962.', generation_meta: { kind: 'partner_story_script' } }, []);
+  ttsAndGemini('A story about the bar the model found on the web.');
+  try {
+    const response = await handler(askedAboutPartner('pt-br', 'male'));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals((writtenText()?.values as Record<string, unknown>).description, 'Meu avô abriu a cantina em 1962.');
+    assertEquals(writtenMeta().kind, 'tts_only');
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-B2B-016 item 1 (#1340): a translation of the paid story of a partner is a translation, as before', async () => {
+  partnerPlaceScenario(null, [{
+    description: 'Meu avô abriu a cantina em 1962.', facts_pack_json: [], language: 'pt-br', is_original: false,
+    generation_kind: null, generation_meta: { kind: 'partner_story_script' },
+  }]);
+  ttsAndGemini('My grandfather opened the canteen in 1962.');
+  try {
+    const response = await handler(askedAboutPartner('en-us', 'male', { generate_audio: false }));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assertEquals([writtenMeta().kind, writtenMeta().source_language], ['translation', 'pt-br']);
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-B2B-016 item 1 (#1340): force with the partner input over the name row writes the paid story, not the name', async () => {
+  partnerPlaceScenario({ ...PARTNER_NAME_ROW }, []);
+  ttsAndGemini('<master_description>Meu avô Aurélio abriu a cantina em 1962, no galpão do mercado.</master_description>');
+  try {
+    const response = await handler(askedAboutPartner('pt-br', 'male', {
+      force: true,
+      generate_audio: false,
+      audio_duration: 12,
+      partner_input: {
+        name: PLACE_NAME, city: 'Búzios', socialHandle: null, withOffer: false,
+        blocks: [{ id: 'story_founder', label: 'Who founded it?', answer: 'Meu avô Aurélio, em 1962.' }],
+      },
+    }));
+    const answer = await response.json();
+    assert(response.status === 200, JSON.stringify(answer));
+    assert(((writtenText()?.values as Record<string, unknown>).description as string).includes('1962'));
+    assertEquals(writtenMeta().kind, 'partner_story');
+  } finally {
+    reset();
+  }
+});

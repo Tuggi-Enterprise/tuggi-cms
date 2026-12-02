@@ -10,6 +10,7 @@ import { WidgetCard, SectionHeader } from '@/components/dashboard/WidgetCard'
 import { ClientQrCode } from '@/components/admin/clients/shared/ClientQrCode'
 import { CoordinatorChildModal } from '@/components/clients/coordinator/CoordinatorChildModal'
 import { cn } from '@/lib/utils'
+import { DASHBOARD_PAGE } from '@/components/ui/page-shell'
 
 const TUGGI = { blue: '#00A8E8', orange: '#FF6F00', green: '#10B981', purple: '#8B5CF6', slate: '#64748B' }
 
@@ -115,7 +116,7 @@ export function CoordinatorOverview() {
   // ---- Estados de borda ----
   if (error) {
     return (
-      <div className="min-h-screen bg-[#F0F2F5] p-4 dark:bg-gray-950 lg:p-6">
+      <div className={DASHBOARD_PAGE}>
         <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
@@ -129,7 +130,7 @@ export function CoordinatorOverview() {
 
   if (!isLoading && roots.length === 0) {
     return (
-      <div className="min-h-screen bg-[#F0F2F5] p-4 dark:bg-gray-950 lg:p-6">
+      <div className={DASHBOARD_PAGE}>
         <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
@@ -146,7 +147,7 @@ export function CoordinatorOverview() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col gap-4 bg-[#F0F2F5] p-4 animate-in fade-in duration-500 dark:bg-gray-950 lg:p-6">
+    <div className={cn(DASHBOARD_PAGE, 'animate-in fade-in duration-500')}>
       {/* ===== Header da página ===== */}
       <header className="flex flex-col gap-4 rounded-3xl border border-gray-200 bg-white p-6 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
@@ -227,7 +228,7 @@ export function CoordinatorOverview() {
                     <tr className="border-b border-gray-100 text-left dark:border-gray-800">
                       {['Empresa', 'Cadastros', 'Ativos', 'Premium', 'Último', 'QR'].map((h, i) => (
                         <th key={h} className={cn(
-                          'px-2 py-2 text-[10px] font-bold uppercase tracking-widest text-gray-400',
+                          'px-2 py-2 text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400',
                           i > 0 && i < 5 && 'text-right'
                         )}>{h}</th>
                       ))}
@@ -247,12 +248,12 @@ export function CoordinatorOverview() {
                               </span>
                             )}
                           </div>
-                          {c.slug && <span className="font-mono text-[10px] text-gray-400">/@{c.slug}</span>}
+                          {c.slug && <span className="font-mono text-[10px] text-gray-500 dark:text-gray-400">/@{c.slug}</span>}
                         </td>
                         <td className="px-2 py-3 text-right font-bold text-gray-900 dark:text-white">{c.signups}</td>
                         <td className="px-2 py-3 text-right text-gray-600 dark:text-gray-300">{c.mau_30d}</td>
                         <td className="px-2 py-3 text-right text-gray-600 dark:text-gray-300">{c.premium_users}</td>
-                        <td className="px-2 py-3 text-right text-xs text-gray-400">
+                        <td className="px-2 py-3 text-right text-xs text-gray-500 dark:text-gray-400">
                           {c.last_signup_at ? new Date(c.last_signup_at).toLocaleDateString('pt-BR') : '—'}
                         </td>
                         <td className="px-2 py-3">
@@ -306,7 +307,7 @@ export function CoordinatorOverview() {
                       </span>
                       <div className="w-full rounded-t bg-tuggi-blue/80 transition-all group-hover:bg-tuggi-blue"
                         style={{ height: `${Math.max((p.signups / max) * 100, 3)}px` }} />
-                      <span className="text-[9px] text-gray-400">{p.month.slice(5)}</span>
+                      <span className="text-[9px] text-gray-500 dark:text-gray-400">{p.month.slice(5)}</span>
                     </div>
                   )
                 })}
@@ -331,7 +332,7 @@ export function CoordinatorOverview() {
       </div>
 
       {/* ===== Footer ===== */}
-      <footer className="mt-auto flex flex-col items-center justify-between gap-2 rounded-2xl border border-gray-200 bg-white px-6 py-4 text-[11px] text-gray-400 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:flex-row">
+      <footer className="mt-auto flex flex-col items-center justify-between gap-2 rounded-2xl border border-gray-200 bg-white px-6 py-4 text-[11px] text-gray-500 dark:text-gray-400 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:flex-row">
         <p>
           Dados agregados e anônimos — sem informações pessoais dos usuários finais.
         </p>

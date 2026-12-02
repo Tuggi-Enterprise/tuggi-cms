@@ -2,23 +2,31 @@
 
 /**
  * Painel tab of `/admin/trip-reminder` (#1233): `drive.cms_get_planned_trips_panel()`, through
- * `normalizePlannedTripsPanel` on the route. BR-USUARIO-055 item 6.c: counts only. The read has no
- * person and no phone number, and this block prints nothing that is not a count, a month, a
- * destination, a length band or a channel. #1238: an account may have many trips, each counted, and
+ * `normalizePlannedTripsPanel` on the route. BR-USUARIO-055 item 6.c. The read has no phone number,
+ * email nor id, and this block prints nothing that is not a count, a month, a destination, a length
+ * band, a channel or, since #1375 (operator orders of 2026-12-01), the nickname of who goes or wants
+ * to go. The two tables read who, when, where and how long, one line per nickname (`onePerNickname`).
+ * #1238: an account may have many trips, each counted, and
  * every row and total is split by the band the person picked (BR-MONETIZACAO-091 2.a).
- * #1275/#1276: the wished destinations of whoever answered "unsure" (BR-USUARIO-055 item 11) are a
- * block of their own, never mixed with the trips: a wish is not a trip.
+ * #1275/#1276: the wished destinations (BR-USUARIO-055 item 11) are a block of their own, never mixed
+ * with the trips: a wish is not a trip. #1281: by place and month (item 11.e). #1284: the wish of any
+ * permanent account, with any answer or none, with a trip or none (item 11.a).
+ *
+ * The last block, `TripNowCredits` (#1281, BR-MONETIZACAO-091 item 8.2), is who got the hours of
+ * "estou viajando agora", by the nickname and the destination of that trip since #1375. It has its
+ * own route and read, so the counts and the list load and fail apart.
  */
 
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { CalendarClock, CalendarDays, Heart, Hourglass, MailX, MapPin, Users } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { CountryFlag } from '@/components/ui/CountryFlag'
 import { StatCard, StatCardRow } from '@/components/ui/StatCard'
 import { CELL, DIM, HEAD_SOLO, HEAD_SOLO_NUM, NUM } from '@/components/ui/dense-table'
-import { DURATION_BANDS, isDurationBand, type PlannedTripsPanel, type TripAdminError } from '@/lib/trip-reminder/settings'
-import { countFormat, errorText, formatMonth } from './format'
+import { DURATION_BANDS, type PlannedTripsPanel, type TripAdminError } from '@/lib/trip-reminder/settings'
+import { Who, Where } from './cells'
+import { bandName as nameOfBand, countFormat, formatMonth } from './format'
+import { ReadFailure } from './ReadFailure'
+import { TripNowCredits } from './TripNowCredits'
 
 type Load =
   | { state: 'loading' }
@@ -29,7 +37,37 @@ const ANSWERS = ['planned', 'now', 'unsure'] as const
 const BAND_TOTALS = [...DURATION_BANDS, 'none'] as const
 const KNOWN_STATES = ['pending', 'confirmed', 'no_channel', 'undeliverable']
 
+const nicknameOrder = new Intl.Collator('pt-BR', { sensitivity: 'base' })
+
+/**
+ * #1375, operator order of 2026-12-01: "cada quem uma linha". A row of the read becomes one line per
+ * nickname, or one line with no one when the row has none. Lines go by month, the ones without a
+ * month last, then by nickname, the line with no one last within its month.
+ */
+function onePerNickname<T extends { month: string | null; nicknames: string[] }>(rows: T[]): (T & { who: string | null })[] {
+  type Line = T & { who: string | null }
+  const month = (row: T) => (formatMonth(row.month) === null ? null : row.month)
+  return rows
+    .flatMap((row): Line[] => (row.nicknames.length ? row.nicknames.map((who) => ({ ...row, who })) : [{ ...row, who: null }]))
+    .sort((a, b) => {
+      const ma = month(a)
+      const mb = month(b)
+      if (ma !== mb) return ma === null ? 1 : mb === null ? -1 : ma < mb ? -1 : 1
+      if (a.who === null || b.who === null) return a.who === b.who ? 0 : a.who === null ? 1 : -1
+      return nicknameOrder.compare(a.who, b.who)
+    })
+}
+
 export function TripPanel() {
+  return (
+    <div className="space-y-8">
+      <PlannedTripsCounts />
+      <TripNowCredits />
+    </div>
+  )
+}
+
+function PlannedTripsCounts() {
   const t = useTranslations('TripReminder')
   const [load, setLoad] = useState<Load>({ state: 'loading' })
 
@@ -54,27 +92,21 @@ export function TripPanel() {
   if (load.state === 'loading') return <p className={`text-sm ${DIM}`}>{t('loading')}</p>
   if (load.state === 'error') {
     return (
-      <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-        <span>
-          {t('load_error')} {errorText(t, load.error)}
-        </span>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            setLoad({ state: 'loading' })
-            void fetchPanel()
-          }}>
-          {t('reload')}
-        </Button>
-      </div>
+      <ReadFailure
+        error={load.error}
+        onRetry={() => {
+          setLoad({ state: 'loading' })
+          void fetchPanel()
+        }}
+      />
     )
   }
 
-  const { totals, answers, by_destination_month: rows, contacts_by_channel: contacts, wishes_by_destination: wishes } = load.data
+  const { totals, answers, contacts_by_channel: contacts } = load.data
+  const trips = onePerNickname(load.data.by_destination_month ?? [])
+  const wishes = onePerNickname(load.data.wishes_by_destination ?? [])
   const n = (value: number | undefined) => countFormat.format(Number(value ?? 0))
-  const bandName = (band: string | null) =>
-    band === null || band === 'none' ? t('panel.no_duration') : isDurationBand(band) ? t(`panel.bands.${band}`) : band
+  const bandName = (band: string | null) => nameOfBand(t, band)
 
   return (
     <div className="space-y-8">
@@ -126,35 +158,26 @@ export function TripPanel() {
           {t('panel.by_destination_heading')}
         </h2>
         <p className={`mb-2 text-sm ${DIM}`}>{t('panel.by_destination_intro')}</p>
-        {rows?.length ? (
+        {trips.length ? (
           <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
             <table className="w-full border-collapse">
               <thead>
                 <tr>
-                  <th className={HEAD_SOLO}>{t('panel.month')}</th>
-                  <th className={HEAD_SOLO}>{t('panel.destination')}</th>
-                  <th className={HEAD_SOLO}>{t('panel.duration')}</th>
-                  <th className={HEAD_SOLO_NUM}>{t('panel.trips_column')}</th>
+                  <th className={HEAD_SOLO}>{t('panel.who')}</th>
+                  <th className={HEAD_SOLO}>{t('panel.when')}</th>
+                  <th className={HEAD_SOLO}>{t('panel.where')}</th>
+                  <th className={HEAD_SOLO}>{t('panel.how_long')}</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row, index) => (
-                  <tr key={`${row.month}-${row.country_code}-${row.city}-${row.duration_band}-${index}`} className="border-t border-gray-100 dark:border-gray-800">
+                {trips.map((row, index) => (
+                  <tr key={`${row.month}-${row.country_code}-${row.city}-${row.duration_band}-${row.who}-${index}`} className="border-t border-gray-100 dark:border-gray-800">
+                    <Who who={row.who} />
                     <td className={`${CELL} whitespace-nowrap`}>{formatMonth(row.month) ?? <span className={DIM}>{t('panel.no_date')}</span>}</td>
-                    <td className={CELL}>
-                      {row.country_code ? (
-                        <span className="inline-flex flex-wrap items-center gap-x-2">
-                          <CountryFlag code={row.country_code} withName />
-                          {row.city ? <span>· {row.city}</span> : null}
-                        </span>
-                      ) : (
-                        <span className={DIM}>{t('panel.no_destination')}</span>
-                      )}
-                    </td>
+                    <Where country={row.country_code} city={row.city} none={t('panel.no_destination')} />
                     <td className={CELL}>
                       {row.duration_band === null ? <span className={DIM}>{bandName(null)}</span> : bandName(row.duration_band)}
                     </td>
-                    <td className={NUM}>{n(row.trips)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -176,29 +199,24 @@ export function TripPanel() {
           </span>
         </div>
         <p className={`mb-2 text-sm ${DIM}`}>{t('panel.wishes_intro')}</p>
-        {wishes?.length ? (
+        {wishes.length ? (
           <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
             <table className="w-full border-collapse">
               <thead>
                 <tr>
-                  <th className={HEAD_SOLO}>{t('panel.destination')}</th>
-                  <th className={HEAD_SOLO_NUM}>{t('panel.wishes_column')}</th>
+                  <th className={HEAD_SOLO}>{t('panel.who')}</th>
+                  <th className={HEAD_SOLO}>{t('panel.wishes_month')}</th>
+                  <th className={HEAD_SOLO}>{t('panel.where')}</th>
                 </tr>
               </thead>
               <tbody>
                 {wishes.map((row, index) => (
-                  <tr key={`${row.country_code}-${row.city}-${index}`} className="border-t border-gray-100 dark:border-gray-800">
-                    <td className={CELL}>
-                      {row.country_code ? (
-                        <span className="inline-flex flex-wrap items-center gap-x-2">
-                          <CountryFlag code={row.country_code} withName />
-                          {row.city ? <span>· {row.city}</span> : null}
-                        </span>
-                      ) : (
-                        <span className={DIM}>{t('panel.no_destination')}</span>
-                      )}
+                  <tr key={`${row.month}-${row.country_code}-${row.city}-${row.who}-${index}`} className="border-t border-gray-100 dark:border-gray-800">
+                    <Who who={row.who} />
+                    <td className={`${CELL} whitespace-nowrap`}>
+                      {formatMonth(row.month) ?? <span className={DIM}>{t('panel.wishes_no_month')}</span>}
                     </td>
-                    <td className={NUM}>{n(row.wishes)}</td>
+                    <Where country={row.country_code} city={row.city} none={t('panel.no_destination')} />
                   </tr>
                 ))}
               </tbody>

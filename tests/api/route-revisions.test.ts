@@ -35,7 +35,7 @@ const ANNOTATION = '44444444-5555-4666-8777-888888888888'
 const PHOTO = `aaaaaaaa-0000-4000-8000-000000000000/bbbbbbbb-0000-4000-8000-000000000000/cccccccc-0000-4000-8000-000000000000.jpg`
 
 const stop = (over: Partial<RevisionStop>): RevisionStop => ({
-  kind: 'annotation', ref: 'a', title: null, description: null, lat: 1, lng: 1, at: null, photo_keys: [], ...over,
+  kind: 'annotation', ref: 'a', title: null, description: null, lat: 1, lng: 1, at: null, photo_keys: [], place_details: {}, ...over,
 })
 
 // ─── Pure rules ───────────────────────────────────────────────────────────────

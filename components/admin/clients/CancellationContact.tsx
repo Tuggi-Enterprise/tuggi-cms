@@ -56,16 +56,16 @@ export function CancellationContact({
   onToggle: (row: Cancellation, mark: boolean) => void
 }) {
   const t = useTranslations('Clients.cancellations')
-  if (row.contact === 'declined') return <span className="text-gray-600">{t('contact.declined')}</span>
+  if (row.contact === 'declined') return <span className="text-gray-600 dark:text-gray-400">{t('contact.declined')}</span>
   if (row.contact === 'pending') {
     return (
       <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="font-semibold text-amber-800">{t('contact.pending')}</span>
+        <span className="font-semibold text-amber-800 dark:text-amber-300">{t('contact.pending')}</span>
         <button
           type="button"
           disabled={busy}
           onClick={() => onToggle(row, true)}
-          className="rounded-md border border-gray-300 px-2 py-1 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          className="rounded-md border border-gray-300 px-2 py-1 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
         >
           {t('markContacted')}
         </button>
@@ -75,12 +75,12 @@ export function CancellationContact({
   const date = row.contactedAt ? formatDate(row.contactedAt) : ''
   return (
     <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
-      <span className="text-gray-700">{row.contactedBy ? t('contact.doneBy', { date, name: row.contactedBy }) : t('contact.done', { date })}</span>
+      <span className="text-gray-700 dark:text-gray-300">{row.contactedBy ? t('contact.doneBy', { date, name: row.contactedBy }) : t('contact.done', { date })}</span>
       <button
         type="button"
         disabled={busy}
         onClick={() => onToggle(row, false)}
-        className="text-xs font-semibold text-tuggi-blue hover:underline disabled:opacity-50"
+        className="text-xs font-semibold text-primary-800 hover:underline disabled:opacity-50 dark:text-tuggi-blue"
       >
         {t('undo')}
       </button>

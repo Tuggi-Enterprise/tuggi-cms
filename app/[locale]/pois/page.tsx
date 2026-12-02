@@ -7,11 +7,11 @@ import {
   MapPin, CheckCircle, FileText, Search, Filter, Plus, Grid, List, Map,
   Trash2, Eye, ChevronLeft, ChevronRight, RotateCcw, Target, Volume2, Clock, Edit, XCircle, Calendar, Users, X
 } from 'lucide-react'
-import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { useQueryClient } from '@tanstack/react-query'
 
 import { cn } from '@/lib/utils'
+import { PAGE, PAGE_ROW, SIDEBAR, MAIN, SIDEBAR_PANEL, SIDEBAR_TITLE, CLEAR_FILTERS, SEARCH_INPUT, SIDEBAR_HEADING, SIDEBAR_SELECT, TOOLBAR, TOOLBAR_LABEL, TOOLBAR_COUNT, TOOLBAR_ROW, ICON_BOX, CHECKBOX } from '@/components/ui/page-shell'
 import { formatDate } from '@/lib/utils'
 import { POI_CATEGORIES } from '@/constants/poi-importer'
 import type { POI } from '@/components/poi-management/POIDetailsModal'
@@ -93,7 +93,7 @@ function POIListWithSearchParams() {
   const supabase = useSupabaseClient()
   const queryClient = useQueryClient()
   const t = useTranslations('POIManagement')
-  const { role: cmsUserRole, isAdmin, canEdit, canManagePois, isCoordinator, isLoading: cmsUserLoading } = useCmsUser()
+  const { isAdmin, canEdit, canManagePois, isCoordinator, isLoading: cmsUserLoading } = useCmsUser()
 
   // Coordenador não acessa POIs (gerencia afiliados) → manda para "Minha rede".
   // Mantém o menu escondido e o acesso por URL consistentes. useLocalizedRouter resolve
@@ -142,9 +142,6 @@ function POIListWithSearchParams() {
       queryClient.refetchQueries({ queryKey: ['pois'], exact: false, type: 'active' }),
       queryClient.refetchQueries({ queryKey: ['map-pois'], exact: false, type: 'active' }),
       queryClient.refetchQueries({ queryKey: ['pois-with-triggers'], exact: false, type: 'active' }),
-      queryClient.refetchQueries({ queryKey: ['osm-pois'], exact: false, type: 'active' }),
-      queryClient.refetchQueries({ queryKey: ['osm-map-pois'], exact: false, type: 'active' }),
-      queryClient.refetchQueries({ queryKey: ['osm-filter-options'], exact: false, type: 'active' }),
     ])
   }, [queryClient])
 
@@ -826,26 +823,27 @@ function POIListWithSearchParams() {
   }, [selectedPoi])
 
   return (
-    <div className="cms-width min-h-screen bg-gray-50 dark:bg-gray-950 p-6 lg:p-8 flex flex-col">
-      <div className="flex gap-8 flex-1 pt-6">
+    <div className={PAGE}>
+      <div className={PAGE_ROW}>
         {/* Left Column - Filters Sidebar */}
-        <div className="w-[18%] flex-shrink-0">
-          <div className="bg-white/70 dark:bg-gray-900/70 backdrop-blur-xl rounded-3xl border border-gray-200 dark:border-gray-800 shadow-2xl shadow-black/5 sticky top-24">
+        <div className={SIDEBAR}>
+          <div className={SIDEBAR_PANEL}>
             <div className="p-6">
               <div className="flex items-center justify-between mb-6">
                 <div className="flex items-center gap-3">
-                  <div className="p-2 bg-tuggi-blue/10 rounded-xl">
+                  <div className={ICON_BOX}>
                     <Filter className="h-5 w-5 text-tuggi-blue" />
                   </div>
-                  <h2 className="text-xl font-semibold text-gray-900 dark:text-white tracking-tight">
+                  <h2 className={SIDEBAR_TITLE}>
                     {t('filters.title')}
                   </h2>
                 </div>
                 {hasActiveFilters && (
                   <button
                     onClick={clearFilters}
-                    className="p-2 text-gray-400 hover:text-tuggi-blue hover:bg-tuggi-blue/5 rounded-lg transition-all"
+                    className={CLEAR_FILTERS}
                     title={t('filters.clear_all')}
+                    aria-label={t('filters.clear_all')}
                   >
                     <RotateCcw className="h-4 w-4" />
                   </button>
@@ -863,7 +861,7 @@ function POIListWithSearchParams() {
                     placeholder={t('filters.search_placeholder')}
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    className="w-full pl-10 pr-4 py-3 bg-gray-50/50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm focus:ring-2 focus:ring-tuggi-blue focus:border-transparent transition-all outline-none"
+                    className={SEARCH_INPUT}
                   />
                 </div>
               </div>
@@ -872,12 +870,12 @@ function POIListWithSearchParams() {
               <div className="space-y-5">
                 {/* Location Section */}
                 <div>
-                  <h3 className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-3 px-1">{t('filters.location')}</h3>
+                  <h3 className={SIDEBAR_HEADING}>{t('filters.location')}</h3>
                   <div className="space-y-3">
                     <select
                       value={countryFilter}
                       onChange={(e) => setCountryFilter(e.target.value)}
-                      className="w-full px-3 py-2.5 bg-gray-50/50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-tuggi-blue transition-all"
+                      className={SIDEBAR_SELECT}
                       disabled={locationData.countriesLoading}
                     >
                       <option value="">{t('filters.all_countries')}</option>
@@ -893,7 +891,7 @@ function POIListWithSearchParams() {
                       <select
                         value={stateFilter}
                         onChange={(e) => setStateFilter(e.target.value)}
-                        className="w-full px-3 py-2.5 bg-gray-50/50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-tuggi-blue transition-all disabled:opacity-50"
+                        className={cn(SIDEBAR_SELECT, 'disabled:opacity-50')}
                         disabled={!countryFilter || locationData.statesLoading}
                       >
                         <option value="">{t('filters.all_states')}</option>
@@ -908,7 +906,7 @@ function POIListWithSearchParams() {
                     <select
                       value={cityFilter}
                       onChange={(e) => setCityFilter(e.target.value)}
-                      className="w-full px-3 py-2.5 bg-gray-50/50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-tuggi-blue transition-all disabled:opacity-50"
+                      className={cn(SIDEBAR_SELECT, 'disabled:opacity-50')}
                       disabled={!countryFilter || locationData.citiesLoading}
                     >
                       <option value="">{t('filters.all_cities')}</option>
@@ -922,12 +920,12 @@ function POIListWithSearchParams() {
                 </div>
 
                 <div>
-                  <h3 className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-3 px-1">{t('filters.status')}</h3>
+                  <h3 className={SIDEBAR_HEADING}>{t('filters.status')}</h3>
                   <div className="space-y-3">
                     <select
                       value={statusFilter}
                       onChange={(e) => setStatusFilter(e.target.value as any)}
-                      className="w-full px-3 py-2.5 bg-gray-50/50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-tuggi-blue transition-all"
+                      className={SIDEBAR_SELECT}
                     >
                       {filterOptions.status.map((status) => (
                         <option key={status.value} value={status.value}>
@@ -938,7 +936,7 @@ function POIListWithSearchParams() {
 
                     {/* Prioridade — multi-select (somar níveis). Cores = mesmas dos badges. */}
                     <div>
-                      <label className="block text-[10px] font-black uppercase tracking-widest text-gray-400 mb-1.5">
+                      <label className="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1.5">
                         {t('status_options.priority_label')}
                       </label>
                       <div className="flex gap-1.5">
@@ -975,7 +973,7 @@ function POIListWithSearchParams() {
                     <select
                       value={contentStatusFilter}
                       onChange={(e) => setContentStatusFilter(e.target.value as any)}
-                      className="w-full px-3 py-2.5 bg-gray-50/50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-tuggi-blue transition-all"
+                      className={SIDEBAR_SELECT}
                     >
                       {filterOptions.contentStatus.map((status) => (
                         <option key={status.value} value={status.value}>
@@ -987,7 +985,7 @@ function POIListWithSearchParams() {
                     <select
                       value={isActiveFilter}
                       onChange={(e) => setIsActiveFilter(e.target.value as any)}
-                      className="w-full px-3 py-2.5 bg-gray-50/50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-tuggi-blue transition-all"
+                      className={SIDEBAR_SELECT}
                     >
                       {filterOptions.isActiveFilter.map((status) => (
                         <option key={status.value} value={status.value}>
@@ -1000,14 +998,14 @@ function POIListWithSearchParams() {
 
                 {/* Record Type Section */}
                 <div>
-                  <h3 className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-3 px-1">{t('filters.record_type')}</h3>
+                  <h3 className={SIDEBAR_HEADING}>{t('filters.record_type')}</h3>
                   <select
                     value={categoryFilter}
                     onChange={(e) => {
                       setCategoryFilter(e.target.value)
                       setCurrentPage(1)
                     }}
-                    className="w-full px-3 py-2.5 bg-gray-50/50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-tuggi-blue transition-all"
+                    className={SIDEBAR_SELECT}
                   >
                     <option value="all">{t('status_options.all_types')}</option>
                     <option value="point_of_interest">{t('status_options.poi_standard')}</option>
@@ -1016,12 +1014,12 @@ function POIListWithSearchParams() {
                 </div>
 
                 <div>
-                  <h3 className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-3 px-1">{t('filters.advanced')}</h3>
+                  <h3 className={SIDEBAR_HEADING}>{t('filters.advanced')}</h3>
                   <div className="space-y-3">
                     <select
                       value={groupStatusFilter}
                       onChange={(e) => setGroupStatusFilter(e.target.value as any)}
-                      className="w-full px-3 py-2.5 bg-gray-50/50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-tuggi-blue transition-all"
+                      className={SIDEBAR_SELECT}
                     >
                       {filterOptions.groupStatus.map((status) => (
                         <option key={status.value} value={status.value}>
@@ -1033,7 +1031,7 @@ function POIListWithSearchParams() {
                     <select
                       value={scoreFilter}
                       onChange={(e) => setScoreFilter(e.target.value as any)}
-                      className="w-full px-3 py-2.5 bg-gray-50/50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-tuggi-blue transition-all"
+                      className={SIDEBAR_SELECT}
                     >
                       {filterOptions.scoreFilter.map((score) => (
                         <option key={score.value} value={score.value}>
@@ -1045,7 +1043,7 @@ function POIListWithSearchParams() {
                     <select
                       value={triggerPointsFilter}
                       onChange={(e) => setTriggerPointsFilter(e.target.value as any)}
-                      className="w-full px-3 py-2.5 bg-gray-50/50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-tuggi-blue transition-all"
+                      className={SIDEBAR_SELECT}
                     >
                       {filterOptions.triggerPointsFilter.map((filter) => (
                         <option key={filter.value} value={filter.value}>
@@ -1058,8 +1056,8 @@ function POIListWithSearchParams() {
                     <div className="pt-2 border-t border-gray-100 dark:border-gray-800">
                       <label className="flex items-center justify-between cursor-pointer group p-1">
                         <div className="flex flex-col">
-                          <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">{t('filters.show_triggers')}</span>
-                          <span className="text-[9px] text-gray-400 group-hover:text-tuggi-blue transition-colors">{t('filters.show_triggers_subtitle')}</span>
+                          <span className="text-[10px] font-bold text-gray-500 uppercase tracking-widest">{t('filters.show_triggers')}</span>
+                          <span className="text-[9px] text-gray-500 group-hover:text-tuggi-blue transition-colors">{t('filters.show_triggers_subtitle')}</span>
                         </div>
                         <div 
                           onClick={() => setShowTriggers(!showTriggers)}
@@ -1083,15 +1081,15 @@ function POIListWithSearchParams() {
         </div>
 
         {/* Right Column - Content */}
-        <div className="w-[82%]">
+        <div className={MAIN}>
           {/* Stats Summary Bar */}
-          <div className="bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl rounded-3xl border border-gray-200 dark:border-gray-800 shadow-2xl shadow-black/5 mb-8 sticky top-0 z-30">
-            <div className="p-4 flex items-center justify-between">
+          <div className={TOOLBAR}>
+            <div className={TOOLBAR_ROW}>
               <div className="flex items-center gap-8 pl-2">
                 <div className="flex flex-col">
-                  <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest leading-none mb-1">Total de Registros</span>
+                  <h1 className={TOOLBAR_LABEL}>{t('title')}</h1>
                   <div className="flex items-center gap-2">
-                    <span className="text-2xl font-bold text-gray-900 dark:text-white leading-none">{totalCount}</span>
+                    <span className={TOOLBAR_COUNT}>{totalCount}</span>
                     <div className="w-1.5 h-1.5 rounded-full bg-tuggi-blue animate-pulse" />
                   </div>
                 </div>
@@ -1106,7 +1104,7 @@ function POIListWithSearchParams() {
                       "flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all duration-300",
                       viewMode === 'cards' 
                         ? "bg-white dark:bg-gray-800 text-tuggi-blue shadow-md shadow-black/5" 
-                        : "text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                        : "text-gray-500 hover:text-gray-600 dark:hover:text-gray-200"
                     )}
                   >
                     <Grid className="h-3.5 w-3.5" />
@@ -1118,7 +1116,7 @@ function POIListWithSearchParams() {
                       "flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all duration-300",
                       viewMode === 'list' 
                         ? "bg-white dark:bg-gray-800 text-tuggi-blue shadow-md shadow-black/5" 
-                        : "text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                        : "text-gray-500 hover:text-gray-600 dark:hover:text-gray-200"
                     )}
                   >
                     <List className="h-3.5 w-3.5" />
@@ -1130,7 +1128,7 @@ function POIListWithSearchParams() {
                       "flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all duration-300",
                       viewMode === 'map' 
                         ? "bg-white dark:bg-gray-800 text-tuggi-blue shadow-md shadow-black/5" 
-                        : "text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                        : "text-gray-500 hover:text-gray-600 dark:hover:text-gray-200"
                     )}
                   >
                     <Map className="h-3.5 w-3.5" />
@@ -1157,16 +1155,6 @@ function POIListWithSearchParams() {
                         <Plus className="h-3.5 w-3.5" />
                         {t('add_manually')}
                       </button>
-                    )}
-
-                    {cmsUserRole === 'admin' && (
-                      <Link
-                        href="/poi-importer"
-                        className="flex items-center gap-2 px-5 py-2.5 rounded-2xl font-semibold text-xs bg-green-600 text-white hover:bg-green-600/90 shadow-lg shadow-green-600/20 transition-all duration-300"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        {t('import_pois')}
-                      </Link>
                     )}
                   </div>
                   
@@ -1324,7 +1312,7 @@ function POIListWithSearchParams() {
                                         "text-[10px] font-black px-2 py-1 rounded-full border",
                                         poi.priority_level === 1 ? "text-emerald-600 bg-emerald-500/5 border-emerald-500/20"
                                           : poi.priority_level === 2 ? "text-amber-600 bg-amber-500/5 border-amber-500/20"
-                                          : "text-gray-400 bg-gray-400/5 border-gray-300/40"
+                                          : "text-gray-500 bg-gray-400/5 border-gray-300/40"
                                       )}
                                     >
                                       {poi.priority_level}
@@ -1362,7 +1350,7 @@ function POIListWithSearchParams() {
                                     e.stopPropagation()
                                     handlePoiSelection(poi.id, e.target.checked)
                                   }}
-                                  className="h-3.5 w-3.5 text-tuggi-blue rounded border-gray-200 dark:bg-gray-800 focus:ring-0"
+                                  className={CHECKBOX}
                                 />
                                   <div className={cn(
                                     "p-1.5 rounded-lg flex items-center gap-1.5",
@@ -1380,7 +1368,7 @@ function POIListWithSearchParams() {
                                         "text-[10px] font-black px-2 py-1 rounded-full border",
                                         poi.priority_level === 1 ? "text-emerald-600 bg-emerald-500/5 border-emerald-500/20"
                                           : poi.priority_level === 2 ? "text-amber-600 bg-amber-500/5 border-amber-500/20"
-                                          : "text-gray-400 bg-gray-400/5 border-gray-300/40"
+                                          : "text-gray-500 bg-gray-400/5 border-gray-300/40"
                                       )}
                                     >
                                       {poi.priority_level}
@@ -1407,7 +1395,7 @@ function POIListWithSearchParams() {
                                 </div>
 
                                 {viewMode === 'list' && (
-                                  <div className="hidden md:flex items-center gap-4 text-[11px] text-gray-400">
+                                  <div className="hidden md:flex items-center gap-4 text-[11px] text-gray-500">
                                     <div className="flex items-center gap-1.5 px-2 py-0.5 bg-gray-50 dark:bg-gray-800 rounded-lg border border-gray-100 dark:border-gray-800">
                                       <Target className="h-3 w-3 text-tuggi-blue/60" />
                                       <span className="font-medium text-gray-700 dark:text-gray-300">{poi.trigger_points_count || 0}</span>
@@ -1458,7 +1446,7 @@ function POIListWithSearchParams() {
                                           e.stopPropagation()
                                           handleSelectPoi(poi)
                                         }}
-                                        className="p-2 text-gray-400 hover:text-tuggi-blue hover:bg-tuggi-blue/10 rounded-xl transition-all border border-transparent hover:border-tuggi-blue/20"
+                                        className="p-2 text-gray-500 hover:text-tuggi-blue hover:bg-tuggi-blue/10 rounded-xl transition-all border border-transparent hover:border-tuggi-blue/20"
                                       >
                                         <Eye className="h-4 w-4" />
                                       </button>
@@ -1469,7 +1457,7 @@ function POIListWithSearchParams() {
                                               e.stopPropagation()
                                               handleDeletePoi(poi.id)
                                             }}
-                                            className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-500/10 rounded-xl transition-all border border-transparent hover:border-red-500/20"
+                                            className="p-2 text-gray-500 hover:text-red-500 hover:bg-red-500/10 rounded-xl transition-all border border-transparent hover:border-red-500/20"
                                             title="Excluir"
                                           >
                                             <Trash2 className="h-4 w-4" />
@@ -1479,7 +1467,7 @@ function POIListWithSearchParams() {
                                               e.stopPropagation()
                                               handleGarbagePoi(poi.id)
                                             }}
-                                            className="p-2 text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-all border border-transparent hover:border-gray-200 dark:hover:border-gray-700"
+                                            className="p-2 text-gray-500 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-all border border-transparent hover:border-gray-200 dark:hover:border-gray-700"
                                             title="Marcar como Lixo"
                                           >
                                             <XCircle className="h-4 w-4" />
@@ -1504,7 +1492,7 @@ function POIListWithSearchParams() {
                                         e.stopPropagation()
                                         handleSelectPoi(poi)
                                       }}
-                                      className="p-1.5 text-gray-400 hover:text-tuggi-blue hover:bg-tuggi-blue/5 rounded-lg transition-all"
+                                      className="p-1.5 text-gray-500 hover:text-tuggi-blue hover:bg-tuggi-blue/5 rounded-lg transition-all"
                                     >
                                       <Eye className="h-4 w-4" />
                                     </button>
@@ -1522,14 +1510,14 @@ function POIListWithSearchParams() {
                       <div className="mt-10 px-6 py-5 bg-white/70 dark:bg-gray-900/70 backdrop-blur-xl rounded-3xl border border-gray-200 dark:border-gray-800 shadow-2xl shadow-black/5 flex items-center justify-between">
                         <div className="flex items-center gap-6">
                           <div className="flex flex-col">
-                            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest leading-none mb-1">Página</span>
+                            <span className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none mb-1">Página</span>
                             <span className="text-xl font-bold text-gray-900 dark:text-white leading-none">
                               {currentPage} <span className="text-gray-300 dark:text-gray-700 mx-1">/</span> {totalPages}
                             </span>
                           </div>
                           
                           <div className="flex flex-col">
-                            <label htmlFor="itemsPerPage" className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-1">Items</label>
+                            <label htmlFor="itemsPerPage" className="text-[10px] font-bold text-gray-500 uppercase tracking-widest mb-1">Items</label>
                             <select
                               id="itemsPerPage"
                               value={itemsPerPage}

@@ -1,4 +1,5 @@
 import { Header } from '@/components/ui/Header'
+import { GROUP_FRAME, GROUP_MAIN } from '@/components/ui/page-shell'
 
 /**
  * Layout das páginas de cliente/coordenador (/clients/*). Mesmo padrão de
@@ -7,9 +8,9 @@ import { Header } from '@/components/ui/Header'
  */
 export default function ClientsLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex flex-col h-screen bg-tuggi-background dark:bg-gray-900">
+    <div className={GROUP_FRAME}>
       <Header />
-      <main className="flex-1 overflow-auto">
+      <main className={GROUP_MAIN}>
         {children}
       </main>
     </div>

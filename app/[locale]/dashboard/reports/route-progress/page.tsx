@@ -20,6 +20,7 @@ import { AppUserLink } from '@/components/dashboard/AppUserLink'
 import { fetchDashboardRoute, type RpcError } from '@/lib/api/dashboard-fetch'
 import { UNKNOWN_VALUE } from '@/lib/format/unknown'
 import type { RouteProgressSummaryRow, RouteProgressUserRow } from '@/lib/routes/route-progress'
+import { REPORT_ICON, REPORT_PAGE, REPORT_TITLE } from '@/components/ui/page-shell'
 
 const CARD =
   'overflow-hidden rounded-3xl border border-gray-200 bg-white/70 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/70'
@@ -88,9 +89,9 @@ export default function RouteProgressReportPage() {
         }).format(new Date(value))
 
   return (
-    <div className="cms-width p-6 space-y-4 min-h-screen bg-gray-50 dark:bg-gray-950">
-      <h1 className="flex items-center text-lg font-semibold text-gray-900 dark:text-white">
-        <Flag className="mr-2 h-5 w-5 text-tuggi-purple" />
+    <div className={REPORT_PAGE}>
+      <h1 className={REPORT_TITLE}>
+        <Flag className={REPORT_ICON} aria-hidden="true" />
         {t('title')}
       </h1>
       <p className={`text-[11px] ${DIM}`}>{t('caption')}</p>

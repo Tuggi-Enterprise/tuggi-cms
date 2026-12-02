@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Search, Users, X, Check, Loader2 } from 'lucide-react'
 import { useCmsUser } from '@/lib/hooks/useCmsUser'
+import { WidgetCard } from '@/components/dashboard/WidgetCard'
 
 export interface User {
   id: string
@@ -93,12 +94,12 @@ export function UserFilter({ selectedUserIds, onSelectionChange, className }: Us
 
   return (
     <div className={className}>
-      <div className="tuggi-card p-4">
+      <WidgetCard>
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-semibold text-tuggi-text dark:text-white flex items-center">
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-white flex items-center">
             <Users className="h-5 w-5 mr-2" />
             Filter Users
-          </h3>
+          </h2>
           <button
             onClick={() => setIsOpen(!isOpen)}
             className="text-sm text-tuggi-blue hover:text-blue-600 dark:text-blue-400"
@@ -212,8 +213,7 @@ export function UserFilter({ selectedUserIds, onSelectionChange, className }: Us
             )}
           </>
         )}
-      </div>
+      </WidgetCard>
     </div>
   )
 }
-

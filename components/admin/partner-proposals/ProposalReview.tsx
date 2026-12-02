@@ -43,6 +43,7 @@ import { useTranslations } from 'next-intl'
 import Link from 'next/link'
 import { AlertTriangle, ArrowRight, ClipboardList, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { ERROR_PANEL, SECONDARY_ACTION } from '@/components/ui/page-shell'
 import { Checkbox } from '@/components/ui/checkbox'
 import { PARTNER_DOCUMENT_KINDS } from '@/lib/partner-form/fields'
 import type { PartnerDocumentKind, PartnerFieldId } from '@/lib/partner-form/fields'
@@ -200,38 +201,56 @@ export function ProposalReview({ locale, submissionId }: ProposalReviewProps) {
   const tradeName = answers.trade_name ?? ''
   const recipientName = answers.representative_name ?? ''
 
+  // The record frame from the first paint (padrao-paginas-cms section 2): loading, not found and
+  // a failed read sit in the body of the same `RecordShell`, so the header and the way back are
+  // already there. The name is not known yet; the section's own title stands in for it.
+  const frame = {
+    titleAs: 'h1',
+    icon: <ClipboardList className="h-5 w-5 text-tuggi-blue" aria-hidden="true" />,
+    closeLabel: t('review.back'),
+    closeHref: `/${locale}${CLIENT_DIRECTORY_PATH}`,
+  } as const
+
   if (loading) {
     return (
-      <p className="min-h-screen bg-gray-50 p-8 text-sm text-gray-800 dark:bg-gray-950 dark:text-gray-300" aria-busy="true">
-        <Loader2 className="mr-2 inline h-4 w-4 animate-spin" aria-hidden="true" />
-        {t('review.loading')}
-      </p>
+      <RecordShell {...frame} title={t('title')}>
+        <p
+          className="flex flex-1 items-center justify-center gap-3 py-24 text-sm text-gray-800 dark:text-gray-300"
+          aria-busy="true"
+        >
+          <Loader2 className="h-8 w-8 animate-spin text-tuggi-blue" aria-hidden="true" />
+          {t('review.loading')}
+        </p>
+      </RecordShell>
     )
   }
 
   if (notFound) {
     return (
-      <div className="min-h-screen bg-gray-50 p-8 dark:bg-gray-950">
-        <p className="font-medium text-gray-900 dark:text-white">{t('review.notFoundTitle')}</p>
-        <p className="mt-1 text-sm text-gray-800 dark:text-gray-300">{t('review.notFoundBody')}</p>
-        <Link
-          href={`/${locale}${CLIENT_DIRECTORY_PATH}`}
-          className="mt-3 inline-block text-sm font-medium text-primary-800 underline dark:text-tuggi-blue underline-offset-4"
-        >
-          {t('review.back')}
-        </Link>
-      </div>
+      <RecordShell {...frame} title={t('title')}>
+        <div className="flex flex-1 flex-col items-center justify-center p-12 text-center">
+          <p className="font-medium text-gray-900 dark:text-white">{t('review.notFoundTitle')}</p>
+          <p className="mt-1 text-sm text-gray-800 dark:text-gray-300">{t('review.notFoundBody')}</p>
+          <Link href={frame.closeHref} className={`mt-4 ${SECONDARY_ACTION}`}>
+            {t('review.back')}
+          </Link>
+        </div>
+      </RecordShell>
     )
   }
 
   if (failed || !detail) {
     return (
-      <div className="min-h-screen bg-gray-50 p-8 dark:bg-gray-950">
-        <p className="font-medium text-gray-900 dark:text-white">{t('review.errorTitle')}</p>
-        <Button variant="outline" className="mt-3" onClick={load}>
-          {t('review.retry')}
-        </Button>
-      </div>
+      <RecordShell {...frame} title={t('title')}>
+        <div className="min-w-0 flex-1 p-4 lg:p-8">
+          <div role="alert" className={ERROR_PANEL}>
+            <p className="text-sm font-medium text-red-800 dark:text-red-300">{t('review.errorTitle')}</p>
+            <button type="button" className={`mt-3 ${SECONDARY_ACTION}`} onClick={load}>
+              {t('review.retry')}
+            </button>
+          </div>
+        </div>
+      </RecordShell>
     )
   }
 
@@ -361,8 +380,7 @@ export function ProposalReview({ locale, submissionId }: ProposalReviewProps) {
     // portal validation, out of `RecordShell`, with the header outside the area that scrolls — so
     // the acts stay in reach from the bottom of a long proposal without `sticky`.
     <RecordShell
-      titleAs="h1"
-      icon={<ClipboardList className="h-5 w-5 text-tuggi-blue" aria-hidden="true" />}
+      {...frame}
       title={tradeName || t('review.noTradeName')}
       subtitle={
         [
@@ -415,8 +433,6 @@ export function ProposalReview({ locale, submissionId }: ProposalReviewProps) {
           </div>
         </div>
       }
-      closeLabel={t('review.back')}
-      closeHref={`/${locale}${CLIENT_DIRECTORY_PATH}`}
     >
       <div className="min-w-0 flex-1 overflow-y-auto p-4 lg:p-8">
         <div className="mx-auto w-full max-w-6xl">

@@ -355,7 +355,7 @@ export function lifecycleAuditLine(plan: LifecyclePlan, dryRun: boolean): string
 //   the key is the one of the e-mail of 3 days before, `hours_expiring:<date>`, so one expiry e-mail
 //   leaves per date whatever the rule (3.h.2.d).
 // - Push: claimed by `drive.claim_hours_expiring_push`, sent with the kind `hours_expiring`, whose
-//   gate asks consent only (outside every cap, 3.h.2.e). The quiet hours of item 5 are checked HERE:
+//   gate asks consent and the quiet hours (no cap since epic #1312). The quiet hours are checked HERE too:
 //   the row stays due until the local midnight, and 22:00 is inside the quiet hours. A push not sent
 //   by 22:00 is dropped, not deferred, because at 08:00 "tomorrow" is false (item 5).
 // - Reserved is never given back (3.h.2.d): a failed send is a log line.

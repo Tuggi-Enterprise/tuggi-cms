@@ -1,7 +1,6 @@
-'use client'
+import { CmsUserRecordPage } from '@/components/admin/CmsUserRecordPage'
 
-import NewUserPage from '@/app/admin/users/new/page'
-
+/** A new CMS team member, in the record frame of padrao-paginas-cms section 2 (#1320 lote 7a). */
 export default function LocalizedNewUserPage() {
-  return <NewUserPage />
+  return <CmsUserRecordPage />
 }

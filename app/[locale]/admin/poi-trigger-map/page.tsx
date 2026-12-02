@@ -11,9 +11,20 @@ import { cn } from '@/lib/utils'
 import { useLocationData } from '@/lib/hooks/use-location-data'
 import { usePOIsWithTriggers } from '@/lib/hooks/use-pois'
 import { POITriggerMap } from '@/components/admin/POITriggerMap'
+import { WidgetCard } from '@/components/dashboard/WidgetCard'
+import {
+  REPORT_ICON,
+  REPORT_PAGE,
+  REPORT_SUBTITLE,
+  REPORT_TITLE,
+  SECONDARY_ACTION,
+  TOOL_CANVAS,
+  TOOL_MAP,
+} from '@/components/ui/page-shell'
 
 export default function POITriggerMapPage() {
   const t = useTranslations('POIManagement')
+  const common = useTranslations('Common')
   const router = useRouter()
   const searchParams = useSearchParams()
   
@@ -73,42 +84,44 @@ export default function POITriggerMapPage() {
   }
 
   return (
-    <div className="cms-width min-h-screen bg-[#fafafa] dark:bg-gray-950 flex flex-col">
-      {/* Header */}
-      <div className="h-20 flex-shrink-0 bg-white/50 dark:bg-gray-900/50 backdrop-blur-xl border-b border-gray-200 dark:border-gray-800 px-8 flex items-center justify-between z-20">
-        <div className="flex items-center gap-4">
-          <div className="p-3 bg-tuggi-blue/10 rounded-2xl">
-            <Activity className="w-6 h-6 text-tuggi-blue" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">POI & Trigger Visualizer</h1>
-            <p className="text-sm text-gray-500 font-medium">Analyze trigger point coverage and visibility</p>
-          </div>
+    // Tool frame (padrao-paginas-cms section 3): the report header and width; the filter rail and
+    // the map are the tool's own content, in one card with the height the map needs.
+    <div className={REPORT_PAGE}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className={REPORT_TITLE}>
+            <MapIcon className={REPORT_ICON} aria-hidden="true" />
+            POI & Trigger Visualizer
+          </h1>
+          <p className={REPORT_SUBTITLE}>Analyze trigger point coverage and visibility</p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="flex flex-col items-end mr-4">
-            <span className="text-xs font-bold text-gray-400 uppercase tracking-widest">Active City</span>
+        <div className="flex items-center gap-4">
+          <div className="flex flex-col items-end">
+            <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Active City</span>
             <span className="text-sm font-semibold text-gray-900 dark:text-white">
               {cityFilter || 'No city selected'}
             </span>
           </div>
-          <button 
+          <button
+            type="button"
             onClick={() => refetch()}
-            className="p-3 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition-all"
+            aria-label={common('actions.update')}
+            title={common('actions.update')}
+            className={SECONDARY_ACTION}
           >
-            <RotateCcw className="w-5 h-5 text-gray-600 dark:text-gray-400" />
+            <RotateCcw className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       </div>
 
-      <div className="flex-1 flex overflow-hidden">
+      <WidgetCard padded={false} className={cn(TOOL_CANVAS, 'lg:flex-row')}>
         {/* Sidebar */}
-        <aside className="w-80 flex-shrink-0 bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 flex flex-col z-10">
+        <aside className="w-full flex-shrink-0 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 flex flex-col lg:w-80 lg:border-b-0 lg:border-r">
           <div className="p-6 flex-1 overflow-y-auto space-y-8 custom-scrollbar">
             {/* Search */}
             <div className="space-y-3">
-              <label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest px-1">Global Search</label>
+              <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest px-1">Global Search</label>
               <div className="relative group">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 group-focus-within:text-tuggi-blue transition-colors" />
                 <input
@@ -124,7 +137,7 @@ export default function POITriggerMapPage() {
             {/* Location Filters */}
             <div className="space-y-5">
               <div className="flex items-center justify-between px-1">
-                <label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Location Analysis</label>
+                <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Location Analysis</label>
                 {(countryFilter || stateFilter || cityFilter) && (
                   <button onClick={clearFilters} className="text-[10px] text-tuggi-blue hover:underline font-bold uppercase tracking-tighter">Reset</button>
                 )}
@@ -195,7 +208,7 @@ export default function POITriggerMapPage() {
 
             {/* Status Filters */}
             <div className="space-y-3">
-              <label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest px-1">Approval Status</label>
+              <label className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest px-1">Approval Status</label>
               <div className="grid grid-cols-1 gap-2">
                 {(['all', 'approved', 'pending'] as const).map((status) => (
                   <button
@@ -218,7 +231,7 @@ export default function POITriggerMapPage() {
 
           <div className="p-6 border-t border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-900/50">
             <div className="flex items-center justify-between mb-4">
-              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Stats</span>
+              <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Stats</span>
               <span className="text-xs font-bold text-tuggi-blue">{pois.length} results</span>
             </div>
             <div className="h-1.5 w-full bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden">
@@ -231,7 +244,7 @@ export default function POITriggerMapPage() {
         </aside>
 
         {/* Main Content */}
-        <main className="flex-1 relative bg-gray-100 dark:bg-gray-950">
+        <div className={cn(TOOL_MAP, 'bg-gray-100 dark:bg-gray-950')}>
           {isLoading && (
             <div className="absolute inset-0 z-30 bg-white/60 dark:bg-black/60 backdrop-blur-sm flex flex-col items-center justify-center">
               <div className="relative">
@@ -248,9 +261,10 @@ export default function POITriggerMapPage() {
             countryFilter={countryFilter}
             stateFilter={stateFilter}
             height="100%"
+            className="rounded-none border-0 shadow-none"
           />
-        </main>
-      </div>
+        </div>
+      </WidgetCard>
     </div>
   )
 }

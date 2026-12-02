@@ -16,6 +16,8 @@ const USER_ID = 'a1b2c3d4-e5f6-7890-abcd-ef1234567890'
 test('the record opens on the requested tab, and a missing or unknown tab opens the overview', () => {
   assert.equal(appUserTab('passport'), 'passport')
   assert.equal(appUserTab('credit'), 'credit')
+  // #1323: the usage, value and content tabs open from a link like the others.
+  for (const tab of ['usage', 'value', 'content'] as const) assert.equal(appUserTab(tab), tab)
   // #977: the linked client moved to the overview, so an old link to its tab opens there.
   assert.equal(appUserTab('client'), 'overview')
   assert.equal(appUserTab(null), 'overview')

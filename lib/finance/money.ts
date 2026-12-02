@@ -19,10 +19,14 @@
  * Puro: sem fetch, sem Supabase, sem React.
  */
 
-export function formatMoney(cents: number | null, currency: string): string {
+/**
+ * `locale` defaults to the finance screens' `pt-BR`; the tourist's record passes the CMS locale
+ * (#1323), so the same amount prints `US$ 12,90`, `$12.90` or `12,90 US$` by the operator's language.
+ */
+export function formatMoney(cents: number | null, currency: string, locale = 'pt-BR'): string {
   if (cents === null || !Number.isFinite(cents)) return '—'
   try {
-    return new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(cents / 100)
+    return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(cents / 100)
   } catch {
     // Moeda que o Intl não conhece: imprime o código ao lado do número em vez de estourar.
     return `${currency} ${(cents / 100).toFixed(2)}`

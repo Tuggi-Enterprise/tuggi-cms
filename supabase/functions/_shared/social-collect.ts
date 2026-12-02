@@ -6,8 +6,8 @@
 // lands in the schema `social` (migration 20261029150000) by upsert on the primary key, so a second
 // run on the same day rewrites the same rows instead of adding new ones.
 //
-// Import-free except `ga4-data.ts`, `apple-downloads.ts`, `apple-store-funnel.ts` and `search-console.ts` (all
-// import-free): the
+// Import-free except `ga4-data.ts`, `apple-downloads.ts`, `apple-store-funnel.ts`, `play-reports.ts`,
+// `store-rank.ts` and `search-console.ts` (all import-free): the
 // database, `fetch`, Gemini and the clock are parameters, so the Deno tests drive it with recorded answers and
 // no network.
 //
@@ -56,10 +56,22 @@
 //   Data API schema, checked 2026-11-09), sessions and totalUsers, and `click_store` by `customEvent:store`
 //   into `social.site_channel_daily`. Before STORE_DIMENSION_SINCE a click has no store, so both click
 //   columns are null there, never 0 (DS-COMPONENTE-084 item 1).
-// - `search_console`: `_shared/search-console.ts` into `social.search_console_daily`.
+// - `search_console`: `_shared/search-console.ts` into `social.search_console_daily`; since #1294 (BR-B2B-068
+//   item 8.a) the same job also reads the partner pages `tuggi.app/@nome` into `partner.search_console_daily`,
+//   one `sites.list` for both. One job and one `collector_runs` row, the partner read under `partner` in the
+//   detail: `collector_runs_job_check` lists the jobs, and a sibling job would need a migration for nothing.
+//   Each read is isolated: a refusal of one is recorded and the other is written.
 // Both keep `covered_from` on a refusal and write Google's status, reason and sentence in the detail
 // (`googleErrorDetail`): a 403 with SERVICE_DISABLED is the API off in the Cloud project, a 403 without it
 // or an empty `sites.list` is the account not granted in Search Console.
+//
+// #1169, the `play` job (`_shared/play-reports.ts`): the monthly Play reports of the developer bucket into
+// `social.store_listing_daily`, `social.store_search_terms_monthly`, `social.store_installs_daily` and (#1306)
+// `social.store_country_daily`, isolated like `apple_store`. The `apple_store` job writes the same country table
+// from the Apple Territory.
+//
+// #1307, the `store_rank` job (`_shared/store-rank.ts`), on its own hourly call (`POST {"job":"store_rank"}`): the
+// position of the watched apps in the store search, per keyword and country, a slice of the day per call.
 
 import {
   GA4_APP_PROPERTY_ID,
@@ -70,7 +82,17 @@ import {
 } from './ga4-data.ts';
 import { type AppleConfig, collectAppleDownloads, redact } from './apple-downloads.ts';
 import { collectAppleStoreFunnel } from './apple-store-funnel.ts';
-import { collectSearchConsole, type SearchConsoleApi } from './search-console.ts';
+import { collectPlayReports, type PlayConfig } from './play-reports.ts';
+import { collectStoreRank, RANK_BUDGET_MS, RANK_STORES, type RankResult, type RankStore } from './store-rank.ts';
+import {
+  collectPartnerSearchConsole,
+  collectSearchConsole,
+  type PartnerSearchResult,
+  type PartnerSearchRow,
+  type SearchConsoleApi,
+  type SearchConsoleResult,
+  sharingSites,
+} from './search-console.ts';
 
 /** Same value as `SOCIAL_TIME_ZONE` in the CMS (`lib/social/time.ts`): every day here is Brasília. */
 export const SOCIAL_TIME_ZONE = 'America/Sao_Paulo';
@@ -307,6 +329,8 @@ export type SocialTable =
   | 'apple_downloads_daily'
   | 'store_listing_daily'
   | 'store_installs_daily'
+  | 'store_search_terms_monthly'
+  | 'store_country_daily'
   | 'site_channel_daily'
   | 'search_console_daily';
 
@@ -317,10 +341,12 @@ export type CollectorJob =
   | 'audience'
   | 'apple'
   | 'apple_store'
+  | 'play'
   | 'site_channels'
-  | 'search_console';
-/** The jobs with a `covered_from` (the CHECK `collector_runs_covered_from_apple_only`). */
-export type CoveredJob = 'apple' | 'apple_store' | 'site_channels' | 'search_console';
+  | 'search_console'
+  | 'store_rank';
+/** The jobs with a `covered_from` (the CHECK `collector_runs_covered_from_jobs`). */
+export type CoveredJob = 'apple' | 'apple_store' | 'play' | 'site_channels' | 'search_console' | 'store_rank';
 export type CollectorStatus = 'ok' | 'error' | 'not_configured';
 
 export interface PostForPrompt {
@@ -503,6 +529,41 @@ export function supabaseStore(social: any): SocialStore {
   };
 }
 
+/** #1294: what the partner read of the `search_console` job touches in the `partner` schema. */
+export interface PartnerSearchStore {
+  /** The latest `day` of `partner.search_console_daily`, or null when it is empty. */
+  lastDay(): Promise<string | null>;
+  /** `partner.resolve_public_page(p_name)`, the answer as it comes. */
+  resolvePage(name: string): Promise<unknown>;
+  /** Upsert on `(client_id, day, page)`; the day Google revises is overwritten. */
+  upsert(rows: PartnerSearchRow[]): Promise<void>;
+}
+
+/** The partner store on a supabase-js client scoped to `.schema('partner')`, keyed with the secret key. */
+// deno-lint-ignore no-explicit-any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function partnerSearchStore(partner: any): PartnerSearchStore {
+  return {
+    async lastDay() {
+      const rows = check<Array<{ day: string | null }>>(
+        'partner_search_console_last_day',
+        await partner.from('search_console_daily').select('day').order('day', { ascending: false }).limit(1),
+      ) ?? [];
+      return rows[0]?.day ?? null;
+    },
+    async resolvePage(name) {
+      return check<unknown>('resolve_public_page', await partner.rpc('resolve_public_page', { p_name: name }));
+    },
+    async upsert(rows) {
+      if (rows.length === 0) return;
+      check(
+        'upsert_partner_search_console_daily',
+        await partner.from('search_console_daily').upsert(rows, { onConflict: 'client_id,day,page' }),
+      );
+    },
+  };
+}
+
 // ----------------------------------------------------------------------------------------------
 // Collection
 
@@ -535,10 +596,20 @@ export interface CollectDeps {
    */
   apple?: { config: AppleConfig | null; fetch: FetchFn };
   /**
+   * #1169, the Play bucket. `config` null: a secret is missing and the job records `not_configured`. Absent: the
+   * run does not touch Play at all (the stories job, the older tests).
+   */
+  play?: { config: PlayConfig | null; fetch: FetchFn };
+  /**
    * #1170: the site property's runner and the Search Console client, each null without the service account
    * (the job records `not_configured`). Absent: neither job runs (the stories job, the older tests).
    */
-  acquisition?: { siteGa4: Ga4Run | null; searchConsole: SearchConsoleApi | null };
+  acquisition?: {
+    siteGa4: Ga4Run | null;
+    searchConsole: SearchConsoleApi | null;
+    /** #1294: the partner pages of the same job. Absent: only the searches are read. */
+    partner?: PartnerSearchStore;
+  };
 }
 
 export interface CollectReport {
@@ -557,10 +628,14 @@ export interface CollectReport {
   apple: 'read' | 'pending' | 'not_configured' | 'failed' | 'skipped';
   /** #1168: the store funnel; `partial` when one report was refused or missing and the others were written. */
   apple_store: 'read' | 'pending' | 'partial' | 'not_configured' | 'failed' | 'skipped';
+  /** #1169: `partial` when a file was refused after others were written, or the time budget left months. */
+  play: 'read' | 'partial' | 'not_configured' | 'failed' | 'skipped';
   /** #1170: `partial` when the clicks report was refused, or the windows stopped before yesterday. */
   site_channels: 'read' | 'partial' | 'not_configured' | 'failed' | 'skipped';
   /** #1170: `no_property` when `sites.list` gives no tuggi.app property (the account was not added). */
   search_console: 'read' | 'no_property' | 'not_configured' | 'failed' | 'skipped';
+  /** #1294: the partner pages of the same job; the counts are in the job's `collector_runs.detail`. */
+  partner_search_console: 'read' | 'no_property' | 'not_configured' | 'failed' | 'skipped';
   themes: number;
   /** #1064: the competitors whose history walk reached the end in this run, and those it left. */
   history: { done: string[]; partial: string[]; posts: number };
@@ -1573,6 +1648,8 @@ async function runAppleStoreCollect(
         deps.store.upsert('store_listing_daily', rows as unknown as Record<string, unknown>[], 'day,store,source_raw'),
       writeInstalls: (rows) =>
         deps.store.upsert('store_installs_daily', rows as unknown as Record<string, unknown>[], 'day,store'),
+      writeCountry: (rows) =>
+        deps.store.upsert('store_country_daily', rows as unknown as Record<string, unknown>[], 'day,store,country'),
     });
     const first = [coveredFrom, result.first_day].filter((d): d is string => !!d).sort()[0] ?? null;
     const failed = result.errors.length > 0;
@@ -1580,12 +1657,103 @@ async function runAppleStoreCollect(
     if (failed) deps.log(`[social-collect] apple_store refused: ${detail}`);
     await recordRun(deps, 'apple_store', failed ? 'error' : 'ok', detail, { covered_from: first });
     if (!failed) return result.state;
-    return result.listing_rows + result.installs_rows > 0 ? 'partial' : 'failed';
+    return result.listing_rows + result.installs_rows + result.country_rows > 0 ? 'partial' : 'failed';
   } catch (e) {
     const message = redact(reason(e), config);
     deps.log(`[social-collect] apple_store failed: ${message}`);
     await recordRun(deps, 'apple_store', 'error', message);
     return 'failed';
+  }
+}
+
+/**
+ * #1169, the `play` job, isolated like `apple_store`: a refusal is recorded with Google's words and the run goes on.
+ * `covered_from` only moves back, and a refused run keeps it. A run stopped by the time budget is `ok` and
+ * `partial` (the next run reads the months left); a refused file after others were written is `error` and
+ * `partial`. The detail leads with the refusals, so the 500 characters keep them.
+ */
+async function runPlayCollect(
+  deps: CollectDeps,
+  play: NonNullable<CollectDeps['play']>,
+  deadline: number,
+): Promise<CollectReport['play']> {
+  if (!play.config) {
+    await recordRun(deps, 'play', 'not_configured', null);
+    return 'not_configured';
+  }
+  const upsert = (table: SocialTable, onConflict: string) => (rows: object[]) =>
+    deps.store.upsert(table, rows as unknown as Record<string, unknown>[], onConflict);
+  try {
+    const coveredFrom = await deps.store.coveredFrom('play');
+    const result = await collectPlayReports({
+      config: play.config,
+      fetch: play.fetch,
+      now: deps.now,
+      deadline,
+      coveredFrom,
+      writeListing: upsert('store_listing_daily', 'day,store,source_raw'),
+      writeTerms: upsert('store_search_terms_monthly', 'month,store,term'),
+      writeCountry: upsert('store_country_daily', 'day,store,country'),
+      writeInstalls: upsert('store_installs_daily', 'day,store'),
+    });
+    const failed = result.errors.length > 0;
+    const summary = JSON.stringify({ ...result, errors: undefined });
+    const detail = failed ? `${result.errors.join(' | ')} | ${summary}` : summary;
+    if (failed) deps.log(`[social-collect] play refused: ${result.errors.join(' | ')}`);
+    const first = earliest(coveredFrom, result.first_day);
+    await recordRun(deps, 'play', failed ? 'error' : 'ok', detail, { covered_from: first });
+    if (!failed) return result.months.left === 0 ? 'read' : 'partial';
+    return result.files > 0 ? 'partial' : 'failed';
+  } catch (e) {
+    const detail = googleErrorDetail(e);
+    deps.log(`[social-collect] play failed: ${detail}`);
+    // No covered_from in the row: the upsert leaves the one already recorded as it was.
+    await recordRun(deps, 'play', 'error', detail);
+    return 'failed';
+  }
+}
+
+export interface StoreRankDeps {
+  store: SocialStore;
+  rank: RankStore;
+  fetch: FetchFn;
+  now: () => Date;
+  log: (line: string) => void;
+  sleep: (ms: number) => Promise<void>;
+}
+
+/**
+ * #1307, the `store_rank` job: one slice of today's keyword x store pairs per call. `not_configured` with no
+ * active keyword or app. `error` when a store stopped on a failure (a Play block among them), with each store's
+ * slice in the detail, so a failure of one never hides the other's. `covered_from` is the first day a row was
+ * written and only moves back. Null when the run itself failed (its error is in `collector_runs`).
+ */
+export async function runStoreRankCollect(deps: StoreRankDeps): Promise<RankResult | null> {
+  const day = brasiliaDay(deps.now());
+  try {
+    const result = await collectStoreRank({
+      store: deps.rank,
+      fetch: deps.fetch,
+      now: deps.now,
+      sleep: deps.sleep,
+      day,
+      deadline: deps.now().getTime() + RANK_BUDGET_MS,
+    });
+    if (result.state === 'not_configured') {
+      await recordRun(deps, 'store_rank', 'not_configured', null);
+      return result;
+    }
+    const errors = RANK_STORES.filter((s) => result[s].error).map((s) => `${s}: ${result[s].error}`);
+    if (errors.length > 0) deps.log(`[social-collect] store_rank stopped: ${errors.join(' | ')}`);
+    const wrote = result.app_store.read + result.play_store.read > 0;
+    const extra = wrote ? { covered_from: earliest(await deps.store.coveredFrom('store_rank'), day) } : {};
+    await recordRun(deps, 'store_rank', errors.length > 0 ? 'error' : 'ok', JSON.stringify(result), extra);
+    return result;
+  } catch (e) {
+    const message = reason(e);
+    deps.log(`[social-collect] store_rank failed: ${message}`);
+    await recordRun(deps, 'store_rank', 'error', message);
+    return null;
   }
 }
 
@@ -1624,16 +1792,47 @@ async function runSiteChannelsCollect(
   }
 }
 
-/** #1170, the `search_console` job, isolated and recorded like `site_channels`. */
+type SearchConsoleJobReport = Pick<CollectReport, 'search_console' | 'partner_search_console'>;
+
+/**
+ * #1170, the `search_console` job, isolated and recorded like `site_channels`; #1294, then the partner pages.
+ * One row for both: `error` when either read failed (or no property was listed), the searches' detail first
+ * and the partner read under `partner`, so a refusal of one never hides what the other wrote.
+ */
 async function runSearchConsoleCollect(
   deps: CollectDeps,
-  api: SearchConsoleApi | null,
+  acquisition: NonNullable<CollectDeps['acquisition']>,
   today: string,
-): Promise<CollectReport['search_console']> {
-  if (!api) {
+): Promise<SearchConsoleJobReport> {
+  const partner = acquisition.partner;
+  if (!acquisition.searchConsole) {
     await recordRun(deps, 'search_console', 'not_configured', null);
-    return 'not_configured';
+    return { search_console: 'not_configured', partner_search_console: partner ? 'not_configured' : 'skipped' };
   }
+  const api = sharingSites(acquisition.searchConsole);
+  const site = await readSearches(deps, api, today);
+  const pages = partner ? await readPartnerPages(deps, api, partner, today) : null;
+
+  let detail = site.detail;
+  if (pages) {
+    const partnerDetail = pages.result ?? pages.detail;
+    detail = site.result
+      ? JSON.stringify({ ...site.result, partner: partnerDetail })
+      : `${site.detail} | partner: ${typeof partnerDetail === 'string' ? partnerDetail : JSON.stringify(partnerDetail)}`;
+  }
+  // No covered_from on a refusal: the upsert leaves the one already recorded as it was.
+  const extra = site.coveredFrom === undefined ? {} : { covered_from: site.coveredFrom };
+  await recordRun(deps, 'search_console', site.error || pages?.state === 'failed' ? 'error' : 'ok', detail, extra);
+  return { search_console: site.state, partner_search_console: pages?.state ?? 'skipped' };
+}
+
+async function readSearches(deps: CollectDeps, api: SearchConsoleApi, today: string): Promise<{
+  state: 'read' | 'no_property' | 'failed';
+  error: boolean;
+  detail: string;
+  result: SearchConsoleResult | null;
+  coveredFrom?: string | null;
+}> {
   try {
     const coveredFrom = await deps.store.coveredFrom('search_console');
     const result = await collectSearchConsole({
@@ -1652,17 +1851,38 @@ async function runSearchConsoleCollect(
       // sites.list answered, without tuggi.app: the account was not added as a user in Search Console.
       const detail = `search_console_no_property: sites.list listed ${result.listed} site(s), none on tuggi.app`;
       deps.log(`[social-collect] ${detail}`);
-      await recordRun(deps, 'search_console', 'error', detail, { covered_from: first });
-      return 'no_property';
+      return { state: 'no_property', error: true, detail, result: null, coveredFrom: first };
     }
-    await recordRun(deps, 'search_console', 'ok', JSON.stringify(result), { covered_from: first });
-    return 'read';
+    return { state: 'read', error: false, detail: JSON.stringify(result), result, coveredFrom: first };
   } catch (e) {
     const detail = googleErrorDetail(e);
     deps.log(`[social-collect] search_console failed: ${detail}`);
-    // No covered_from in the row: the upsert leaves the one already recorded as it was.
-    await recordRun(deps, 'search_console', 'error', detail);
-    return 'failed';
+    return { state: 'failed', error: true, detail, result: null };
+  }
+}
+
+/** #1294, BR-B2B-068 item 8.a: the partner pages; a refusal is logged and the searches stay written. */
+async function readPartnerPages(
+  deps: CollectDeps,
+  api: SearchConsoleApi,
+  partner: PartnerSearchStore,
+  today: string,
+): Promise<{ state: 'read' | 'no_property' | 'failed'; detail: string; result: PartnerSearchResult | null }> {
+  try {
+    const result = await collectPartnerSearchConsole({
+      api,
+      today,
+      lastDay: await partner.lastDay(),
+      resolve: (name) => partner.resolvePage(name),
+      write: async (rows) => {
+        for (let i = 0; i < rows.length; i += UPSERT_CHUNK) await partner.upsert(rows.slice(i, i + UPSERT_CHUNK));
+      },
+    });
+    return { state: result.state, detail: JSON.stringify(result), result };
+  } catch (e) {
+    const detail = googleErrorDetail(e);
+    deps.log(`[social-collect] partner search_console failed: ${detail}`);
+    return { state: 'failed', detail, result: null };
   }
 }
 
@@ -1923,8 +2143,10 @@ export async function runSocialCollect(deps: CollectDeps): Promise<CollectReport
     audience: 'skipped',
     apple: 'skipped',
     apple_store: 'skipped',
+    play: 'skipped',
     site_channels: 'skipped',
     search_console: 'skipped',
+    partner_search_console: 'skipped',
     themes: 0,
     history: { done: [], partial: [], posts: 0 },
     weekly: 'not_monday',
@@ -1989,9 +2211,10 @@ export async function runSocialCollect(deps: CollectDeps): Promise<CollectReport
     report.apple = await runAppleCollect(deps, deps.apple);
     report.apple_store = await runAppleStoreCollect(deps, deps.apple);
   }
+  if (deps.play) report.play = await runPlayCollect(deps, deps.play, deadline);
   if (deps.acquisition) {
     report.site_channels = await runSiteChannelsCollect(deps, deps.acquisition.siteGa4, today, deadline);
-    report.search_console = await runSearchConsoleCollect(deps, deps.acquisition.searchConsole, today);
+    Object.assign(report, await runSearchConsoleCollect(deps, deps.acquisition, today));
   }
 
   if (own) {

@@ -186,12 +186,44 @@ export interface TranslationCandidate {
     language?: string | null;
     description?: string | null;
     generation_meta?: unknown;
+    /** `core.attraction_descriptions.is_original`: the text the others are translations of. */
+    is_original?: boolean | null;
+}
+
+/**
+ * #1336, BR-ROTA-010 item 4.a: `core.approve_poi_suggestion` keeps every row of the other
+ * languages (votes hang on them) and marks it `outdated_by_suggestion`: its text is a translation
+ * of the text the approval replaced. Such a row is never a source, or the old text comes back in
+ * every language translated from it.
+ */
+export function isOutdatedBySuggestion(generationMeta: unknown): boolean {
+    if (!generationMeta || typeof generationMeta !== "object") return false;
+    return "outdated_by_suggestion" in (generationMeta as Record<string, unknown>);
+}
+
+/** `generation_kind` of a text written by an author, set by the database (#1114, #1331). */
+export const AUTHOR_TEXT_KIND = "author_text";
+
+/**
+ * The text of a POI the author wrote (BR-ROTA-009 item 2, BR-ROTA-010 item 4.a): the original row
+ * of an approved suggestion or of a promoted annotation. The two columns stay after the voice is
+ * added (`generate-description` rewrites `generation_meta` and `generated_by_source`, never
+ * `is_original` nor, on a TTS-only pass, `generation_kind`). Nothing generates over it: it is only
+ * voiced, and corrected by the curation.
+ */
+export function isAuthorOriginal(row: { is_original?: boolean | null; generation_kind?: string | null }): boolean {
+    return row.is_original === true && row.generation_kind === AUTHOR_TEXT_KIND;
 }
 
 /**
  * BR-CONTEUDO-001 mode 1 — which existing description to translate FROM, when the
- * listener's language is missing. Unchanged for everything that is not a linked
- * event: any other language, `pt-br` first.
+ * listener's language is missing.
+ *
+ * #1336 (BR-ROTA-010 item 4.a, BR-ROTA-009 item 2): the original first, whatever its language.
+ * An approved suggestion makes the author's text the original of its own language, and the pt-br
+ * row that stays behind is a translation of the replaced text, marked outdated; translating from
+ * it would narrate the old text in every language. Without an original, `pt-br` first, then any
+ * other language, never an outdated row.
  *
  * BR-EVENTO-002 item 2 is what makes the `venueId` filter necessary. Translating a
  * linked event from a source that was written before the link produces a narration
@@ -213,9 +245,24 @@ export function selectTranslationSource<T extends TranslationCandidate>(
 ): T | null {
     const usable = (candidates || []).filter((c) =>
         !!c.description &&
+        c.language !== language &&
+        !isOutdatedBySuggestion(c.generation_meta) &&
         (!venueId || isComposedWithVenue(c.generation_meta, venueId))
     );
-    return usable.find((c) => c.language === "pt-br" && c.language !== language) ||
-        usable.find((c) => c.language !== language) ||
+    return usable.find((c) => c.is_original === true) ||
+        usable.find((c) => c.language === "pt-br") ||
+        usable[0] ||
+        null;
+}
+
+/**
+ * #1336, BR-ROTA-010 item 4.a: the description a full POI package is translated from, out of rows
+ * read newest first. The original wins whatever its age or language; without one, the newest row
+ * an approved suggestion did not outdate. `null` when no row has text.
+ */
+export function pickSourceDescription<T extends TranslationCandidate>(rows: T[]): T | null {
+    const withText = (rows || []).filter((r) => !!r.description);
+    return withText.find((r) => r.is_original === true) ||
+        withText.find((r) => !isOutdatedBySuggestion(r.generation_meta)) ||
         null;
 }

@@ -97,14 +97,16 @@ export function checkRateLimit(
   req: Request,
   functionName: string,
   maxRequests: number = 10,
-  windowSeconds: number = 3600
+  windowSeconds: number = 3600,
+  verifiedUserId?: string
 ): RateLimitResult {
   const now = Date.now()
   const windowStart = now - windowSeconds * 1000
 
-  // Determinar chave de rate limit: preferir user ID, caso contrário IP
+  // Rate limit key: the caller's verified account when it has one (#1343), else the
+  // id decoded from the token, else the IP. The decoded id is not verified and can fail.
   const authHeader = req.headers.get('authorization')
-  const userId = extractUserID(authHeader ?? undefined)
+  const userId = verifiedUserId || extractUserID(authHeader ?? undefined)
   const clientIP = getClientIP(req)
   const identifier = userId || clientIP
   const key = `ratelimit:${functionName}:${identifier}`
@@ -186,6 +188,20 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitConfig> = {
   // One Vision call per profile photo (#1130). A person trying a few photos in a row stays far
   // below; a 429 only asks to try later.
   'register-profile-photo': {
+    maxRequests: 30,
+    windowSeconds: 3600,
+  },
+
+  // One Vision call per POI suggestion photo (#1338, BR-ROTA-010 item 2.b). The server keeps at
+  // most ten pending per account (item 7.a); a few retries after a lost answer stay far below.
+  'submit-poi-suggestion-photo': {
+    maxRequests: 30,
+    windowSeconds: 3600,
+  },
+
+  // One Google Routes call per request (#1343, #1354), billed past the free monthly tier. The app
+  // asks for the path to the next stop of a route it follows, not on every position fix.
+  'route-path': {
     maxRequests: 30,
     windowSeconds: 3600,
   },

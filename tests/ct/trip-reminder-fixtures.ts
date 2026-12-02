@@ -1,7 +1,9 @@
 /**
  * Replies of the `/api/admin/trip-reminder/*` routes for the #1233 component tests, in the shape
  * of `docs/contracts/viagem-marcada-e-lembrete.md`. Seeds of the 120000 migration for switches and
- * slots, of the 210000 (#1237) for the numbers; panel and sends are invented counts, never a person.
+ * slots, of the 210000 (#1237) for the numbers; panel and sends are invented counts, and since #1375
+ * the panel carries invented nicknames. `NOW_CREDITS` (#1281) is the list of the hours of "now", by
+ * invented nicknames and the destination of that trip since #1375.
  */
 
 export const SETTINGS = {
@@ -49,14 +51,16 @@ export const SETTINGS = {
 }
 
 export const PANEL = {
+  // #1375: out of order on purpose (no month first, a later nickname before an earlier one in the same
+  // month, the row with no nickname before a named one in March), so the screen proves its own order.
   by_destination_month: [
-    { country_code: 'BR', city: 'Búzios', month: '2026-12-01', duration_band: 'short', trips: 9 },
-    { country_code: 'BR', city: 'Búzios', month: '2026-12-01', duration_band: 'week', trips: 5 },
-    { country_code: 'PT', city: 'Lisboa', month: '2026-12-01', duration_band: 'long', trips: 6 },
-    { country_code: 'BR', city: 'Paraty', month: '2027-01-01', duration_band: null, trips: 9 },
-    { country_code: 'FR', city: null, month: '2027-02-01', duration_band: 'long', trips: 2 },
-    { country_code: null, city: null, month: '2027-03-01', duration_band: 'week', trips: 4 },
-    { country_code: 'BR', city: 'Ouro Preto', month: null, duration_band: 'short', trips: 3 },
+    { country_code: 'BR', city: 'Ouro Preto', month: null, duration_band: 'short', trips: 3, nicknames: ['Rita'] },
+    { country_code: 'BR', city: 'Búzios', month: '2026-12-01', duration_band: 'short', trips: 9, nicknames: ['Bruno', 'Carla'] },
+    { country_code: 'BR', city: 'Búzios', month: '2026-12-01', duration_band: 'week', trips: 5, nicknames: ['Ana'] },
+    { country_code: 'PT', city: 'Lisboa', month: '2026-12-01', duration_band: 'long', trips: 6, nicknames: ['Lia', 'Marcos'] },
+    { country_code: 'BR', city: 'Paraty', month: '2027-01-01', duration_band: null, trips: 9, nicknames: [] },
+    { country_code: null, city: null, month: '2027-03-01', duration_band: 'week', trips: 4, nicknames: [] },
+    { country_code: 'FR', city: null, month: '2027-03-01', duration_band: 'long', trips: 2, nicknames: ['Zé'] },
   ],
   totals: {
     trips: 38,
@@ -65,7 +69,13 @@ export const PANEL = {
     accounts: 31,
     trip_hours_credited: 5,
     by_duration_band: { short: 12, week: 9, long: 8, none: 9 },
+    wishes: 14,
   },
+  wishes_by_destination: [
+    { country_code: 'IT', city: 'Roma', month: '2027-09-01', wishes: 6, nicknames: ['Bia', 'Caio'] },
+    { country_code: 'IT', city: 'Roma', month: null, wishes: 3, nicknames: [] },
+    { country_code: 'JP', city: null, month: '2027-04-01', wishes: 5, nicknames: ['Hana'] },
+  ],
   answers: { now: 12, planned: 38, unsure: 21 },
   contacts_by_channel: [{ channel: null, delivery_state: 'pending', stopped: false, contacts: 3 }],
   email_reminders_stopped: 1,
@@ -76,3 +86,17 @@ export const SENDS = [
   { id: 's2', created_at: '2026-11-23T18:09:00Z', updated_at: '2026-11-23T18:09:01Z', piece: 'test', channel: 'email', outcome: 'delivered', reason: null, phone_last4: null },
   { id: 's1', created_at: '2026-11-23T13:00:00Z', updated_at: '2026-11-23T13:00:01Z', piece: 'trip_reminder_before', channel: 'push', outcome: 'sent', reason: null, phone_last4: null },
 ]
+
+/**
+ * #1281 BR-MONETIZACAO-091 item 8.2: the newest credits first, a total above the rows the read cut.
+ * #1375 BR-USUARIO-055 item 6.b: a country with a city, a country alone, and a line with no nickname
+ * whose trip was deleted, so it has no destination either.
+ */
+export const NOW_CREDITS = {
+  total: 73,
+  rows: [
+    { nickname: 'Ana', credited_at: '2026-11-24T21:10:00+00:00', minutes: 120, duration_band: 'week', destination_country_code: 'BR', destination_city: 'Florianópolis' },
+    { nickname: null, credited_at: '2026-11-24T18:00:00+00:00', minutes: 60, duration_band: null, destination_country_code: null, destination_city: null },
+    { nickname: 'Caio', credited_at: '2026-11-23T12:30:00+00:00', minutes: 180, duration_band: 'long', destination_country_code: 'PT', destination_city: null },
+  ],
+}

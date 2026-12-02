@@ -6,6 +6,8 @@
  *
  * - Logos to decide (BR-B2B-070 item 2): nothing of the partner reaches the tourist before a human
  *   approves it here.
+ * - Place suggestions to answer (#1261, BR-B2B-073 item 3.b), under the logos: link to a POI,
+ *   create it, or refuse with a reason (`PlaceSuggestionQueue`).
  * - The brand term in days (item 7) and the three switches (item 4 and the gift per platform). The
  *   writes go to the routes that already own them: `/api/admin/reward-settings` and
  *   `/api/admin/trip-reminder/switches`; this page only names the keys of this product.
@@ -13,18 +15,48 @@
  *
  * The pilot of each partner lives in the client record, tab Marca (`BrandTab`).
  * Page gate: `resolveAccess` (proxy, admin only). API gate: `withAuth({ roles: ['admin'] })`.
+ *
+ * Frame: the page of several sections (docs/design/padrao-paginas-cms.md 5, #1320): two queues and
+ * two settings of different nature, so the rail holds the title and one entry per section, and the
+ * content shows the open one under the bar that names it.
  */
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { AlertCircle, BadgeCheck } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { Container } from '@/components/ui/Container'
-import { CLIENT_DIRECTORY_PATH } from '@/lib/clients/directory-filter'
+import { cn } from '@/lib/utils'
+import { CELL, HEAD_SOLO } from '@/components/ui/dense-table'
+import {
+  CHECKBOX,
+  ERROR_PANEL,
+  FIELD_HINT,
+  FIELD_INPUT,
+  FIELD_LABEL,
+  ICON_BOX,
+  MAIN,
+  NAV_ITEM,
+  NAV_ITEM_ACTIVE,
+  NAV_ITEM_IDLE,
+  PAGE,
+  PAGE_ROW,
+  PAGE_SUBTITLE,
+  PAGE_TITLE,
+  PANEL,
+  SAVE_ACTION,
+  SECTION_BAR,
+  SECTION_BAR_TITLE,
+  SECTION_CARD,
+  SIDEBAR,
+  SIDEBAR_PANEL,
+  STATE_PANEL,
+  TOOLBAR_LABEL,
+} from '@/components/ui/page-shell'
 import {
   BRAND_TERM_KEY,
   formatMoneyInput,
   parseMoneyInput,
+  partnerBrandHref,
   switchId,
   type GiftPackage,
   type PartnerBrandError,
@@ -34,13 +66,21 @@ import {
 } from '@/lib/partner-brand/brand'
 import { parseRewardValue, validateRewardValue } from '@/lib/rewards/settings'
 import { PendingLogoCard } from './PendingLogoCard'
+import { PlaceSuggestionQueue, type QueueNotice } from './PlaceSuggestionQueue'
 import { usePartnerBrandErrorText } from './usePartnerBrandErrorText'
 
-const SECTION = 'rounded-lg border border-gray-200 bg-white p-5'
-const INPUT =
-  'rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-tuggi-blue/40'
-const BUTTON =
-  'rounded-md bg-tuggi-blue px-3 py-1.5 text-sm font-semibold text-white hover:bg-tuggi-blue/90 disabled:opacity-50'
+/** The sections of the rail, in the order of the work: the two queues first, then the settings. */
+const SECTIONS = ['logos', 'suggestions', 'settings', 'packages'] as const
+type Section = (typeof SECTIONS)[number]
+/** The title of each section, the one its block had when the four were stacked. */
+const SECTION_TITLE_KEY: Record<Section, string> = {
+  logos: 'logo.queueTitle',
+  suggestions: 'suggestions.queueTitle',
+  settings: 'settingsTitle',
+  packages: 'packages.title',
+}
+/** The id of the bar heading that names the open section (`aria-labelledby` of the section). */
+const headingId = (section: Section) => `partner-${section}`
 
 /** The refusal of a route this page borrows (reward settings, switches) in this page's words. */
 function borrowedError(code: unknown): PartnerBrandError {
@@ -55,7 +95,8 @@ export function PartnerBrandPageContent() {
   const [logos, setLogos] = useState<PendingLogo[] | null>(null)
   const [settings, setSettings] = useState<PartnerBrandSettings | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<QueueNotice | null>(null)
+  const [section, setSection] = useState<Section>('logos')
 
   const loadLogos = useCallback(async () => {
     try {
@@ -85,72 +126,116 @@ export function PartnerBrandPageContent() {
   }, [loadLogos, loadSettings])
 
   const onDecided = (outcome: 'approved' | 'rejected' | 'stale') => {
-    if (outcome !== 'stale') setNotice(t(`logo.done_${outcome}`))
+    if (outcome !== 'stale') setNotice({ ok: true, text: t(`logo.done_${outcome}`) })
     void loadLogos()
   }
 
+  const loadingPanel = <p className={cn(STATE_PANEL, 'text-sm text-gray-500 dark:text-gray-400')}>{t('loading')}</p>
+
   return (
-    <div className="cms-width min-h-screen bg-gray-50/50">
-      <Container className="space-y-6 py-8">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900">
-            <BadgeCheck size={22} className="text-tuggi-orange" />
-            {t('title')}
-          </h1>
-          <p className="text-sm text-gray-600">{t('subtitle')}</p>
-        </div>
+    <div className={PAGE}>
+      <div className={PAGE_ROW}>
+        <aside className={SIDEBAR}>
+          <div className={SIDEBAR_PANEL}>
+            <div className="p-6">
+              <div className="flex items-center gap-3">
+                <div className={ICON_BOX}>
+                  <BadgeCheck className="h-5 w-5 text-tuggi-blue" aria-hidden="true" />
+                </div>
+                <h1 className={PAGE_TITLE}>{t('title')}</h1>
+              </div>
+              <p className={PAGE_SUBTITLE}>{t('subtitle')}</p>
 
-        {error && (
-          <div role="alert" className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-            <AlertCircle size={16} /> {error}
+              <nav aria-label={t('title')} className="mt-5 flex flex-col gap-1">
+                {SECTIONS.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() => setSection(option)}
+                    aria-current={section === option ? 'page' : undefined}
+                    className={cn(NAV_ITEM, section === option ? NAV_ITEM_ACTIVE : NAV_ITEM_IDLE)}>
+                    {t(SECTION_TITLE_KEY[option])}
+                    {/* Counter in text, gone at zero (section 5): the logos waiting for a decision. */}
+                    {option === 'logos' && logos && logos.length > 0 && ` ${logos.length}`}
+                  </button>
+                ))}
+              </nav>
+            </div>
           </div>
-        )}
-        {notice && (
-          <p role="status" className="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">
-            {notice}
-          </p>
-        )}
+        </aside>
 
-        <section aria-labelledby="partner-logos" className="space-y-3">
-          <h2 id="partner-logos" className="text-lg font-bold text-gray-900">
-            {t('logo.queueTitle')}
-          </h2>
-          <p className="text-sm text-gray-600">{t('logo.queueIntro')}</p>
-          {logos === null ? (
-            <p className="rounded-lg border border-gray-200 bg-white px-4 py-8 text-center text-sm text-gray-500">{t('loading')}</p>
-          ) : logos.length === 0 ? (
-            <p className="rounded-lg border border-gray-200 bg-white px-4 py-8 text-center text-sm text-gray-500">{t('logo.queueEmpty')}</p>
-          ) : (
-            <ul className="m-0 flex flex-col gap-4 p-0">
-              {logos.map((logo) => (
-                <PendingLogoCard
-                  key={`${logo.client_id}:${logo.logo_path}`}
-                  clientId={logo.client_id}
-                  logoPath={logo.logo_path}
-                  logoUrl={logo.logo_url}
-                  approvedLogoUrl={logo.approved_logo_url}
-                  submittedAt={logo.logo_submitted_at}
-                  title={
-                    <Link
-                      href={`${CLIENT_DIRECTORY_PATH}?${new URLSearchParams({ clientId: logo.client_id, tab: 'brand' }).toString()}`}
-                      className="underline-offset-2 hover:underline">
-                      {logo.client_name ?? t('logo.noName')}
-                    </Link>
-                  }
-                  onDecided={onDecided}
-                />
-              ))}
-            </ul>
+        <div className={MAIN}>
+          {/* The bar of section 5, without sticky. A div, not a main: the layout of the admin
+              group already has the page's main. */}
+          <div className={SECTION_BAR}>
+            <div className="p-4 pl-6">
+              <span className={TOOLBAR_LABEL}>{t('title')}</span>
+              <h2 id={headingId(section)} className={SECTION_BAR_TITLE}>
+                {t(SECTION_TITLE_KEY[section])}
+              </h2>
+            </div>
+          </div>
+
+          {error && (
+            <div role="alert" className={cn(ERROR_PANEL, 'mb-6 flex items-center gap-2 text-sm text-red-800 dark:text-red-300')}>
+              <AlertCircle size={16} aria-hidden="true" /> {error}
+            </div>
           )}
-        </section>
+          {notice && (
+            <p
+              role={notice.ok ? 'status' : 'alert'}
+              className={`mb-6 rounded-xl border px-3 py-2 text-sm ${
+                notice.ok
+                  ? 'border-green-200 bg-green-50 text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300'
+                  : 'border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300'
+              }`}>
+              {notice.text}
+            </p>
+          )}
 
-        {settings && (
-          <>
-            <TermAndSwitches settings={settings} onChanged={loadSettings} />
-            <Packages packages={settings.packages} onChanged={loadSettings} />
-          </>
-        )}
-      </Container>
+          {section === 'logos' && (
+            <section aria-labelledby={headingId('logos')} className="space-y-3">
+              <p className="text-sm text-gray-600 dark:text-gray-400">{t('logo.queueIntro')}</p>
+              {logos === null ? (
+                loadingPanel
+              ) : logos.length === 0 ? (
+                <p className={cn(STATE_PANEL, 'text-sm text-gray-500 dark:text-gray-400')}>{t('logo.queueEmpty')}</p>
+              ) : (
+                <ul className="m-0 flex flex-col gap-4 p-0">
+                  {logos.map((logo) => (
+                    <PendingLogoCard
+                      key={`${logo.client_id}:${logo.logo_path}`}
+                      clientId={logo.client_id}
+                      logoPath={logo.logo_path}
+                      logoUrl={logo.logo_url}
+                      approvedLogoUrl={logo.approved_logo_url}
+                      submittedAt={logo.logo_submitted_at}
+                      title={
+                        <Link
+                          href={partnerBrandHref(logo.client_id)}
+                          className="underline-offset-2 hover:underline">
+                          {logo.client_name ?? t('logo.noName')}
+                        </Link>
+                      }
+                      onDecided={onDecided}
+                    />
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
+          {section === 'suggestions' && (
+            <section aria-labelledby={headingId('suggestions')} className="space-y-3">
+              <p className="text-sm text-gray-600 dark:text-gray-400">{t('suggestions.queueIntro')}</p>
+              <PlaceSuggestionQueue onNotice={setNotice} />
+            </section>
+          )}
+
+          {section === 'settings' && (settings ? <TermAndSwitches settings={settings} onChanged={loadSettings} /> : loadingPanel)}
+          {section === 'packages' && (settings ? <Packages packages={settings.packages} onChanged={loadSettings} /> : loadingPanel)}
+        </div>
+      </div>
     </div>
   )
 }
@@ -205,18 +290,17 @@ function TermAndSwitches({ settings, onChanged }: { settings: PartnerBrandSettin
   }
 
   return (
-    <section aria-labelledby="partner-settings" className={SECTION}>
-      <h2 id="partner-settings" className="text-lg font-bold text-gray-900">
-        {t('settingsTitle')}
-      </h2>
+    <section aria-labelledby={headingId('settings')} className={SECTION_CARD}>
       {message && (
-        <p role={message.ok ? 'status' : 'alert'} className={`mt-2 text-sm ${message.ok ? 'text-green-800' : 'text-red-700'}`}>
+        <p
+          role={message.ok ? 'status' : 'alert'}
+          className={`mb-4 text-sm ${message.ok ? 'text-green-800 dark:text-green-300' : 'text-red-700 dark:text-red-400'}`}>
           {message.text}
         </p>
       )}
 
-      <div className="mt-4">
-        <label htmlFor="partner-term" className="block text-sm font-semibold text-gray-800">
+      <div>
+        <label htmlFor="partner-term" className={FIELD_LABEL}>
           {t('term.label')}
         </label>
         <div className="mt-1 flex items-center gap-2">
@@ -226,14 +310,14 @@ function TermAndSwitches({ settings, onChanged }: { settings: PartnerBrandSettin
             value={term}
             onChange={(e) => setTerm(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && void saveTerm()}
-            className={`${INPUT} w-24`}
+            className={cn(FIELD_INPUT, 'w-24')}
           />
-          <span className="text-sm text-gray-600">{t('term.unit')}</span>
-          <button type="button" disabled={busy !== null} onClick={() => void saveTerm()} className={BUTTON}>
+          <span className="text-sm text-gray-600 dark:text-gray-400">{t('term.unit')}</span>
+          <button type="button" disabled={busy !== null} onClick={() => void saveTerm()} className={SAVE_ACTION}>
             {t('save')}
           </button>
         </div>
-        <p className="mt-1 text-xs text-gray-600">{settings.term_days === null ? t('term.missing') : t('term.hint')}</p>
+        <p className={FIELD_HINT}>{settings.term_days === null ? t('term.missing') : t('term.hint')}</p>
       </div>
 
       <ul className="mt-5 flex flex-col gap-3 p-0">
@@ -247,17 +331,17 @@ function TermAndSwitches({ settings, onChanged }: { settings: PartnerBrandSettin
                 checked={row.is_on}
                 disabled={busy !== null}
                 onChange={() => void toggle(row)}
-                className="mt-1 rounded border-gray-300 text-tuggi-blue focus:ring-tuggi-blue"
+                className={cn(CHECKBOX, 'mt-1')}
               />
               <label htmlFor={`partner-switch-${id}`} className="text-sm">
-                <span className="font-semibold text-gray-900">{t(`switches.items.${id}.label`)}</span>
-                <span className="ml-2 text-xs text-gray-600">{row.is_on ? t('switches.on') : t('switches.off')}</span>
-                <span className="block text-xs text-gray-600">{t(`switches.items.${id}.hint`)}</span>
+                <span className="font-semibold text-gray-900 dark:text-white">{t(`switches.items.${id}.label`)}</span>
+                <span className="ml-2 text-xs text-gray-600 dark:text-gray-400">{row.is_on ? t('switches.on') : t('switches.off')}</span>
+                <span className="block text-xs text-gray-600 dark:text-gray-400">{t(`switches.items.${id}.hint`)}</span>
               </label>
             </li>
           )
         })}
-        {settings.switches.length === 0 && <li className="list-none text-sm text-gray-600">{t('switches.missing')}</li>}
+        {settings.switches.length === 0 && <li className="list-none text-sm text-gray-600 dark:text-gray-400">{t('switches.missing')}</li>}
       </ul>
     </section>
   )
@@ -266,26 +350,26 @@ function TermAndSwitches({ settings, onChanged }: { settings: PartnerBrandSettin
 function Packages({ packages, onChanged }: { packages: GiftPackage[]; onChanged: () => void }) {
   const t = useTranslations('PartnerBrand')
   return (
-    <section aria-labelledby="partner-packages" className={SECTION}>
-      <h2 id="partner-packages" className="text-lg font-bold text-gray-900">
-        {t('packages.title')}
-      </h2>
-      <p className="mt-1 text-sm text-gray-600">{t('packages.intro')}</p>
-      <table className="mt-4 w-full max-w-2xl text-sm">
-        <thead>
-          <tr className="text-left text-xs uppercase tracking-wider text-gray-600">
-            <th className="py-2 pr-3 font-semibold">{t('packages.days')}</th>
-            <th className="py-2 pr-3 font-semibold">{t('packages.price')}</th>
-            <th className="py-2 pr-3 font-semibold">{t('packages.currency')}</th>
-            <th className="py-2" />
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-gray-100">
-          {packages.map((p) => (
-            <PackageRow key={p.days} pkg={p} onChanged={onChanged} />
-          ))}
-        </tbody>
-      </table>
+    <section aria-labelledby={headingId('packages')} className="space-y-3">
+      <p className="text-sm text-gray-600 dark:text-gray-400">{t('packages.intro')}</p>
+      {/* The dense table (DS-COMPONENTE-081) in its panel; it scrolls sideways at 390. */}
+      <div className={`${PANEL} overflow-x-auto`}>
+        <table className="w-full border-collapse">
+          <thead>
+            <tr>
+              <th scope="col" className={HEAD_SOLO}>{t('packages.days')}</th>
+              <th scope="col" className={HEAD_SOLO}>{t('packages.price')}</th>
+              <th scope="col" className={HEAD_SOLO}>{t('packages.currency')}</th>
+              <th scope="col" className={HEAD_SOLO} />
+            </tr>
+          </thead>
+          <tbody>
+            {packages.map((p) => (
+              <PackageRow key={p.days} pkg={p} onChanged={onChanged} />
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   )
 }
@@ -321,35 +405,37 @@ function PackageRow({ pkg, onChanged }: { pkg: GiftPackage; onChanged: () => voi
   }
 
   return (
-    <tr>
-      <td className="py-2 pr-3 font-semibold text-gray-900">{t('packages.daysValue', { days: pkg.days })}</td>
-      <td className="py-2 pr-3">
+    <tr className="border-t border-gray-100 dark:border-gray-800">
+      <td className={cn(CELL, 'font-semibold')}>{t('packages.daysValue', { days: pkg.days })}</td>
+      <td className={CELL}>
         <input
           aria-label={t('packages.priceOf', { days: pkg.days })}
           inputMode="decimal"
           value={price}
           placeholder={t('packages.pricePlaceholder')}
           onChange={(e) => setPrice(e.target.value)}
-          className={`${INPUT} w-28`}
+          className={cn(FIELD_INPUT, 'w-28 py-2')}
         />
       </td>
-      <td className="py-2 pr-3">
+      <td className={CELL}>
         <input
           aria-label={t('packages.currencyOf', { days: pkg.days })}
           value={currency}
           maxLength={3}
           placeholder="BRL"
           onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-          className={`${INPUT} w-20 uppercase tracking-wider`}
+          className={cn(FIELD_INPUT, 'w-20 py-2 uppercase tracking-wider')}
         />
       </td>
-      <td className="py-2">
+      <td className={CELL}>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" disabled={busy} onClick={() => void save()} className={BUTTON}>
+          <button type="button" disabled={busy} onClick={() => void save()} className={SAVE_ACTION}>
             {t('save')}
           </button>
           {message && (
-            <span role={message.ok ? 'status' : 'alert'} className={`text-xs ${message.ok ? 'text-green-800' : 'text-red-700'}`}>
+            <span
+              role={message.ok ? 'status' : 'alert'}
+              className={`text-xs ${message.ok ? 'text-green-800 dark:text-green-300' : 'text-red-700 dark:text-red-400'}`}>
               {message.text}
             </span>
           )}

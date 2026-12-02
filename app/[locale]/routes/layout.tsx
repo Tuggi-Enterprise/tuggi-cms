@@ -1,4 +1,5 @@
 import { Header } from '@/components/ui/Header'
+import { GROUP_FRAME, GROUP_MAIN } from '@/components/ui/page-shell'
 
 export default function RoutesLayout({
   children,
@@ -6,9 +7,9 @@ export default function RoutesLayout({
   children: React.ReactNode
 }) {
   return (
-    <div className="flex flex-col h-screen bg-tuggi-background dark:bg-gray-900">
+    <div className={GROUP_FRAME}>
       <Header />
-      <main className="flex-1 overflow-auto">
+      <main className={GROUP_MAIN}>
         {children}
       </main>
     </div>

@@ -325,7 +325,8 @@ test('#747 / BR-COMUNICACAO-012 item 1.4.a: no effect of the daily window happen
     "rpc('get_morning_push_candidates')",
     'await collectRankingDispatch(',
     'await dispatchRankingEmail(',
-    'await fetch(pushUrl',
+    // Since #1046 the push goes in process, through the sender of `_shared/push-send.ts`.
+    'await pushOutcome(',
   ]) {
     assert.ok(
       at(handler, effect, 'daily-gamification-orchestrator') > gate,
@@ -358,7 +359,7 @@ test('#747: the cron keeps its access — the orchestrator adds no second author
   assert.match(middleware, /if \(isOwnMachineKey\(token\)\)/, 'the machine bypass is gone')
   // The window still does what it did: the gate was added above the work, not in place of it.
   const handler = handlerOf(orchestrator, 'daily-gamification-orchestrator')
-  for (const effect of ['await collectRankingDispatch(', 'await dispatchRankingEmail(', 'await fetch(pushUrl']) {
+  for (const effect of ['await collectRankingDispatch(', 'await dispatchRankingEmail(', 'await pushOutcome(']) {
     at(handler, effect, 'daily-gamification-orchestrator')
   }
 })

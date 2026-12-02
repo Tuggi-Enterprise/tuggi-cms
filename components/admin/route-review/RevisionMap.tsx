@@ -58,13 +58,13 @@ function MapCanvas({ line, segments, stops }: RevisionMapProps) {
     if (!bounds.isEmpty()) map.fitBounds(bounds, 32)
     return () => drawn.forEach((d) => d.setMap(null))
   }, [line, segments, stops])
-  return <div ref={ref} className="h-80 w-full rounded-lg border border-gray-200" />
+  return <div ref={ref} className="h-80 w-full rounded-lg border border-gray-200 dark:border-gray-700" />
 }
 
 export function RevisionMap(props: RevisionMapProps) {
   const t = useTranslations('Pages.RouteReview')
   if (props.line.length < 2 && props.stops.length === 0) {
-    return <p className="text-sm text-gray-500">{t('no_line')}</p>
+    return <p className="text-sm text-gray-500 dark:text-gray-400">{t('no_line')}</p>
   }
   return (
     <div className="space-y-1">
@@ -72,11 +72,11 @@ export function RevisionMap(props: RevisionMapProps) {
         apiKey={process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || ''}
         libraries={GOOGLE_MAPS_LIBRARIES}
         version={GOOGLE_MAPS_VERSION}
-        render={(status) => (status === Status.FAILURE ? <p className="text-sm text-red-700">{t('map_failed')}</p> : <div className="h-80 w-full animate-pulse rounded-lg bg-gray-100" />)}
+        render={(status) => (status === Status.FAILURE ? <p className="text-sm text-red-700">{t('map_failed')}</p> : <div className="h-80 w-full animate-pulse rounded-lg bg-gray-100 dark:bg-gray-800" />)}
       >
         <MapCanvas {...props} />
       </Wrapper>
-      <p className="flex gap-4 text-xs text-gray-600">
+      <p className="flex gap-4 text-xs text-gray-600 dark:text-gray-400">
         <span><span aria-hidden className="mr-1 inline-block h-0.5 w-5 align-middle" style={{ background: RECORDED_COLOR }} />{t('map_recorded')}</span>
         <span><span aria-hidden className="mr-1 inline-block w-5 border-t-2 border-dashed align-middle" style={{ borderColor: UNCOVERED_COLOR }} />{t('map_uncovered')}</span>
         <span><span aria-hidden className="mr-1 inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: ANNOTATION_COLOR }} />{t('annotation')}</span>

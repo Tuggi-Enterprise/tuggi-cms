@@ -4,15 +4,20 @@
  * Client-side content of the /admin/coupons page. See the analogous
  * AdminClientsPageContent doc for the reason it lives here instead of
  * directly under app/.
+ *
+ * Full width with a row of filters (padrao-paginas-cms 1.1, line 5): the search and one select of
+ * state, so no rail. The bar, the filters and the dense table are `CouponsListAdmin`'s, which the
+ * client record also mounts without the bar.
  */
 
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import {
   useSessionContext,
   useSupabaseClient,
 } from '@supabase/auth-helpers-react';
-import { Container } from '@/components/ui/Container';
+import { PAGE, PAGE_COLUMN, SPINNER, STATE_PANEL } from '@/components/ui/page-shell';
 import { CouponsListAdmin } from '@/components/admin/CouponsListAdmin';
 import { CouponFormDrawer } from '@/components/admin/CouponFormDrawer';
 import type { Coupon } from '@/types/coupons';
@@ -57,13 +62,7 @@ function AdminCouponsContent() {
     checkAuth();
   }, [session, sessionLoading, router, supabase]);
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-tuggi-blue mx-auto" />
-      </div>
-    );
-  }
+  if (isLoading) return <PageWait />;
   if (!isAuthorized) return null;
 
   const openCreate = () => {
@@ -84,14 +83,15 @@ function AdminCouponsContent() {
   };
 
   return (
-    <div className="cms-width min-h-screen bg-gray-50/50">
-      <Container className="py-8">
+    <div className={PAGE}>
+      {/* A div, not a main: the layout of the admin group already has the page's main. */}
+      <div className={PAGE_COLUMN}>
         <CouponsListAdmin
           onCreateNew={openCreate}
           onEditCoupon={openEdit}
           reloadKey={reloadKey}
         />
-      </Container>
+      </div>
 
       <CouponFormDrawer
         isOpen={drawerOpen}
@@ -103,14 +103,22 @@ function AdminCouponsContent() {
   );
 }
 
+/** The wait of the session check and of the Suspense, in the page frame. */
+function PageWait() {
+  const t = useTranslations('Coupons.list');
+  return (
+    <div className={PAGE}>
+      <div role="status" className={`${STATE_PANEL} mt-6 flex flex-col items-center`}>
+        <div className={SPINNER} />
+        <p className="mt-4 text-xs font-semibold uppercase tracking-widest text-gray-500">{t('loading')}</p>
+      </div>
+    </div>
+  );
+}
+
 export function AdminCouponsPageContent() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex items-center justify-center min-h-screen">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-tuggi-blue mx-auto" />
-        </div>
-      }>
+    <Suspense fallback={<PageWait />}>
       <AdminCouponsContent />
     </Suspense>
   );

@@ -6,7 +6,7 @@
  *   supabase/functions/_tests/
  */
 import { assert, assertEquals } from './assert.ts';
-import { callsPastTheGate, fetchCalls, GUEST, loadHandler, PERMANENT, request, scenario } from './harness.ts';
+import { callsPastTheGate, fetchBodies, fetchCalls, GUEST, loadHandler, PERMANENT, request, scenario } from './harness.ts';
 
 const handler = await loadHandler('generate-translated-audio');
 const BODY = {
@@ -32,7 +32,7 @@ Deno.test('BR-CONTEUDO-003 item 1 (#1021): guest in metered passes the gate', as
   scenario.user = GUEST;
   scenario.entitlement = { data: [{ state: 'metered' }], error: null };
   scenario.tables = {
-    attraction_descriptions: { description: 'Texto de origem.', language: 'pt-br' },
+    attraction_descriptions: [{ description: 'Texto de origem.', language: 'pt-br' }],
     attractions: { name: 'Praia' },
   };
   const response = await handler(request(BODY));
@@ -70,7 +70,7 @@ Deno.test('BR-CONTEUDO-003 item 1: permanent account in metered passes the gate'
   scenario.user = PERMANENT;
   scenario.entitlement = { data: [{ state: 'metered' }], error: null };
   scenario.tables = {
-    attraction_descriptions: { description: 'Texto de origem.', language: 'pt-br' },
+    attraction_descriptions: [{ description: 'Texto de origem.', language: 'pt-br' }],
     attractions: { name: 'Praia' },
   };
   const response = await handler(request(BODY));
@@ -80,4 +80,29 @@ Deno.test('BR-CONTEUDO-003 item 1: permanent account in metered passes the gate'
   assert(scenario.calls.includes('rpc:get_entitlement'));
   assert(callsPastTheGate().length > 0, `stopped at the gate with ${response.status}`);
   assert(fetchCalls.length > 0, 'the paid generator was never reached');
+});
+
+// #1336, BR-ROTA-010 item 4.a: the full POI package translates from the original, whatever its language.
+Deno.test('BR-ROTA-010 item 4.a (#1336): the POI package translates from the original, not from the newest outdated row', async () => {
+  scenario.user = PERMANENT;
+  scenario.entitlement = { data: [{ state: 'metered' }], error: null };
+  scenario.tables = {
+    attraction_descriptions: (chain: string[]) =>
+      chain.includes('order')
+        ? [
+          { description: 'Texto velho em português.', language: 'pt-br', updated_at: null, is_original: false,
+            generation_meta: { outdated_by_suggestion: 'x' } },
+          { description: 'The author wrote this in English.', language: 'en-us', updated_at: '2026-11-29T10:00:00Z',
+            is_original: true, generation_meta: { kind: 'author_text' } },
+        ]
+        : null,
+    attractions: { name: 'Mirante' },
+  };
+  const response = await handler(request(BODY));
+  await response.body?.cancel();
+  scenario.tables = {};
+
+  const sent = fetchBodies.filter((b): b is string => typeof b === 'string');
+  assert(sent.some((b) => b.includes('The author wrote this in English.')), `the original was not translated: ${fetchCalls}`);
+  assert(sent.every((b) => !b.includes('Texto velho')), 'the outdated pt-br row reached the model');
 });

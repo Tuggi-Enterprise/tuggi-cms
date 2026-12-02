@@ -4,7 +4,8 @@
  *
  * The database owns every value, range and list: `drive.cms_get_trip_settings`,
  * `drive.cms_set_feature_switch`, `drive.cms_set_message_template`, `drive.cms_set_provider_secret`,
- * `drive.cms_get_message_sends` and `drive.cms_get_planned_trips_panel`. This module holds only the
+ * `drive.cms_get_message_sends`, `drive.cms_get_planned_trips_panel` and (#1281)
+ * `drive.cms_get_trip_now_credits`. This module holds only the
  * shapes the routes check before calling them (mirrors of the CHECKs, so a malformed body never
  * reaches the database) and the classification of a refusal. Rules: BR-COMUNICACAO-023 item 5,
  * BR-COMUNICACAO-024 items 8 to 10, BR-USUARIO-055 item 6.c.
@@ -12,7 +13,8 @@
 
 import type { RewardSetting, RewardUnit } from '@/lib/rewards/settings'
 import { compareRewardKeys, isRewardUnit } from '@/lib/rewards/settings'
-import { WEEKLY_PUSH_LANGUAGES } from '@/lib/notifications/weekly-push'
+import { PUSH_CAMPAIGN_LANGUAGES } from '@/lib/notifications/push-campaigns'
+import { optionalMinutes } from '@/lib/format/duration'
 
 // ── Lists ───────────────────────────────────────────────────────────────────────────────
 
@@ -37,10 +39,10 @@ export const TEMPLATE_CHANNELS = ['whatsapp'] as const
 
 /**
  * Template languages: the base of the profile language, in the server message languages of
- * BR-IDIOMA-001 item 3. The list has one owner (`WEEKLY_PUSH_LANGUAGES`); the database only checks
+ * BR-IDIOMA-001 item 3. The list has one owner (`PUSH_CAMPAIGN_LANGUAGES`); the database only checks
  * the shape (`message_templates_language_ck`).
  */
-export const TEMPLATE_LANGUAGES = WEEKLY_PUSH_LANGUAGES
+export const TEMPLATE_LANGUAGES = PUSH_CAMPAIGN_LANGUAGES
 export type TemplateLanguage = (typeof TEMPLATE_LANGUAGES)[number]
 
 /** What the form suggests as the Meta language code. The operator may type another one. */
@@ -246,8 +248,18 @@ export function isDurationBand(value: unknown): value is DurationBand {
 }
 
 export interface PlannedTripsPanel {
-  /** One row per destination, month and band (#1238). A band this screen does not know stays raw. */
-  by_destination_month: { country_code: string | null; city: string | null; month: string | null; duration_band: string | null; trips: number }[]
+  /**
+   * One row per destination, month and band (#1238). A band this screen does not know stays raw.
+   * #1375: `nicknames`, who goes, by the nickname only (see `nicknames` below).
+   */
+  by_destination_month: {
+    country_code: string | null
+    city: string | null
+    month: string | null
+    duration_band: string | null
+    trips: number
+    nicknames: string[]
+  }[]
   totals: {
     trips: number
     with_date: number
@@ -258,27 +270,40 @@ export interface PlannedTripsPanel {
     /** #1275 BR-USUARIO-055 item 11: accounts with a wished destination, apart from the trips. */
     wishes: number
   }
-  /** #1275 BR-USUARIO-055 items 6.c and 11: wished destinations, counts only. `city` null is a country. */
-  wishes_by_destination: { country_code: string | null; city: string | null; wishes: number }[]
+  /**
+   * #1275 BR-USUARIO-055 items 6.c and 11: wished destinations. `city` null is a country. #1281 item
+   * 11.e: one row per place and month, `month` the day 1 or null when not given. #1375: `nicknames`,
+   * who wants to go, by the nickname only.
+   */
+  wishes_by_destination: { country_code: string | null; city: string | null; month: string | null; wishes: number; nicknames: string[] }[]
   answers: Record<'now' | 'planned' | 'unsure', number>
   contacts_by_channel: { channel: string | null; delivery_state: string; stopped: boolean; contacts: number }[]
   email_reminders_stopped: number
 }
 
+const record = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+const rows = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.map(record) : [])
+const count = (value: unknown): number => {
+  const n = Number(value)
+  return Number.isFinite(n) ? n : 0
+}
+const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)
+/**
+ * #1375, operator order of 2026-12-01: the nicknames of a row, in the order the database sorts them
+ * (alphabetical, no repeats). A read from before the migration has no key: an empty list, never a
+ * crash. Only strings pass, so an object a later read puts in the list never reaches the page.
+ */
+const nicknames = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((name): name is string => typeof name === 'string' && name.trim() !== '') : []
+
 /**
  * `drive.cms_get_planned_trips_panel()` as the route hands it to the browser, field by field
- * (BR-USUARIO-055 item 6.c): counts, months, destinations, bands and channels. A column added later
- * to that read never reaches the page by accident, the same guard as `pickSecret`.
+ * (BR-USUARIO-055 item 6.c): counts, months, destinations, bands, channels and, since #1375, the
+ * nicknames of who goes or wants to go. Nothing else about a person: no id, no email, no phone. A
+ * column added later to that read never reaches the page by accident, the same guard as `pickSecret`.
  */
 export function normalizePlannedTripsPanel(data: unknown): PlannedTripsPanel {
-  const record = (value: unknown): Record<string, unknown> =>
-    value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
-  const rows = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.map(record) : [])
-  const count = (value: unknown): number => {
-    const n = Number(value)
-    return Number.isFinite(n) ? n : 0
-  }
-  const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)
   const d = record(data)
   const totals = record(d.totals)
   const bands = record(totals.by_duration_band)
@@ -290,6 +315,7 @@ export function normalizePlannedTripsPanel(data: unknown): PlannedTripsPanel {
       month: text(r.month),
       duration_band: text(r.duration_band),
       trips: count(r.trips),
+      nicknames: nicknames(r.nicknames),
     })),
     totals: {
       trips: count(totals.trips),
@@ -303,7 +329,9 @@ export function normalizePlannedTripsPanel(data: unknown): PlannedTripsPanel {
     wishes_by_destination: rows(d.wishes_by_destination).map((r) => ({
       country_code: text(r.country_code),
       city: text(r.city),
+      month: text(r.month),
       wishes: count(r.wishes),
+      nicknames: nicknames(r.nicknames),
     })),
     answers: { now: count(answers.now), planned: count(answers.planned), unsure: count(answers.unsure) },
     contacts_by_channel: rows(d.contacts_by_channel).map((r) => ({
@@ -313,6 +341,51 @@ export function normalizePlannedTripsPanel(data: unknown): PlannedTripsPanel {
       contacts: count(r.contacts),
     })),
     email_reminders_stopped: count(d.email_reminders_stopped),
+  }
+}
+
+/**
+ * #1281 BR-MONETIZACAO-091 item 8.2: who got the hours of "estou viajando agora", newest credit
+ * first. Since #1375 (operator order of 2026-12-01, BR-USUARIO-055 item 6.b) a line names the person
+ * by the nickname only and shows the destination of that trip, country and city. No email.
+ */
+export interface TripNowCredits {
+  /** Accounts with that hour; above `rows.length` when the read cut the list (the size is the database's). */
+  total: number
+  rows: {
+    /** Today's nickname; `null` when the read has none (the screen draws the empty cell). */
+    nickname: string | null
+    credited_at: string | null
+    minutes: number | null
+    duration_band: string | null
+    /** The destination of the trip of "now" while it exists; both `null` once the person deletes it. */
+    destination_country_code: string | null
+    destination_city: string | null
+  }[]
+}
+
+/** A name to print: a string with something in it, else `null`. */
+const shownText = (value: unknown): string | null => (typeof value === 'string' && value.trim() !== '' ? value : null)
+
+/**
+ * `drive.cms_get_trip_now_credits()` as the route hands it to the browser, field by field. Item 8.2
+ * and BR-USUARIO-055 item 6.b: the nickname, the destination of that trip, the day, the hours and the
+ * band. Never the email of the account, the contact email nor the wish: the read from before the
+ * #1375 migration still sends `email`, and it stays on the server like any column a later read adds.
+ * `minutes` stays `null` when it did not come back, never a `0` nobody measured.
+ */
+export function normalizeTripNowCredits(data: unknown): TripNowCredits {
+  const d = record(data)
+  return {
+    total: count(d.total),
+    rows: rows(d.rows).map((r) => ({
+      nickname: shownText(r.nickname),
+      credited_at: text(r.credited_at),
+      minutes: optionalMinutes(r.minutes),
+      duration_band: text(r.duration_band),
+      destination_country_code: shownText(r.destination_country_code),
+      destination_city: shownText(r.destination_city),
+    })),
   }
 }
 

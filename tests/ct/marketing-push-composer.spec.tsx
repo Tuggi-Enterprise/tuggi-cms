@@ -342,7 +342,9 @@ test('mounted in pt, none of the old English literals survive', async ({ mount, 
   await mount(<PushComposerHarness />)
   await page.getByText(PUSH.advanced.title).click()
 
-  const text = await page.evaluate(() => document.body.innerText)
+  // Lower-cased on both sides: the section titles are uppercase by CSS (SECTION_TITLE, #1320), and
+  // `innerText` returns the transformed text, so an English title would hide behind its capitals.
+  const text = (await page.evaluate(() => document.body.innerText)).toLowerCase()
   for (const literal of [
     'Advanced Settings',
     'Notification Content',
@@ -356,11 +358,11 @@ test('mounted in pt, none of the old English literals survive', async ({ mount, 
     'No Platform',
     'more clients',
   ]) {
-    expect(text, `English literal still on screen: ${literal}`).not.toContain(literal)
+    expect(text, `English literal still on screen: ${literal}`).not.toContain(literal.toLowerCase())
   }
   // And the Portuguese it should be printing instead is really there.
-  expect(text).toContain(PUSH.content.title)
-  expect(text).toContain(AUDIENCE.title)
+  expect(text).toContain(PUSH.content.title.toLowerCase())
+  expect(text).toContain(AUDIENCE.title.toLowerCase())
 })
 
 /** No `critical` violation in the tree the operator gets — `button-name` was one. */

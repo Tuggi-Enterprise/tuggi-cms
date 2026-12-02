@@ -23,6 +23,9 @@ const json = (route: Route, body: unknown, status = 200) =>
 
 async function stub(page: Page, opts: { decision?: (r: Route) => Promise<void> } = {}) {
   let queueReads = 0
+  // The place suggestions (#1261) share the page; empty here.
+  await page.route('**/api/admin/partner-brand/suggestions**', (r) => json(r, { suggestions: [] }))
+  await page.route('**/api/routes/partners', (r) => json(r, { partners: [] }))
   await page.route('**/api/admin/partner-brand/logos', (r) => {
     if (r.request().method() === 'POST') return opts.decision ? opts.decision(r) : json(r, { decision: {} })
     queueReads += 1
@@ -88,9 +91,15 @@ test('#1257 BR-B2B-070: the queue shows the sent logo beside the live one and wa
   await expect(c.getByRole('link', { name: 'Pousada Mar Azul' })).toHaveAttribute('href', `/admin/clients?clientId=${CLIENT_ID}&tab=brand`)
   await expect(c.getByText('Nenhum logo aprovado')).toBeVisible()
   await expect(c.getByText('400 × 300 px: o logo precisa ser quadrado, com pelo menos 512 × 512 px.')).toBeVisible()
-  await expect(c.getByLabel('Prazo da marca no app')).toHaveValue('30')
-  await expect(c.getByLabel('Preço do pacote de 7 dias')).toHaveValue('49,90')
   await shoot(page, 'partner-brand')
+  // One section at a time since #1320 (padrao-paginas-cms 5): the settings open from the rail.
+  await c.getByRole('button', { name: 'Configuração' }).click()
+  await expect(c.getByRole('heading', { name: 'Configuração' })).toBeVisible()
+  await expect(c.getByLabel('Prazo da marca no app')).toHaveValue('30')
+  await shoot(page, 'partner-brand-settings')
+  await c.getByRole('button', { name: 'Pacotes de dias' }).click()
+  await expect(c.getByLabel('Preço do pacote de 7 dias')).toHaveValue('49,90')
+  await shoot(page, 'partner-brand-packages')
 })
 
 test('#1257 BR-B2B-070: a refusal without a reason never leaves the browser', async ({ mount, page }) => {
@@ -108,7 +117,7 @@ test('#1257 BR-B2B-070: TGB71 reads as the sentence and the queue reloads', asyn
   const c = await mount(<PartnerBrandPageHost />)
   await expect(c.getByText('Pousada Mar Azul')).toBeVisible()
   const before = s.queueReads()
-  await c.getByRole('button', { name: 'Aprovar' }).click()
+  await c.getByRole('button', { name: 'Aprovar', exact: true }).click()
   await expect(c.getByText(/Este logo não espera mais decisão/)).toBeVisible()
   await expect.poll(() => s.queueReads()).toBeGreaterThan(before)
 })
@@ -121,7 +130,7 @@ test('#1257 BR-B2B-070: the record tab shows both logos and refuses a pilot that
     return r.fallback()
   })
   const c = await mount(<BrandTabHost clientId={CLIENT_ID} />)
-  await expect(c.getByText('No ar')).toBeVisible()
+  await expect(c.getByText('No ar', { exact: true })).toBeVisible()
   await expect(c.getByText('512 × 512 px', { exact: true })).toBeVisible()
   await shoot(page, 'brand-tab')
   await c.getByLabel('Fim').fill('2026-11-01T10:00')

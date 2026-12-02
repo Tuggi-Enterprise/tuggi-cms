@@ -26,7 +26,7 @@ function Frame({ children }: { children: ReactNode }) {
             messages={{
               Pages: {
                 Dashboard: { push: ptMessages.Pages.Dashboard.push },
-                WeeklyPush: ptMessages.Pages.WeeklyPush,
+                PushCampaigns: ptMessages.Pages.PushCampaigns,
                 Notifications: { history: ptMessages.Pages.Notifications.history },
               },
             }}

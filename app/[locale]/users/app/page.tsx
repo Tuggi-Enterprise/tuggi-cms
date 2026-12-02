@@ -1,16 +1,23 @@
 'use client'
 
-import { useState, useEffect, useCallback, Suspense } from 'react'
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useSupabaseClient } from '@supabase/auth-helpers-react'
 import {
-  Smartphone, Search, RefreshCw, Filter, AlertCircle, ChevronDown,
+  Smartphone, Search, RefreshCw, Filter, RotateCcw,
   User, UserPlus, UserRound, Activity, ShoppingBag, CalendarClock, Headphones,
-  ArrowUpDown, ArrowUp, ArrowDown
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { StatCard, StatCardRow } from '@/components/ui/StatCard'
-import { Button } from '@/components/ui/button'
+import {
+  CHECKBOX, CLEAR_FILTERS, ERROR_PANEL, ICON_BOX, MAIN, PAGE, PAGE_ROW, PANEL, PRIMARY_ACTION, SEARCH_INPUT,
+  SECONDARY_ACTION, SIDEBAR, SIDEBAR_HEADING, SIDEBAR_PANEL, SIDEBAR_SELECT, SIDEBAR_TITLE, SPINNER, STATE_PANEL,
+  TOOLBAR, TOOLBAR_COUNT, TOOLBAR_LABEL, TOOLBAR_ROW,
+} from '@/components/ui/page-shell'
+import {
+  CELL, DIM, DenseTableScroller, HEAD_SOLO, HEAD_SOLO_NUM, NUM, ROW_HEAD, SortHead, type SortState,
+} from '@/components/ui/dense-table'
+import { UNKNOWN_VALUE } from '@/lib/format/unknown'
 import { GrantCreditDialog } from '@/components/admin/credit/GrantCreditDialog'
 import type { GrantTarget } from '@/components/admin/credit/types'
 import { AppUserDeepLink, AppUserLink } from '@/components/dashboard/AppUserLink'
@@ -70,10 +77,14 @@ interface AppUser {
   is_anonymous: boolean
 }
 
-type SortConfig = {
-  key: keyof AppUser
-  direction: 'asc' | 'desc'
-}
+/**
+ * The selection column stays put with the nickname when the table scrolls sideways (390 px): both
+ * stick, the box at the edge and the nickname right after its 48 px.
+ */
+const STICKY_CHECK = 'sticky left-0 z-10 w-12 bg-white dark:bg-gray-900'
+
+/** The columns the list orders by; the header is a `SortHead` button, so a keyboard reaches it. */
+type SortKey = 'login_count' | 'trip_count' | 'created_at' | 'last_sign_in_at'
 
 
 /**
@@ -103,7 +114,7 @@ function DrawerFromAddress({ onUpdate }: { onUpdate: () => void }) {
 function AccessLevelCell({ level: raw, store }: { level: string | null; store: string | null }) {
   const t = useTranslations('Pages.AppUsers.access')
   const level = accessLevelOf(raw)
-  if (!level) return <span className="text-xs text-gray-400">{t('unknown')}</span>
+  if (!level) return <span className="text-xs text-gray-500 dark:text-gray-400">{t('unknown')}</span>
 
   const badge = accessBadge(level)
   const storeKey = storeDetailKey(level, store)
@@ -112,7 +123,7 @@ function AccessLevelCell({ level: raw, store }: { level: string | null; store: s
       <span className={cn('w-fit whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold', badge.className)}>
         {t(badge.labelKey)}
       </span>
-      {storeKey && <span className="mt-1 text-xs text-gray-500">{t(storeKey)}</span>}
+      {storeKey && <span className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t(storeKey)}</span>}
     </div>
   )
 }
@@ -121,15 +132,24 @@ function AccessLevelCell({ level: raw, store }: { level: string | null; store: s
 // MAIN PAGE
 // ============================================================================
 
+/**
+ * The app users list in the list frame of docs/design/padrao-paginas-cms.md section 1 (#1323): four
+ * filters and a search over the whole base, so the filters live in the rail (row 4 of "Escolha da
+ * moldura pelo contexto"); the title, the count, the refresh and the big numbers sit in the content.
+ * The table is the dense table of DS-COMPONENTE-081, with the nickname stuck to the left so it stays
+ * in view when the row scrolls sideways at 390 px.
+ */
 export default function AppUsersPage() {
   const t = useTranslations('Pages.AppUsers')
   const tCredit = useTranslations('Pages.AppUsers.credit')
+  const locale = useLocale()
   const supabase = useSupabaseClient()
   const [users, setUsers] = useState<AppUser[]>([])
   const [stats, setStats] = useState<AppUserStats | null>(null)
+  const [statsFailed, setStatsFailed] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
 
   // Batch grant (card #310). The batch is born from the SELECTION in this list and only
   // from it: every recipient is an account that already exists and that the operator has
@@ -138,110 +158,110 @@ export default function AppUsersPage() {
   const { isAdmin } = useCmsUser()
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [batchOpen, setBatchOpen] = useState(false)
-  
+
   // Filters
   const [filterCountry, setFilterCountry] = useState<string>('')
   const [filterPlatform, setFilterPlatform] = useState<string>('')
   const [filterAccess, setFilterAccess] = useState<string>('')
   const [filterKind, setFilterKind] = useState<string>('')
-  const [showFilters, setShowFilters] = useState(false)
-  
-  // Sorting
-  const [sortConfig, setSortConfig] = useState<SortConfig>({ 
-    key: 'last_sign_in_at', 
-    direction: 'desc' 
-  })
+  /**
+   * The country options, from the last answer that was NOT filtered by country (#1323). The RPC
+   * filters by country, so options read from `users` collapsed to the one picked, and changing
+   * country meant going back through "Todos" first.
+   */
+  const [countries, setCountries] = useState<string[]>([])
 
-  // Fetch users
+  const [sort, setSort] = useState<SortState<SortKey>>({ key: 'last_sign_in_at', dir: -1 })
+
+  // The answer of the newest request wins: two filters changed in a row must not let the older,
+  // slower answer overwrite the list.
+  const requestId = useRef(0)
+
   const fetchUsers = useCallback(async () => {
-    try {
-      setIsLoading(true)
-      setError(null)
-      
-      // The whole base, not a page of it: the search filters in the browser, so an account left
-      // out of this payload is an account the operator cannot find (#975). The RPC ends in
-      // `LIMIT limit_count`, and `LIMIT NULL` in Postgres means no limit. Move paging and search
-      // to the server once the base outgrows a single payload (BR-USUARIO-042, item 3).
-      const { data, error } = await supabase
-        .schema('core')
-        .rpc('dashboard_app_users_detailed', {
-          limit_count: null,
-          filter_country: filterCountry || null,
-          filter_platform: filterPlatform || null,
-          filter_kind: userKindFilterOf(filterKind),
-        })
+    const id = ++requestId.current
+    setIsLoading(true)
+    setLoadFailed(false)
 
-      // No fallback to another RPC: a list without `access_level` would show every tourist with
-      // no level at all, and an error the operator sees beats a column that quietly lies.
-      if (error) throw error
+    // The whole base, not a page of it: the search filters in the browser, so an account left
+    // out of this payload is an account the operator cannot find (#975). The RPC ends in
+    // `LIMIT limit_count`, and `LIMIT NULL` in Postgres means no limit. Move paging and search
+    // to the server once the base outgrows a single payload (BR-USUARIO-042, item 3).
+    const { data, error } = await supabase
+      .schema('core')
+      .rpc('dashboard_app_users_detailed', {
+        limit_count: null,
+        filter_country: filterCountry || null,
+        filter_platform: filterPlatform || null,
+        filter_kind: userKindFilterOf(filterKind),
+      })
+    if (id !== requestId.current) return
 
-      setUsers(data || [])
-    } catch (err) {
-      console.error('Error fetching app users:', err)
-      setError(err instanceof Error ? err.message : t('table.load_error'))
-    } finally {
-      setIsLoading(false)
+    // No fallback to another RPC: a list without `access_level` would show every tourist with
+    // no level at all, and an error the operator sees beats a column that quietly lies.
+    if (error) {
+      console.error('Error fetching app users:', error.code ?? error.message)
+      setLoadFailed(true)
+    } else {
+      const rows = (data || []) as AppUser[]
+      setUsers(rows)
+      if (!filterCountry) {
+        setCountries([...new Set(rows.map((u) => u.country).filter(Boolean))].sort() as string[])
+      }
     }
+    setIsLoading(false)
   }, [supabase, filterCountry, filterPlatform, filterKind])
 
   // The big numbers. They exclude test accounts (`excluded_from_metrics`) and the list does not,
-  // so they are never recomputed from `users`: a missing row shows the skeleton, not a guess.
+  // so they are never recomputed from `users`. A failed read says so (#1323); it used to leave the
+  // eight cards in skeleton for good.
   const fetchStats = useCallback(async () => {
+    setStatsFailed(false)
     const { data, error } = await supabase
       .schema('core')
       .rpc('dashboard_app_user_stats')
 
     if (error) {
-      console.error('Error fetching app user stats:', error.message)
+      console.error('Error fetching app user stats:', error.code ?? error.message)
+      setStatsFailed(true)
       return
     }
     setStats(Array.isArray(data) && data.length > 0 ? data[0] : null)
   }, [supabase])
 
   const refreshAll = useCallback(() => {
-    fetchUsers()
-    fetchStats()
+    void fetchUsers()
+    void fetchStats()
   }, [fetchUsers, fetchStats])
 
   useEffect(() => {
     refreshAll()
   }, [refreshAll])
 
-  const handleSort = (key: keyof AppUser) => {
-    setSortConfig(current => ({
-      key,
-      direction: current.key === key && current.direction === 'desc' ? 'asc' : 'desc'
-    }))
+  const toggleSort = (key: SortKey) => {
+    setSort((current) => ({ key, dir: current.key === key && current.dir === -1 ? 1 : -1 }))
   }
 
-  // Get unique countries for filter
-  const countries = [...new Set(users.map(u => u.country).filter(Boolean))] as string[]
-  
   // Apply search filter (country/platform filters are applied in RPC)
+  const needle = searchQuery.toLowerCase()
   const filteredUsers = users.filter(user => {
-    const matchesSearch = 
+    const matchesSearch =
       !searchQuery ||
-      (user.full_name && user.full_name.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (user.nickname && user.nickname.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (user.email && user.email.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (user.country && user.country.toLowerCase().includes(searchQuery.toLowerCase()))
-    
+      (user.full_name && user.full_name.toLowerCase().includes(needle)) ||
+      (user.nickname && user.nickname.toLowerCase().includes(needle)) ||
+      (user.email && user.email.toLowerCase().includes(needle)) ||
+      (user.country && user.country.toLowerCase().includes(needle))
+
     return matchesSearch && matchesAccessFilter(user.access_level, filterAccess)
   })
 
-  // Apply sorting
   const sortedUsers = [...filteredUsers].sort((a, b) => {
-    const aValue = a[sortConfig.key]
-    const bValue = b[sortConfig.key]
-
+    const aValue = a[sort.key]
+    const bValue = b[sort.key]
     if (aValue === bValue) return 0
-    
-    // Abstract null checks for dates/numbers
-    if (aValue === null) return 1 // Nulls last
+    // Nulls last, in both directions.
+    if (aValue === null) return 1
     if (bValue === null) return -1
-
-    const comparison = aValue > bValue ? 1 : -1
-    return sortConfig.direction === 'asc' ? comparison : -comparison
+    return (aValue > bValue ? 1 : -1) * sort.dir
   })
 
   // Selection follows the rows the filters left visible; nothing hidden is ever selected.
@@ -264,6 +284,7 @@ export default function AppUsersPage() {
     return { userId: id, nickname: user?.nickname ?? null, email: user?.email ?? null }
   })
 
+  const hasActiveFilters = Boolean(filterCountry || filterPlatform || filterAccess || filterKind || searchQuery)
   const clearFilters = () => {
     setFilterCountry('')
     setFilterPlatform('')
@@ -271,381 +292,313 @@ export default function AppUsersPage() {
     setFilterKind('')
     setSearchQuery('')
   }
-  
-  const SortIcon = ({ column }: { column: keyof AppUser }) => {
-    if (sortConfig.key !== column) return <ArrowUpDown className="h-3 w-3 ml-1 text-gray-400" />
-    return sortConfig.direction === 'asc' 
-      ? <ArrowUp className="h-3 w-3 ml-1 text-tuggi-blue" />
-      : <ArrowDown className="h-3 w-3 ml-1 text-tuggi-blue" />
-  }
+
+  const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(locale) : null)
+  const countryOptions = filterCountry && !countries.includes(filterCountry) ? [filterCountry, ...countries] : countries
+  const sortTitle = (label: string) => t('table.sort_by', { column: label })
+
+  const filterSelect = (
+    id: string,
+    label: string,
+    value: string,
+    onChange: (value: string) => void,
+    options: Array<{ value: string; label: string }>
+  ) => (
+    <div>
+      <h3 className={SIDEBAR_HEADING}>
+        <label htmlFor={id}>{label}</label>
+      </h3>
+      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={SIDEBAR_SELECT}>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>{option.label}</option>
+        ))}
+      </select>
+    </div>
+  )
 
   return (
-    <div className="cms-width min-h-screen bg-gray-50 dark:bg-gray-950 p-6 lg:p-8">
-      {/* Header */}
-      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-8 gap-4">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white flex items-center">
-            <Smartphone className="h-8 w-8 mr-3 text-tuggi-blue" />
-            {t('title')}
-          </h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">
-            {t('subtitle')}
-          </p>
-        </div>
-        
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => setShowFilters(!showFilters)}
-            className={cn(
-              "flex items-center px-4 py-2 rounded-lg border transition-colors",
-              showFilters 
-                ? "border-tuggi-blue bg-tuggi-blue/10 text-tuggi-blue" 
-                : "border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
-            )}
-          >
-            <Filter className="h-4 w-4 mr-2" />
-            {t('filters.title')}
-            <ChevronDown className={cn("h-4 w-4 ml-2 transition-transform", showFilters && "rotate-180")} />
-          </button>
-          
-          <button
-            onClick={refreshAll}
-            disabled={isLoading}
-            className="p-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
-          >
-            <RefreshCw className={cn("h-5 w-5 text-gray-500", isLoading && "animate-spin")} />
-          </button>
-        </div>
-      </div>
+    <div className={PAGE}>
+      <div className={PAGE_ROW}>
 
-      {/* Big numbers (#979). Read from `dashboard_app_user_stats`; the three levels add up to the total.
-          Every card counts accounts, and guests have their own card: the two are never summed
-          (BR-USUARIO-037, #1045). */}
-      <StatCardRow columns={8} className="mb-6">
-        <StatCard
-          label={t('stats.total')}
-          value={stats?.total_users ?? 0}
-          subtitle={stats ? t('stats.total_detail', { ios: stats.ios_users, android: stats.android_users }) : undefined}
-          icon={Smartphone}
-          color="#00A8E8"
-          isLoading={isLoading || !stats}
-        />
-        <StatCard
-          label={t('stats.guests')}
-          value={stats?.total_guests ?? 0}
-          subtitle={stats ? t('stats.guests_detail', {
-            active: stats.active_guests_7d,
-            rate: guestConversionRate(stats),
-          }) : undefined}
-          icon={UserRound}
-          color="#64748B"
-          isLoading={isLoading || !stats}
-        />
-        <StatCard label={t('stats.new_7d')} value={stats?.new_users_7d ?? 0} icon={UserPlus} color="#10B981" isLoading={isLoading || !stats} />
-        <StatCard label={t('stats.active_7d')} value={stats?.active_users_7d ?? 0} icon={Activity} color="#6366F1" isLoading={isLoading || !stats} />
-        <StatCard label={t('stats.free_only')} value={stats?.free_users ?? 0} icon={User} color="#6B7280" isLoading={isLoading || !stats} />
-        <StatCard
-          label={t('stats.purchased')}
-          value={stats?.purchased_users ?? 0}
-          subtitle={stats ? t('stats.purchased_detail', {
-            share: purchasedShare(stats),
-            appStore: stats.purchased_app_store_users,
-            playStore: stats.purchased_play_store_users,
-          }) : undefined}
-          icon={ShoppingBag}
-          color="#059669"
-          isLoading={isLoading || !stats}
-        />
-        <StatCard label={t('stats.until')} value={stats?.until_users ?? 0} icon={CalendarClock} color="#F59E0B" isLoading={isLoading || !stats} />
-        <StatCard label={t('stats.consumed')} value={stats?.consumed_users ?? 0} icon={Headphones} color="#8B5CF6" isLoading={isLoading || !stats} />
-      </StatCardRow>
+        {/* ── Rail: search and the four filters (padrao-paginas-cms 1, #1323) ───────────────── */}
+        <aside className={SIDEBAR}>
+          <div className={SIDEBAR_PANEL}>
+            <div className="p-6 flex flex-col gap-5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className={ICON_BOX}><Filter className="h-5 w-5 text-tuggi-blue" aria-hidden="true" /></div>
+                  <h2 className={SIDEBAR_TITLE}>{t('filters.title')}</h2>
+                </div>
+                {hasActiveFilters && (
+                  <button type="button" onClick={clearFilters} title={t('filters.clear')} aria-label={t('filters.clear')} className={CLEAR_FILTERS}>
+                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
 
-      {/* Filters Panel */}
-      {showFilters && (
-        <div className="mb-6 p-4 bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 animate-in slide-in-from-top-2">
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
-                {t('filters.country')}
-              </label>
-              <select
-                value={filterCountry}
-                onChange={(e) => setFilterCountry(e.target.value)}
-                className="w-full px-4 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
-              >
-                <option value="">{t('filters.all')}</option>
-                {countries.map(country => (
-                  <option key={country} value={country}>{country}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
-                {t('filters.platform')}
-              </label>
-              <select
-                value={filterPlatform}
-                onChange={(e) => setFilterPlatform(e.target.value)}
-                className="w-full px-4 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
-              >
-                <option value="">{t('filters.all_platforms')}</option>
-                <option value="ios">iOS</option>
-                <option value="android">Android</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
-                {t('filters.access')}
-              </label>
-              <select
-                value={filterAccess}
-                onChange={(e) => setFilterAccess(e.target.value)}
-                className="w-full px-4 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
-              >
-                <option value="">{t('filters.all_access')}</option>
-                {ACCESS_LEVELS.map((level) => (
-                  <option key={level} value={level}>{t(`access.${accessBadge(level).labelKey}`)}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
-                {t('filters.kind')}
-              </label>
-              <select
-                value={filterKind}
-                onChange={(e) => setFilterKind(e.target.value)}
-                className="w-full px-4 py-2 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
-              >
-                <option value="">{t('filters.all_kinds')}</option>
-                {USER_KINDS.map((kind) => (
-                  <option key={kind} value={kind}>{t(`filters.kind_${kind}`)}</option>
-                ))}
-              </select>
-            </div>
-            <div className="flex items-end">
-              <button
-                onClick={clearFilters}
-                className="px-4 py-2 text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
-              >
-                {t('filters.clear')}
-              </button>
+              <div className="relative">
+                <label htmlFor="app-users-search" className="sr-only">{t('table.search_placeholder')}</label>
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500" aria-hidden="true" />
+                <input
+                  id="app-users-search"
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={t('table.search_placeholder')}
+                  className={SEARCH_INPUT}
+                />
+              </div>
+
+              {filterSelect('app-users-country', t('filters.country'), filterCountry, setFilterCountry, [
+                { value: '', label: t('filters.all') },
+                ...countryOptions.map((country) => ({ value: country, label: country })),
+              ])}
+              {filterSelect('app-users-platform', t('filters.platform'), filterPlatform, setFilterPlatform, [
+                { value: '', label: t('filters.all_platforms') },
+                { value: 'ios', label: 'iOS' },
+                { value: 'android', label: 'Android' },
+              ])}
+              {filterSelect('app-users-access', t('filters.access'), filterAccess, setFilterAccess, [
+                { value: '', label: t('filters.all_access') },
+                ...ACCESS_LEVELS.map((level) => ({ value: level, label: t(`access.${accessBadge(level).labelKey}`) })),
+              ])}
+              {filterSelect('app-users-kind', t('filters.kind'), filterKind, setFilterKind, [
+                { value: '', label: t('filters.all_kinds') },
+                ...USER_KINDS.map((kind) => ({ value: kind, label: t(`filters.kind_${kind}`) })),
+              ])}
             </div>
           </div>
-        </div>
-      )}
+        </aside>
 
-      {/* Search */}
-      <div className="mb-6">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={t('table.search_placeholder')}
-            className="w-full pl-10 pr-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:ring-2 focus:ring-tuggi-blue focus:border-transparent"
-          />
-        </div>
-        {/* The count lives inside the search block: a bare <p> as a direct child of the page
-            rendered outside the content grid (operator, 2026-10-19). */}
-        <p className="mt-3 text-sm text-gray-500">
-          {t('table.results_info', { filtered: filteredUsers.length, total: users.length })}
-        </p>
-      </div>
-
-      {/* Error State */}
-      {error && (
-        <div className="mb-6 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl text-red-600 dark:text-red-400 flex items-center">
-          <AlertCircle className="h-5 w-5 mr-2 flex-shrink-0" />
-          {error}
-        </div>
-      )}
-
-
-      {/* Selection bar. The button carries the count — never "Confirmar", never "OK". */}
-      {isAdmin && selectedVisibleIds.length > 0 && (
-        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl bg-tuggi-blue/10 px-4 py-3">
-          <span className="text-sm font-bold text-gray-900 dark:text-white">
-            {tCredit('batch.selected', { count: selectedVisibleIds.length })}
-          </span>
-          <Button size="sm" onClick={() => setBatchOpen(true)}>
-            {tCredit('batch.cta', { count: selectedVisibleIds.length })}
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => setSelectedIds([])}>
-            {tCredit('batch.clear')}
-          </Button>
-        </div>
-      )}
-
-      {/* Users Table */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50">
-                {isAdmin && (
-                  <th className="w-12 px-3 py-4">
-                    {/* 24 x 24 px target — WCAG 2.2 SC 2.5.8. */}
-                    <input
-                      type="checkbox"
-                      className="h-6 w-6 cursor-pointer align-middle"
-                      aria-label={tCredit('batch.select_all')}
-                      checked={allVisibleSelected}
-                      onChange={toggleAllVisible}
-                    />
-                  </th>
+        {/* ── Content ─────────────────────────────────────────────────────────────────────── */}
+        <div className={MAIN}>
+          <div className={TOOLBAR}>
+            <div className={TOOLBAR_ROW}>
+              <div className="flex flex-wrap items-center gap-x-8 gap-y-3 pl-2">
+                <div className="flex items-center gap-3">
+                  <div className={ICON_BOX}><Smartphone className="h-5 w-5 text-tuggi-blue" aria-hidden="true" /></div>
+                  <div className="flex flex-col">
+                    <h1 className={TOOLBAR_LABEL}>{t('title')}</h1>
+                    <span className={TOOLBAR_COUNT} aria-live="polite">{isLoading ? ' ' : filteredUsers.length}</span>
+                  </div>
+                </div>
+                <div className="hidden h-8 w-px bg-gray-200 dark:bg-gray-800 lg:block" />
+                <p className="max-w-md text-[11px] leading-relaxed text-gray-600 dark:text-gray-400">{t('subtitle')}</p>
+                <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                  {t('table.results_info', { filtered: filteredUsers.length, total: users.length })}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 pr-2">
+                {/* The batch grant is the one main action of the page, and it exists only with a selection. */}
+                {isAdmin && selectedVisibleIds.length > 0 && (
+                  <>
+                    <span className="text-sm font-bold text-gray-900 dark:text-white">
+                      {tCredit('batch.selected', { count: selectedVisibleIds.length })}
+                    </span>
+                    <button type="button" onClick={() => setSelectedIds([])} className={SECONDARY_ACTION}>
+                      {tCredit('batch.clear')}
+                    </button>
+                    <button type="button" onClick={() => setBatchOpen(true)} className={PRIMARY_ACTION}>
+                      {tCredit('batch.cta', { count: selectedVisibleIds.length })}
+                    </button>
+                  </>
                 )}
-                <th 
-                  className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider"
+                <button
+                  type="button"
+                  onClick={refreshAll}
+                  disabled={isLoading}
+                  aria-label={t('table.refresh')}
+                  title={t('table.refresh')}
+                  className={cn(SECONDARY_ACTION, 'disabled:opacity-50')}
                 >
-                  {t('table.user')}
-                </th>
-                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">{t('table.access')}</th>
-                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">{t('table.language')}</th>
-                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">{t('table.timezone')}</th>
-                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">{t('table.device')}</th>
-                <th className="px-6 py-4 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">{t('table.logins')}</th>
-                <th 
-                  className="px-6 py-4 text-right text-xs font-bold text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700/50"
-                  onClick={() => handleSort('trip_count')}
-                >
-                  <div className="flex items-center justify-end">
-                    {t('table.trips')}
-                    <SortIcon column="trip_count" />
-                  </div>
-                </th>
-                <th 
-                  className="px-6 py-4 text-right text-xs font-bold text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700/50"
-                  onClick={() => handleSort('created_at')}
-                >
-                  <div className="flex items-center justify-end">
-                    {t('table.created_at')}
-                    <SortIcon column="created_at" />
-                  </div>
-                </th>
-                <th 
-                  className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700/50"
-                  onClick={() => handleSort('last_sign_in_at')}
-                >
-                  <div className="flex items-center">
-                    {t('table.last_login')}
-                    <SortIcon column="last_sign_in_at" />
-                  </div>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-              {isLoading ? (
-                [...Array(10)].map((_, i) => (
-                  <tr key={i} className="animate-pulse">
-                    {isAdmin && <td className="px-3 py-4"><div className="h-6 w-6 bg-gray-200 dark:bg-gray-700 rounded" /></td>}
-                    <td className="px-6 py-4"><div className="h-10 w-48 bg-gray-200 dark:bg-gray-700 rounded" /></td>
-                    <td className="px-6 py-4"><div className="h-6 w-20 bg-gray-200 dark:bg-gray-700 rounded-full" /></td>
-                    <td className="px-6 py-4"><div className="h-6 w-16 bg-gray-200 dark:bg-gray-700 rounded" /></td>
-                    <td className="px-6 py-4"><div className="h-6 w-24 bg-gray-200 dark:bg-gray-700 rounded" /></td>
-                    <td className="px-6 py-4"><div className="h-6 w-20 bg-gray-200 dark:bg-gray-700 rounded" /></td>
-                    <td className="px-6 py-4"><div className="h-4 w-12 bg-gray-200 dark:bg-gray-700 rounded ml-auto" /></td>
-                    <td className="px-6 py-4"><div className="h-4 w-8 bg-gray-200 dark:bg-gray-700 rounded ml-auto" /></td>
-                    <td className="px-6 py-4"><div className="h-4 w-24 bg-gray-200 dark:bg-gray-700 rounded ml-auto" /></td>
-                    <td className="px-6 py-4"><div className="h-4 w-24 bg-gray-200 dark:bg-gray-700 rounded" /></td>
-                  </tr>
-                ))
-              ) : sortedUsers.length === 0 ? (
-                <tr>
-                  <td colSpan={isAdmin ? 10 : 9} className="px-6 py-12 text-center text-gray-500">
-                    {t('table.no_results')}
-                  </td>
-                </tr>
-              ) : (
-                sortedUsers.map((user) => (
-                  <tr
-                    key={user.user_id}
-                    className="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors"
-                  >
-                    {isAdmin && (
-                      <td className="px-3 py-4">
-                        <input
-                          type="checkbox"
-                          className="h-6 w-6 cursor-pointer align-middle"
-                          aria-label={tCredit('batch.select_user')}
-                          checked={selectedIds.includes(user.user_id)}
-                          onChange={() => toggleUser(user.user_id)}
-                        />
-                      </td>
-                    )}
-                    <td className="px-6 py-4">
-                      <div className="flex items-center">
-                        <div className="h-10 w-10 rounded-full bg-gradient-to-br from-tuggi-blue to-purple-500 flex items-center justify-center text-white font-bold mr-3">
-                          {appUserInitial(user)}
-                        </div>
-                        <div className="min-w-0">
-                          <AppUserLink
-                            user={user}
-                            className="block font-medium text-gray-900 dark:text-white truncate max-w-full"
-                            onUpdate={refreshAll}
-                          />
-                          {user.is_anonymous && (
-                            <span className="mt-1 inline-block px-2 py-0.5 rounded bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 text-xs font-bold">
-                              {t('table.guest_badge')}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4">
-                      <AccessLevelCell level={user.access_level} store={user.purchase_store} />
-                    </td>
-                    <td className="px-6 py-4">
-                      <span className="px-2 py-1 bg-gray-100 dark:bg-gray-800 rounded text-xs font-bold text-gray-600 dark:text-gray-400 uppercase">
-                        {user.language || 'N/A'}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4">
-                      <span className="text-xs text-gray-500">
-                        {user.timezone || 'N/A'}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex flex-col">
-                        <span className={cn(
-                          "px-2 py-0.5 rounded text-xs font-bold w-fit",
-                          user.last_platform === 'ios' ? 'bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400' : 
-                          user.last_platform === 'android' ? 'bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400' : 
-                          'bg-gray-100 text-gray-500'
-                        )}>
-                          {user.last_platform || 'N/A'}
-                        </span>
-                        {user.last_device_model && (
-                          <span className="text-xs text-gray-400 mt-1 truncate max-w-[120px]">
-                            {user.last_device_model}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 text-right font-medium text-gray-700 dark:text-gray-300">
-                      {user.login_count || 0}
-                    </td>
-                    <td className="px-6 py-4 text-right font-bold text-gray-900 dark:text-white">
-                      {user.trip_count || 0}
-                    </td>
-                    <td className="px-6 py-4 text-right text-sm text-gray-500">
-                      {user.created_at 
-                        ? new Date(user.created_at).toLocaleDateString()
-                        : 'N/A'
-                      }
-                    </td>
-                    <td className="px-6 py-4 text-sm text-gray-500">
-                      {user.last_sign_in_at 
-                        ? new Date(user.last_sign_in_at).toLocaleDateString()
-                        : t('modal.never')
-                      }
-                    </td>
-                  </tr>
-                ))
+                  <RefreshCw className={cn('h-4 w-4', isLoading && 'animate-spin')} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Big numbers (#979). Read from `dashboard_app_user_stats`; the three levels add up to the total.
+              Every card counts accounts, and guests have their own card: the two are never summed
+              (BR-USUARIO-037, #1045). */}
+          {statsFailed ? (
+            <div role="alert" className={cn(ERROR_PANEL, 'mb-6')}>
+              <p className="text-sm text-red-800 dark:text-red-300">{t('stats.load_error')}</p>
+              <button type="button" onClick={() => void fetchStats()} className={`${SECONDARY_ACTION} mt-4 inline-flex items-center gap-2`}>
+                <RefreshCw className="h-4 w-4" aria-hidden="true" /> {t('table.retry')}
+              </button>
+            </div>
+          ) : (
+            // Four to a row, compact: eight beside a rail cut every label at 1440 px, and the
+            // normal size spent 280 px above the table and cut "CONVIDADOS" at 390 (#1320).
+            <StatCardRow columns={4} className="mb-6">
+              <StatCard
+                size="compact"
+                label={t('stats.total')}
+                value={stats?.total_users ?? 0}
+                subtitle={stats ? t('stats.total_detail', { ios: stats.ios_users, android: stats.android_users }) : undefined}
+                icon={Smartphone}
+                color="#00A8E8"
+                isLoading={!stats}
+              />
+              <StatCard
+                size="compact"
+                label={t('stats.guests')}
+                value={stats?.total_guests ?? 0}
+                subtitle={stats ? t('stats.guests_detail', {
+                  active: stats.active_guests_7d,
+                  rate: guestConversionRate(stats),
+                }) : undefined}
+                icon={UserRound}
+                color="#64748B"
+                isLoading={!stats}
+              />
+              <StatCard size="compact" label={t('stats.new_7d')} value={stats?.new_users_7d ?? 0} icon={UserPlus} color="#10B981" isLoading={!stats} />
+              <StatCard size="compact" label={t('stats.active_7d')} value={stats?.active_users_7d ?? 0} icon={Activity} color="#6366F1" isLoading={!stats} />
+              <StatCard size="compact" label={t('stats.free_only')} value={stats?.free_users ?? 0} icon={User} color="#6B7280" isLoading={!stats} />
+              <StatCard
+                size="compact"
+                label={t('stats.purchased')}
+                value={stats?.purchased_users ?? 0}
+                subtitle={stats ? t('stats.purchased_detail', {
+                  share: purchasedShare(stats),
+                  appStore: stats.purchased_app_store_users,
+                  playStore: stats.purchased_play_store_users,
+                }) : undefined}
+                icon={ShoppingBag}
+                color="#059669"
+                isLoading={!stats}
+              />
+              <StatCard size="compact" label={t('stats.until')} value={stats?.until_users ?? 0} icon={CalendarClock} color="#F59E0B" isLoading={!stats} />
+              <StatCard size="compact" label={t('stats.consumed')} value={stats?.consumed_users ?? 0} icon={Headphones} color="#8B5CF6" isLoading={!stats} />
+            </StatCardRow>
+          )}
+
+          {isLoading && users.length === 0 ? (
+            <div role="status" className={`${STATE_PANEL} flex flex-col items-center`}>
+              <div className={SPINNER} />
+              <p className="mt-4 text-xs font-semibold uppercase tracking-widest text-gray-500">{t('table.loading')}</p>
+            </div>
+          ) : loadFailed ? (
+            <div role="alert" className={ERROR_PANEL}>
+              <p className="text-sm text-red-800 dark:text-red-300">{t('table.load_error')}</p>
+              <button type="button" onClick={() => void fetchUsers()} className={`${SECONDARY_ACTION} mt-4 inline-flex items-center gap-2`}>
+                <RefreshCw className="h-4 w-4" aria-hidden="true" /> {t('table.retry')}
+              </button>
+            </div>
+          ) : sortedUsers.length === 0 ? (
+            <div className={STATE_PANEL}>
+              <div className="inline-flex p-4 bg-gray-100 dark:bg-gray-800 rounded-2xl mb-4">
+                <Smartphone className="h-8 w-8 text-gray-500 dark:text-gray-400" aria-hidden="true" />
+              </div>
+              <h3 className="text-xl font-bold text-gray-900 dark:text-white">{t('table.no_results')}</h3>
+              {hasActiveFilters && (
+                <button type="button" onClick={clearFilters} className={`${SECONDARY_ACTION} mt-6`}>
+                  {t('filters.clear')}
+                </button>
               )}
-            </tbody>
-          </table>
+            </div>
+          ) : (
+            // The dense table (DS-COMPONENTE-081): the rows carry buttons, so the scroller needs no label.
+            <section className={`${PANEL} overflow-hidden`}>
+              <DenseTableScroller>
+                <table className="w-full border-collapse">
+                  <thead>
+                    <tr>
+                      {isAdmin && (
+                        <th scope="col" className={cn(HEAD_SOLO, STICKY_CHECK, 'z-20')}>
+                          {/* 24 x 24 px target — WCAG 2.2 SC 2.5.8. */}
+                          <input
+                            type="checkbox"
+                            className={cn(CHECKBOX, 'h-6 w-6 cursor-pointer align-middle')}
+                            aria-label={tCredit('batch.select_all')}
+                            checked={allVisibleSelected}
+                            onChange={toggleAllVisible}
+                          />
+                        </th>
+                      )}
+                      <th scope="col" className={cn(HEAD_SOLO, isAdmin ? 'left-12' : 'left-0', 'z-20')}>{t('table.user')}</th>
+                      <th scope="col" className={HEAD_SOLO}>{t('table.access')}</th>
+                      <th scope="col" className={HEAD_SOLO}>{t('table.language')}</th>
+                      <th scope="col" className={HEAD_SOLO}>{t('table.timezone')}</th>
+                      <th scope="col" className={HEAD_SOLO}>{t('table.device')}</th>
+                      <SortHead column="login_count" label={t('table.logins')} className={HEAD_SOLO_NUM} sort={sort} onToggle={toggleSort} title={sortTitle(t('table.logins'))} />
+                      <SortHead column="trip_count" label={t('table.trips')} className={HEAD_SOLO_NUM} sort={sort} onToggle={toggleSort} title={sortTitle(t('table.trips'))} />
+                      <SortHead column="created_at" label={t('table.created_at')} className={HEAD_SOLO_NUM} sort={sort} onToggle={toggleSort} title={sortTitle(t('table.created_at'))} />
+                      <SortHead column="last_sign_in_at" label={t('table.last_login')} className={HEAD_SOLO} sort={sort} onToggle={toggleSort} title={sortTitle(t('table.last_login'))} />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sortedUsers.map((user) => (
+                      <tr key={user.user_id} className="group border-t border-gray-100 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/50">
+                        {isAdmin && (
+                          <td className={cn(CELL, STICKY_CHECK, 'group-hover:bg-gray-50 dark:group-hover:bg-gray-800/50')}>
+                            <input
+                              type="checkbox"
+                              className={cn(CHECKBOX, 'h-6 w-6 cursor-pointer align-middle')}
+                              aria-label={tCredit('batch.select_user')}
+                              checked={selectedIds.includes(user.user_id)}
+                              onChange={() => toggleUser(user.user_id)}
+                            />
+                          </td>
+                        )}
+                        <th scope="row" className={cn(ROW_HEAD, isAdmin && 'left-12', 'max-w-[200px] font-normal sm:max-w-[320px] group-hover:bg-gray-50 dark:group-hover:bg-gray-800/50')}>
+                          <div className="flex items-center gap-3">
+                            <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-tuggi-blue text-sm font-bold text-white sm:flex" aria-hidden="true">
+                              {appUserInitial(user)}
+                            </div>
+                            <div className="min-w-0">
+                              <AppUserLink
+                                user={user}
+                                className="block max-w-full truncate text-sm font-bold text-gray-900 dark:text-white"
+                                onUpdate={refreshAll}
+                              />
+                              {user.is_anonymous && (
+                                <span className="mt-1 inline-block rounded bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                                  {t('table.guest_badge')}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </th>
+                        <td className={CELL}>
+                          <AccessLevelCell level={user.access_level} store={user.purchase_store} />
+                        </td>
+                        <td className={CELL}>
+                          {user.language ? (
+                            <span className="rounded bg-gray-100 px-2 py-1 text-xs font-bold uppercase text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+                              {user.language}
+                            </span>
+                          ) : (
+                            <span className={DIM}>{UNKNOWN_VALUE}</span>
+                          )}
+                        </td>
+                        <td className={cn(CELL, DIM, 'whitespace-nowrap text-xs')}>{user.timezone || UNKNOWN_VALUE}</td>
+                        <td className={CELL}>
+                          <div className="flex flex-col">
+                            <span className={cn(
+                              'w-fit rounded px-2 py-0.5 text-xs font-bold',
+                              user.last_platform === 'ios' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300' :
+                              user.last_platform === 'android' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300' :
+                              'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300'
+                            )}>
+                              {user.last_platform || UNKNOWN_VALUE}
+                            </span>
+                            {user.last_device_model && (
+                              <span className={cn(DIM, 'mt-1 max-w-[120px] truncate text-xs')}>{user.last_device_model}</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className={NUM}>{user.login_count || 0}</td>
+                        <td className={cn(NUM, 'font-bold text-gray-900 dark:text-white')}>{user.trip_count || 0}</td>
+                        <td className={cn(NUM, DIM)}>{day(user.created_at) ?? UNKNOWN_VALUE}</td>
+                        <td className={cn(CELL, DIM, 'whitespace-nowrap')}>{day(user.last_sign_in_at) ?? t('modal.never')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </DenseTableScroller>
+            </section>
+          )}
         </div>
       </div>
 

@@ -46,7 +46,10 @@
       "complete": "Completo"
     },
     "error": {
-      "unknown": "Erro desconhecido"
+      "unknown": "Erro desconhecido",
+      "page_title": "Esta tela parou por causa de um erro.",
+      "page_body": "O resto do CMS continua funcionando. Tente de novo. Se voltar a acontecer, avise a equipe técnica dizendo a tela e o horário.",
+      "retry": "Tentar de novo"
     },
     "units": {
       "languages": "Idiomas"
@@ -62,9 +65,6 @@
     "dashboard": "Dashboard",
     "realtime": "Tempo Real",
     "pois": "Pontos de Interesse",
-    "poi_migration": "Processamento de POIs",
-    "osm_importer": "Importador OSM",
-    "poi_fetching": "Busca de POIs",
     "reports": "Relatórios",
     "engagement": "Engajamento e conversão",
     "revenue": "Receita",
@@ -73,11 +73,12 @@
     "app_users": "Usuários do App",
     "trail_map": "Mapa de Trilhas",
     "custom_routes": "Rotas Customizadas",
+    "contribution_ranking": "Ranking de contribuição",
     "poi_trigger_map": "Mapa de POIs e Gatilhos",
     "logout": "Sair",
     "toggle_theme": "Alternar tema",
     "notifications": "Push Notifications",
-    "weekly_push": "Régua de push",
+    "push_campaigns": "Réguas de push",
     "trip_reminder": "Lembrete de viagem",
     "social": "Redes sociais",
     "marketing": "Marketing",
@@ -88,12 +89,12 @@
     "catalog": "Catálogo",
     "system_audio": "Áudios de Sistema",
     "acquisition": "Aquisição",
+    "install_origin": "Origem das instalações",
     "my_network": "Minha rede",
     "points": "Pontos",
     "partners": "Parceiros",
     "system": "Sistema",
     "section_publish": "Publicar",
-    "section_ingest": "Ingestão",
     "section_diagnostics": "Diagnóstico",
     "coupons": "Cupons",
     "audit_logs": "Registros de Auditoria",
@@ -110,6 +111,7 @@
     "push_results": "Resultado de push",
     "story_feedback": "Votos nos textos",
     "route_review": "Aprovação de rotas",
+    "poi_suggestions": "Sugestões de POI",
     "public_names": "Nomes públicos",
     "app_campaigns": "Campanhas no app",
     "partner_brand": "Marca do parceiro"
@@ -1096,9 +1098,124 @@
               "play": "Google Play",
               "site_channels": "GA4 do site",
               "search_console": "Search Console",
-              "ga4": "GA4 do app"
+              "ga4": "GA4 do app",
+              "store_rank": "Rastreador de busca"
             }
+          },
+          "store_countries": {
+            "title": "Lojas por país",
+            "subtitle": "Impressões, visitas e downloads de cada loja no mês. O país é o da conta da pessoa na loja, que pode não ser onde ela estava.",
+            "filter_store": "Loja",
+            "col_country": "País",
+            "col_impressions": "Impressões",
+            "col_page_views": "Visitas",
+            "col_downloads": "Downloads",
+            "conversion_hint": "Downloads sobre impressões na App Store e sobre visitas no Google Play.",
+            "sum_below_total": "{count, plural, one {Os países somam # download a menos que o total da loja no funil.} other {Os países somam # downloads a menos que o total da loja no funil.}}",
+            "empty": "Nenhum país com visita ou download neste mês.",
+            "failed": "Não foi possível carregar os países das lojas deste mês. Tente de novo.",
+            "absent_hint": "A loja não informou este país no mês. Pode ser zero ou poucos usuários (a Apple esconde números abaixo de 5)."
+          },
+          "store_rank": {
+            "title": "Posição na busca",
+            "subtitle": "Onde o Tuggi e os concorrentes aparecem em cada palavra acompanhada, por país e loja, e como isso mudou no mês.",
+            "filter_country": "País",
+            "filter_store_all": "As duas lojas",
+            "col_keyword": "Palavra",
+            "position_hint": "Lugar do app na busca da loja por esta palavra, neste país. 1 é o primeiro resultado. Lemos a busca pública uma vez por dia, sem login, e o celular de cada pessoa pode mostrar outra ordem.",
+            "as_of": "em {date}",
+            "not_found": "Não apareceu",
+            "not_found_hint": "Não estava entre os {count} resultados que a loja devolveu.",
+            "col_trend": "No mês",
+            "trend_hint": "Do primeiro ao último dia lido no mês. Subir é melhorar.",
+            "trend_up": "{count, plural, one {subiu # posição} other {subiu # posições}}",
+            "trend_down": "{count, plural, one {caiu # posição} other {caiu # posições}}",
+            "trend_same": "igual",
+            "trend_appeared": "passou a aparecer",
+            "trend_dropped": "deixou de aparecer",
+            "trend_absent": "fora o mês todo",
+            "trend_single": "só um dia lido",
+            "missing_days": "{source}: sem leitura em {dates}. Nesses dias a posição falta, não caiu.",
+            "missing_days_count": "{source}: {count, plural, one {# dia sem leitura no mês} other {# dias sem leitura no mês}}. Nesses dias a posição falta, não caiu.",
+            "missing_days_hint": "Quando a loja bloqueia a leitura, o rastreador não grava posição naquele dia, para não mostrar uma queda que não houve.",
+            "missing_today": "{source}: a leitura de hoje falhou. A tabela mostra o último dia lido.",
+            "empty_not_configured": "Nenhuma palavra acompanhada ainda. A lista de palavras e concorrentes é cadastrada pelo time, não por esta tela.",
+            "empty_country": "{country}: nenhuma palavra acompanhada.",
+            "failed": "Não foi possível carregar a posição na busca deste mês. Tente de novo.",
+            "not_read_hint": "Sem leitura, então não sabemos a posição.",
+            "trend_ruler_hint": "Num dos dias a loja devolveu menos resultados, e não dá para saber se o app subiu ou caiu.",
+            "stat_found": "Palavras em que o Tuggi aparece",
+            "stat_found_value": "{found} de {total}",
+            "stat_found_hint": "Contado na última leitura de cada palavra, entre as palavras lidas no mês.",
+            "stat_top10": "Palavras no top 10",
+            "days": "Apareceu em {found} de {read, plural, one {# dia lido} other {# dias lidos}}{missing, plural, =0 {} one {, e # dia ficou sem leitura} other {, e # dias ficaram sem leitura}}. Última leitura em {date}.",
+            "chart_label": "Posição de {app} na busca por “{keyword}”, dia a dia"
+          },
+          "store_section": {
+            "title": "Onde o Tuggi aparece nas lojas",
+            "subtitle": "Países que veem e baixam o app em cada loja, e a posição dele na busca por palavra.",
+            "read_incomplete": "A leitura deste mês parou no meio, e a tela não mostra mês pela metade. Tente de novo."
           }
+        },
+        "install_origin": {
+          "title": "Origem das instalações",
+          "subtitle": "De onde veio cada instalação do app, semana a semana.",
+          "period_label": "Período",
+          "period_4w": "Últimas 4 semanas",
+          "period_12w": "Últimas 12 semanas",
+          "period_26w": "Últimas 26 semanas",
+          "period_all": "Desde o início da medição",
+          "updating": "Atualizando",
+          "since": "Medido desde {date}",
+          "stat_total": "Instalações",
+          "stat_exact": "Origem exata",
+          "stat_guess": "Origem por palpite",
+          "stat_unknown": "Origem desconhecida",
+          "stat_share": "{pct}% do total",
+          "method_exact": "Exata",
+          "method_guess": "Por palpite",
+          "method_unknown": "Desconhecida",
+          "methods_hint": "Exata: a Google Play passou ao app a origem do link do site. Por palpite: o mesmo IP abriu o site nas 24 horas anteriores. Desconhecida: nenhum dos dois.",
+          "by_week": "Instalações por semana",
+          "week_until_today": "até hoje",
+          "week_since": "desde {date}",
+          "week_sr": "Semana de {date}: {total} no total. Exata: {exact}. Por palpite: {guess}. Desconhecida: {unknown}.",
+          "segment_title": "{method}: {count}",
+          "by_origin": "Por origem",
+          "by_origin_hint": "Fonte e meio da chegada ao site, pela UTM do link ou pelo domínio de quem mandou a pessoa. As desconhecidas ficam na última linha.",
+          "by_landing": "Por página de entrada",
+          "by_landing_hint": "Tipo da primeira página do site que a pessoa abriu. As desconhecidas ficam na última linha.",
+          "col_origin": "Origem",
+          "col_landing": "Página",
+          "group_weeks": "Semanas",
+          "group_period": "No período",
+          "col_total": "Total",
+          "col_exact": "Exata",
+          "col_guess": "Por palpite",
+          "row_unknown": "Desconhecida",
+          "row_unknown_hint": "Sem origem da Google Play e sem visita ao site no mesmo IP nas 24 horas anteriores.",
+          "row_no_origin": "Sem origem gravada",
+          "row_no_landing": "Sem página gravada",
+          "row_total": "Total",
+          "origin_direct": "Acesso direto",
+          "origin_invite": "Convite de quem usa o app",
+          "landing": {
+            "home": "Início",
+            "coverage": "Cobertura",
+            "partner": "Página de parceiro",
+            "invite": "Convite",
+            "route": "Roteiro",
+            "blog": "Blog",
+            "legal": "Termos e privacidade",
+            "other": "Outras"
+          },
+          "empty_never": "Nenhuma instalação com origem gravada ainda. A medição começou em {date}.",
+          "empty_never_action": "Ver Aquisição",
+          "empty_period": "Nenhuma instalação entre {from} e {to}.",
+          "empty_period_action": "Ver desde o início",
+          "failed": "Não foi possível carregar a origem das instalações.",
+          "retry": "Tentar de novo",
+          "footnote": "A origem exata só existe no Android, e só nas versões do app que leem o link da Google Play. No iPhone a App Store não passa a origem ao app, então ali a instalação é sempre por palpite ou desconhecida."
         },
         "ranking": {
           "title": "Placar de pontuação"
@@ -1420,6 +1537,7 @@
           "ranking_rank_drop": "Caiu no placar",
           "weekly_thursday_local": "Régua: quinta",
           "weekly_saturday_local": "Régua: sábado",
+          "weekly_first_sunday_local": "Régua: 1º domingo (viagem)",
           "region_waitlist_arrived": "Região no ar (Me avise)",
           "subscription_reminder_12h": "Acesso vence em 12 h (antigo)",
           "subscription_reminder_1h": "Acesso vence em 1 h (antigo)",
@@ -1436,247 +1554,6 @@
         "guide_on_no_balance": "Guia ligado, sem saldo",
         "location_only": "Só localização",
         "balance": "{minutes} min de saldo"
-      }
-    },
-    "POIMigration": {
-      "title": "Migração de POIs",
-      "subtitle": "Pipeline Homolog → Core",
-      "filters": {
-        "title": "Filtros",
-        "country": "País",
-        "all_countries": "Todos os Países",
-        "missing_location": "Dados de Localização Ausentes",
-        "state": "Estado",
-        "all_states": "Todos os Estados",
-        "city": "Cidade",
-        "all_cities": "Todas as Cidades",
-        "status": "Status",
-        "all_status": "Todos os Status",
-        "batch_size": "Tamanho do Lote",
-        "pois_count": "{count} POIs",
-        "all_pois_continuous": "Todos os POIs (contínuo)",
-        "continuous_hint": "Processará todos os POIs correspondentes até concluir"
-      },
-      "advanced": {
-        "title": "Opções Avançadas",
-        "skip_existing": "Pular POIs existentes no core",
-        "auto_approve": "Auto-aprovar se critérios atendidos",
-        "auto_generate_audio": "Gerar áudio automaticamente"
-      },
-      "pipeline": {
-        "title": "Modo do Pipeline",
-        "subtitle": "Selecione o fluxo de processamento",
-        "recommended": "Recomendado",
-        "modes": {
-          "enrichment_migration_triggers": {
-            "name": "Enriquecer + Migrar + Gatilhos",
-            "description": "Fluxo recomendado para produção"
-          },
-          "migration_only": {
-            "name": "Apenas Migração",
-            "description": "Migração rápida sem processamento"
-          },
-          "migration_description": {
-            "name": "Migração + Descrição",
-            "description": "Inclui descrições geradas por IA"
-          },
-          "migration_description_audio": {
-            "name": "Migração + Descrição + Áudio",
-            "description": "Geração completa de conteúdo"
-          },
-          "full": {
-            "name": "Pipeline Completo",
-            "description": "Legado: Todos os passos incluindo aprovação"
-          },
-          "reprocess_triggers_core": {
-            "name": "Reprocessar Gatilhos (Core)",
-            "description": "Regerar gatilhos para POIs existentes"
-          }
-        },
-        "steps": {
-          "enrichment": "Enriquecimento",
-          "migration": "Migração",
-          "trigger_points": "Trigger Points",
-          "activation": "Ativação",
-          "description": "Descrição",
-          "audio": "Áudio",
-          "triggers": "Gatilhos",
-          "approval": "Aprovação",
-          "fetch_core": "Buscar Core",
-          "save": "Salvar"
-        }
-      },
-      "languages": {
-        "title": "Idiomas",
-        "subtitle": "Selecione os idiomas para geração de descrição/áudio",
-        "selected_count": "{count} {count, plural, one {idioma selecionado} other {idiomas selecionados}}"
-      },
-      "voice": {
-        "title": "Voz",
-        "male": "Masculino",
-        "female": "Feminino"
-      },
-      "actions": {
-        "start": "Iniciar Migração",
-        "processing": "Processando Migração..."
-      },
-      "progress": {
-        "title": "Progresso",
-        "label": "Processando",
-        "processed_count": "{count} processados",
-        "processing_poi": "Processando: {name}"
-      },
-      "results": {
-        "title": "Resultados",
-        "successful": "Sucesso",
-        "failed": "Falha",
-        "skipped": "Pulados",
-        "clear": "Limpar Resultados",
-        "poi_name": "Nome do POI",
-        "status": "Status",
-        "attraction_id": "ID da Atração",
-        "output": "Saída",
-        "copy_url": "Copiar URL",
-        "view_dashboard": "Ver no Dashboard",
-        "no_results": "Nenhum resultado ainda"
-      },
-      "alerts": {
-        "request_failed": "Falha na requisição de migração",
-        "body_not_readable": "O corpo da resposta não pode ser lido",
-        "waiting_batch": "Aguardando próximo lote...",
-        "error": "Erro na migração"
-      }
-    },
-    "OSMImporter": {
-      "title": "Importador OSM",
-      "subtitle": "Importe e gerencie POIs do OpenStreetMap",
-      "status": {
-        "checking": "Verificando banco de dados...",
-        "loading": "Carregando POIs...",
-        "deleting": "Excluindo..."
-      },
-      "empty": {
-        "title": "Nenhum Dado Encontrado",
-        "subtitle": "Faça upload de um arquivo GeoJSON ou CSV para começar."
-      },
-      "actions": {
-        "add_data": "Adicionar Dados",
-        "import": "Importar para o Supabase",
-        "refresh": "Atualizar",
-        "delete_selected": "Excluir Selecionados",
-        "select_all": "Selecionar Tudo",
-        "deselect_all": "Desselecionar Tudo",
-        "clear_selection": "Limpar ({count})"
-      },
-      "table": {
-        "name": "Nome",
-        "category": "Categoria",
-        "city": "Cidade",
-        "state": "Estado",
-        "country": "País",
-        "actions": "Ações",
-        "unnamed": "POI sem nome"
-      },
-      "file_upload": {
-        "title": "Upload de Arquivo OSM",
-        "drag_drop": "Arraste e solte ou clique para selecionar um arquivo GeoJSON ou CSV",
-        "supported_formats": "Formatos suportados: GeoJSON (.geojson, .json) e CSV (.csv). CSV deve conter colunas de latitude e longitude."
-      },
-      "alerts": {
-        "delete_confirm": "Tem certeza que deseja excluir {count} POIs selecionados? Esta ação não pode ser desfeita.",
-        "delete_success": "{count} POIs excluídos com sucesso"
-      },
-      "map": {
-        "cluster": "Agrupamento ({count})",
-        "updating": "Atualizando mapa...",
-        "status": "{count} itens em {ms}ms"
-      }
-    },
-    "POIImporter": {
-      "title": "Importador de POI",
-      "subtitle": "Capture e gerencie Pontos de Interesse",
-      "settings": {
-        "title": "Configurações de Captura",
-        "range_label": "Alcance do Passo (km)",
-        "range_description": "Determina a distância entre cada ponto de captura."
-      },
-      "history": {
-        "title": "Histórico",
-        "hide": "Ocultar",
-        "show_all": "Mostrar Todos",
-        "empty": "Nenhum histórico ainda",
-        "loaded": "Área \"{name}\" carregada."
-      },
-      "grid": {
-        "points": "Pontos na Grade:",
-        "instruction": "Use a ferramenta no mapa para desenhar um retângulo ou polígono sobre a área que deseja capturar."
-      },
-      "actions": {
-        "start": "Iniciar Captura",
-        "resume": "Retomar Captura",
-        "processing": "Processando...",
-        "reset": "Redefinir Progresso",
-        "clear": "Limpar",
-        "select_all": "Selecionar Tudo",
-        "deselect_all": "Desmarcar Tudo",
-        "clear_selection": "Limpar Seleção ({count})",
-        "delete_selected": "Excluir Selecionados",
-        "deleting": "Excluindo..."
-      },
-      "table": {
-        "name": "Nome",
-        "category": "Categoria",
-        "city": "Cidade",
-        "state": "Estado",
-        "country": "País",
-        "actions": "Ações",
-        "unnamed": "POI sem nome"
-      },
-      "stats": {
-        "title": "Estatísticas de Progresso",
-        "completed": "Concluído",
-        "found": "POIs Encontrados"
-      },
-      "logs": {
-        "title": "Logs de Atividade",
-        "empty": "Nenhuma atividade ainda...",
-        "area_selected": "Área selecionada: {count} pontos gerados com {range}km de alcance.",
-        "auto_saved": "Área \"{name}\" salva automaticamente no histórico.",
-        "starting": "Iniciando processo de captura para {count} pontos...",
-        "processing_point": "Processando ponto {current}/{total} ({lat}, {lng})",
-        "point_completed": "Ponto {current} concluído: Encontrados {found} POIs, mantidos {kept}.",
-        "point_failed": "Ponto {current} falhou: {error}",
-        "finished": "Processo de captura finalizado.",
-        "reset": "Processo redefinido."
-      },
-      "overlay": {
-        "capturing": "Capturando POIs...",
-        "point_progress": "Ponto {current} de {total}",
-        "drawing_active": "Modo de Desenho Ativo"
-      },
-      "categories": {
-        "title": "Selecionar Categoria e Buscar",
-        "instruction": "Defina uma área primeiro para habilitar a busca",
-        "all_warning": "⚡ \"Todas as Categorias\" busca por mais de 15 tipos e pode levar mais tempo"
-      },
-      "viewer": {
-        "title": "Visualizador de POI",
-        "subtitle": "Visualize e gerencie POIs do homolog.pois",
-        "loaded_count": "{count} POIs carregados",
-        "refresh_btn": "Atualizar Dados",
-        "loading": "Carregando POIs do banco de dados...",
-        "empty": {
-          "title": "Nenhum POI Encontrado",
-          "subtitle": "Nenhum POI encontrado no banco de dados homolog.pois. Os dados aparecerão aqui quando forem importados."
-        },
-        "stats": {
-          "features": "{count} feições",
-          "coordinates": "{count} coordenadas"
-        },
-        "delete_confirm": "Excluir este POI? Esta ação não pode ser desfeita.",
-        "delete_selected_confirm": "Excluir {count} POIs? Esta ação não pode ser desfeita.",
-        "import_success": "{count} POIs importados com sucesso",
-        "import_failed": "Falha na importação: {errors}"
       }
     },
     "TriggerPointsGeneration": {
@@ -1768,7 +1645,8 @@
         "purchased": "Compraram",
         "purchased_detail": "{share}% da base\nApple {appStore} · Google {playStore}",
         "until": "Prazo vigente",
-        "consumed": "Usaram horas"
+        "consumed": "Usaram horas",
+        "load_error": "Não deu para carregar os números de usuários."
       },
       "table": {
         "user": "Usuário",
@@ -1786,11 +1664,15 @@
         "created_at": "Criado Em",
         "last_login": "Último Login",
         "language": "Idioma",
-        "load_error": "Erro ao carregar usuários",
+        "load_error": "Não deu para carregar os usuários.",
         "results_info": "Mostrando {filtered} de {total} usuários",
         "no_results": "Nenhum usuário encontrado",
         "logins": "Logins",
-        "guest_badge": "Convidado"
+        "guest_badge": "Convidado",
+        "sort_by": "Ordenar por {column}",
+        "refresh": "Atualizar a lista",
+        "retry": "Tentar de novo",
+        "loading": "Carregando usuários…"
       },
       "credit": {
         "panel": {
@@ -1838,7 +1720,8 @@
           "source_referral": "Carimbo",
           "source_mission": "Missão",
           "empty": "Nenhuma concessão registrada.",
-          "revoke_cta": "Estornar"
+          "revoke_cta": "Estornar",
+          "sums_title": "Horas válidas concedidas, por origem"
         },
         "usage": {
           "col_session": "Sessão",
@@ -1874,7 +1757,9 @@
           "ref": "Referência (opcional)",
           "ref_help": "Número do chamado ou do contrato. Não escreva dados pessoais aqui.",
           "cancel": "Cancelar",
-          "review": "Revisar"
+          "review": "Revisar",
+          "license_load_error": "Não deu para carregar as licenças.",
+          "license_empty": "Nenhuma licença paga está ativa. Sem ela não dá para conceder prazo."
         },
         "confirm": {
           "title": "Confirmar concessão",
@@ -1884,7 +1769,9 @@
           "inert_warning": "Este usuário está com acesso ilimitado até {date}. Os minutos entram no saldo agora e só passam a ser consumidos quando o prazo terminar.",
           "until_stacks_warning": "Este usuário já tem acesso até {date}. O novo prazo é somado a partir dessa data — a data final será depois da que você escolheu.",
           "cta_minutes": "Conceder {minutes} minutos",
-          "cta_until": "Conceder acesso até {date}"
+          "cta_until": "Conceder acesso até {date}",
+          "checking": "Conferindo o acesso atual…",
+          "snapshot_error": "Não deu para conferir o acesso atual de {who}. Se já houver prazo vigente, o novo prazo será somado a ele."
         },
         "result": {
           "granted": "Concedido. Saldo agora: {duration}.",
@@ -1980,7 +1867,11 @@
         "search_clients": "Buscar clientes...",
         "no_clients": "Nenhum cliente encontrado",
         "replace_hint": "Já vinculado a {name} — selecionar outro substitui o atual.",
-        "link_error": "Erro ao atualizar o vínculo de cliente"
+        "link_error": "Não deu para atualizar o vínculo de cliente. Tente de novo.",
+        "remove_confirm": "Remover o vínculo com {name}? O app deixa de mostrar o QR deste cliente no Passaporte do turista.",
+        "link_error_forbidden": "Só administradores do CMS podem mudar o vínculo de cliente.",
+        "link_error_client_not_found": "Este cliente não existe mais. Busque de novo e escolha outro.",
+        "link_error_user_not_found": "Este turista não tem perfil no app, então não dá para vincular um cliente."
       },
       "can_publish_label": "Pode publicar roteiros no app",
       "can_publish_hint": "Mostra o botão \"Salvar como roteiro\" na tela da viagem.",
@@ -1994,7 +1885,9 @@
           "passport": "Passaporte",
           "access": "Acesso e saldo",
           "admin_only": "Disponível só para administradores"
-        }
+        },
+        "load_error": "Não deu para carregar a ficha deste turista.",
+        "refresh_error": "Não deu para atualizar a ficha. O que aparece aqui pode estar desatualizado."
       },
       "passport": {
         "stamps": "Carimbos",
@@ -2015,7 +1908,9 @@
         "select_trip": "Escolha uma viagem na lista para ver o mapa.",
         "exploration_loading": "Calculando pontos no raio…",
         "exploration_summary": "Nesta viagem o usuário ouviu {heard, plural, one {# ponto} other {# pontos}}. Com um desvio de até {radius} km, poderia ter ouvido {total}.",
-        "map_key_missing": "O mapa não carregou: falta a chave do Google Maps no ambiente."
+        "map_key_missing": "O mapa não carregou: falta a chave do Google Maps no ambiente.",
+        "load_error": "Não deu para carregar o Passaporte. Isso não quer dizer que o turista não tem viagens.",
+        "retry": "Tentar de novo"
       },
       "history": {
         "subscription": "Histórico de assinatura",
@@ -2023,7 +1918,8 @@
         "action_renew": "Renovou",
         "action_upgrade": "Subiu de plano",
         "action_downgrade": "Desceu de plano",
-        "action_cancel": "Cancelou"
+        "action_cancel": "Cancelou",
+        "action_non_renewing_purchase": "Prazo aplicado"
       },
       "access": {
         "level": {
@@ -2062,6 +1958,183 @@
         "locked_done": "Edição travada.",
         "unlocked_done": "Edição destravada.",
         "error": "Não deu para salvar agora. Tente de novo."
+      },
+      "insights": {
+        "tabs": {
+          "usage": "Uso",
+          "value": "Valor",
+          "content": "Conteúdo"
+        },
+        "load_error": "Não deu para carregar esta aba. Isso não quer dizer que o turista não tem dados aqui.",
+        "usage": {
+          "empty": "Este turista ainda não tem uso registrado: nenhuma abertura do app guardada e nenhuma resposta de perfil de viagem.",
+          "active_days_7d": "Dias com o app aberto em 7 dias",
+          "active_days_30d": "Dias com o app aberto em 30 dias",
+          "active_days_90d": "Dias com o app aberto em 90 dias",
+          "partial": "Parcial: o histórico começa em {date}",
+          "activity_title": "Aberturas e uso",
+          "last_open": "Última abertura do app",
+          "last_used": "Último uso",
+          "earliest_open_kept": "Abertura mais antiga guardada",
+          "earliest_open_hint": "O histórico guarda 90 dias de aberturas. Para saber desde quando a conta existe, veja o cadastro na visão geral.",
+          "time_zone": "Fuso usado para contar os dias",
+          "traveler_title": "Perfil de viagem",
+          "travel_party": "Com quem viaja",
+          "travel_modes": "Como viaja",
+          "travel_frequency": "Com que frequência viaja",
+          "age_range": "Faixa de idade",
+          "not_answered": "Não respondeu",
+          "age_between": "{from} a {to} anos",
+          "age_from": "{from} anos ou mais",
+          "party": {
+            "solo": "Sozinho",
+            "couple": "Em casal",
+            "family": "Em família",
+            "friends": "Com amigos",
+            "group": "Em grupo"
+          },
+          "mode": {
+            "car": "Carro",
+            "motorhome": "Motorhome",
+            "motorcycle": "Moto",
+            "bicycle": "Bicicleta",
+            "on_foot": "A pé",
+            "public_transport": "Transporte público",
+            "taxi_or_rideshare": "Táxi ou carro de aplicativo",
+            "truck": "Caminhão"
+          },
+          "frequency": {
+            "several_per_year": "Várias vezes por ano",
+            "once_or_twice": "Uma ou duas vezes por ano",
+            "less_than_yearly": "Menos de uma vez por ano",
+            "first_trip": "É a primeira viagem"
+          }
+        },
+        "value": {
+          "empty": "Este turista ainda não tem valor registrado: nenhuma compra, indicação ou parceiro de origem.",
+          "purchases_count": "Compras",
+          "paid_usd": "Pago em USD",
+          "paid_usd_hint": "Valor bruto, antes da taxa da loja",
+          "refunds": "{count, plural, =0 {Nenhum reembolso} one {# reembolso} other {# reembolsos}}",
+          "refunded_usd": "Reembolsado em USD",
+          "refunds_hint": "Pode faltar algum: a loja só avisa o reembolso do último período",
+          "first_purchase": "Primeira compra",
+          "brought": "Contas que ele trouxe",
+          "activated": "{count, plural, =0 {nenhuma ativou} one {# ativou} other {# ativaram}}",
+          "purchases_title": "Compras na loja",
+          "no_purchases": "Nenhuma compra na loja.",
+          "by_currency_title": "Pago por moeda",
+          "col_currency": "Moeda",
+          "col_amount": "Valor",
+          "referrals_title": "Indicação",
+          "brought_by": "Quem o trouxe",
+          "brought_by_none": "Ninguém, entrou sem convite",
+          "deleted_account": "Conta apagada",
+          "redeemed_at": "Resgate do convite",
+          "redeemed": "Em {date}, pelo {via}",
+          "via": {
+            "code": "código",
+            "name": "nome"
+          },
+          "referral_status_label": "Situação da indicação",
+          "referral_status": {
+            "pending": "Pendente",
+            "activated": "Ativada"
+          },
+          "activated_on": "ativou em {date}",
+          "attribution_title": "Parceiro de origem",
+          "attribution_none": "Sem parceiro de origem.",
+          "partner": "Parceiro",
+          "partner_type": "Tipo",
+          "partner_gone": "Parceiro que não existe mais",
+          "source": "Canal",
+          "source_values": {
+            "play_referrer": "Google Play",
+            "clipboard": "Link copiado",
+            "play_referrer_legacy": "Google Play (versão antiga)",
+            "clipboard_legacy": "Link copiado (versão antiga)",
+            "probabilistic": "Por semelhança de aparelho",
+            "proximity": "Por proximidade",
+            "self_declared": "O turista informou",
+            "legacy_v1": "Versão antiga"
+          },
+          "tier": "Nível",
+          "attributed_at": "Atribuído em",
+          "first_event": "Primeiro contato registrado",
+          "outcome_label": "Resultado",
+          "outcome": {
+            "credited": "Creditado ao parceiro",
+            "not_credited": "Não creditado"
+          },
+          "matched_by": {
+            "system": "pelo sistema",
+            "user": "pelo turista"
+          },
+          "mechanism": "Como casou",
+          "utm": "Campanha (UTM)",
+          "audience_title": "Públicos de parceiros",
+          "audience_empty": "Não está no público de nenhum parceiro.",
+          "col_origin": "Como entrou",
+          "col_joined": "Desde",
+          "col_consent": "Contato",
+          "origin": {
+            "attribution": "Atribuição"
+          },
+          "consent": {
+            "yes": "Aceitou",
+            "no": "Recusou",
+            "unknown": "Não respondeu"
+          },
+          "store_first": "Primeira compra na loja",
+          "store_last": "Última compra na loja",
+          "first_purchase_hint": "Conta também o pacote de horas concedido, por isso pode vir antes da primeira compra na loja"
+        },
+        "content": {
+          "empty": "Este turista ainda não contribuiu com conteúdo: nenhum ponto descoberto, voto ou diário.",
+          "discovered_total": "Descobertos",
+          "discovered_live": "No ar",
+          "listeners": "Ouvintes",
+          "listeners_hint": "Contas diferentes que ouviram algum desses pontos",
+          "up": "Votos positivos",
+          "down": "Votos negativos",
+          "diaries": "Diários",
+          "discovered_title": "Pontos descobertos por ele",
+          "discovered_empty": "Nenhum ponto descoberto.",
+          "discovered_more": "Mostrando os {shown} mais novos de {total}.",
+          "col_name": "Nome",
+          "col_kind": "Tipo",
+          "col_state": "Situação",
+          "col_created": "Criado em",
+          "col_approved": "Aprovado em",
+          "kind": {
+            "poi": "Ponto",
+            "event": "Evento",
+            "place": "Local",
+            "route": "Rota"
+          },
+          "state_live": "No ar",
+          "state_off": "Fora do ar",
+          "feedback_title": "Votos em histórias",
+          "down_reasons": "Dos negativos: {disliked} não gostou, {wrong_info} informação errada, {no_reason} sem motivo.",
+          "comments_title": "Comentários mais recentes",
+          "comments_empty": "Nenhum comentário.",
+          "comments_more": "Mostrando {shown} de {total} comentários.",
+          "col_when": "Quando",
+          "col_item": "Item",
+          "col_reason": "Motivo",
+          "col_comment": "Comentário",
+          "reason": {
+            "disliked": "Não gostou",
+            "wrong_info": "Informação errada",
+            "none": "Sem motivo"
+          },
+          "base_text": "texto base",
+          "diaries_title": "Diário de bordo",
+          "diary_open": "Diário aberto agora",
+          "last_opened": "Último diário aberto em",
+          "annotations": "Anotações",
+          "photos": "Fotos"
+        }
       }
     },
     "Notifications": {
@@ -2250,124 +2323,6 @@
           "trips": "Minhas viagens (Passaporte)",
           "external": "Link externo"
         }
-      }
-    },
-    "WeeklyPush": {
-      "title": "Régua de push",
-      "subtitle": "Duas peças por semana, na hora local de cada pessoa. Ligue, desligue, edite o texto e veja o que saiu.",
-      "audience": "Vai a quem tem push ligado, inclusive quem não abre o app há tempo e o convidado. Quem aceitou a permissão antes da tela que promete lugares perto recebe só evento e rota.",
-      "limits": "Teto da régua: {cap} por pessoa por semana. Silêncio: das {from}h às {until}h no fuso da pessoa. Os dois vêm da regra e não mudam aqui.",
-      "last_changed": "Última alteração: {date}",
-      "loading": "Carregando…",
-      "pieces": {
-        "title": "Peças",
-        "thursday_local": {
-          "label": "Quinta",
-          "order": "Evento perto que acontece nos próximos dias; senão, o lembrete para conhecer a cidade."
-        },
-        "saturday_local": {
-          "label": "Sábado",
-          "order": "Rota perto com histórias; senão, o lembrete para sair hoje."
-        },
-        "row_title": "{day}, {hour}h local",
-        "never_repeats": "Nunca repete o mesmo evento ou a mesma rota para a mesma pessoa.",
-        "enabled": "Ligada",
-        "disabled": "Desligada",
-        "disabled_hint": "Ninguém recebe esta peça até você ligar de novo. O que já saiu fica no resultado.",
-        "hour_label": "Hora local",
-        "hour_option": "{hour}h",
-        "hour_hint": "Vale no fuso de cada pessoa; sem fuso na conta, vale o de São Paulo. O envio percorre os fusos ao longo do dia.",
-        "hour_in_quiet": "Essa hora cai no silêncio ({from}h às {until}h) e a peça não sai. Escolha entre {until}h e {before_from}h.",
-        "last_send": "Último envio: {date}",
-        "no_send_yet": "Ainda não saiu."
-      },
-      "texts": {
-        "title": "Textos",
-        "language_label": "Idioma",
-        "language_hint": "Cada pessoa recebe no idioma do app dela. Idioma sem texto não recebe a peça.",
-        "language_locked": "Salve ou cancele a edição para trocar de idioma.",
-        "piece_label": "Peça",
-        "variant_label": "Variante",
-        "variant": {
-          "event": "Evento perto",
-          "route": "Rota perto",
-          "reminder_city": "Lembrete com cidade",
-          "reminder_no_city": "Lembrete sem cidade"
-        },
-        "variant_hint": "Com cidade quando a última posição da pessoa é recente. Sem cidade quando é velha ou não existe.",
-        "title_label": "Título",
-        "body_label": "Corpo",
-        "counter_hint": "'{name}' e '{city}' não contam.",
-        "placeholders_hint": "'{name}' vira o nome do evento ou da rota. '{city}' vira a cidade do item ou, no lembrete, a cidade da última posição.",
-        "city_form_hint": "A cidade entra sem artigo. Escreva \"'{city}' no fim de semana\", nunca \"em '{city}'\".",
-        "edit": "Editar",
-        "edit_aria": "Editar título e corpo de {day}, {variant}",
-        "save": "Salvar texto",
-        "empty_title": "Sem texto em {language}",
-        "errors": {
-          "title_required": "Escreva o título.",
-          "body_required": "Escreva o corpo.",
-          "title_too_long": "O título passa de {max} caracteres sem contar '{name}' e '{city}'. Encurte.",
-          "body_too_long": "O corpo passa de {max} caracteres sem contar '{name}' e '{city}'. Encurte.",
-          "city_required": "Esta variante precisa de '{city}' no título ou no corpo.",
-          "city_forbidden": "O lembrete sem cidade não pode ter '{city}'.",
-          "name_in_title": "'{name}' vai no corpo, não no título.",
-          "name_required": "Esta variante precisa de '{name}' no corpo.",
-          "unknown_placeholder": "Só '{name}' e '{city}' são preenchidos. Tire {placeholder}."
-        }
-      },
-      "preview": {
-        "title": "Prévia",
-        "sample_event_name": "Festival de Jazz",
-        "sample_route_name": "Caminho dos Faróis",
-        "sample_city": "Búzios",
-        "sample_hint": "Nome e cidade de exemplo. No envio, entram os do banco."
-      },
-      "results": {
-        "title": "Resultado por envio",
-        "subtitle": "Os números fecham quando o último fuso passa da hora da peça.",
-        "caption": "Resultado por envio, últimas {weeks} semanas",
-        "week": "Semana de {from} a {to}",
-        "date": "Data",
-        "piece": "Peça",
-        "picked": "Escolhidos",
-        "picked_hint": "Pessoas escolhidas para a peça no dia. As colunas ao lado somam este número.",
-        "sent": "Enviados",
-        "sent_hint": "O que o FCM aceitou. Não é entregue nem aberto.",
-        "accepted": "Aceito",
-        "accepted_hint": "O Firebase aceitou entregar. Não dá para saber se a pessoa viu.",
-        "opened": "Abertos",
-        "opened_hint": "A pessoa tocou no push, abriu a mensagem no Correio do app ou marcou todas como lidas. Ainda assim, é o número mais confiável do funil.",
-        "in_progress": "Enviando pelos fusos",
-        "in_progress_hint": "Escolhidos que o envio ainda não fechou. Se sobrar depois que o dia passa, o envio não terminou.",
-        "denied": "Barrados pelo portão",
-        "denied_hint": "Teto da semana ou silêncio no fuso da pessoa.",
-        "failed": "Não entregues",
-        "failed_hint": "O FCM recusou o aparelho ou o envio falhou. A pessoa pode receber o mesmo item em outra semana.",
-        "push_off_today": "Com push desligado hoje",
-        "push_off_today_value": "{off} de {people}",
-        "push_off_today_hint": "Das pessoas que receberam alguma peça na semana, quantas estão com o push desligado agora. O banco não guarda quando desligaram.",
-        "summary": {
-          "title": "Últimas {weeks} semanas",
-          "hint": "As duas peças somadas.",
-          "open_rate": "Taxa de abertura",
-          "open_rate_hint": "Abertos sobre enviados."
-        },
-        "empty_title": "Nenhum envio ainda",
-        "empty_body": "A primeira linha aparece depois do primeiro envio com a peça ligada.",
-        "load_failed": "Não foi possível carregar os envios. Tente de novo.",
-        "retry": "Tentar de novo"
-      },
-      "messages": {
-        "text_saved": "Texto salvo. Vale a partir do próximo envio.",
-        "text_save_failed": "Não foi possível salvar o texto. Tente de novo.",
-        "piece_on": "Peça de {day} ligada. Vale a partir do próximo envio.",
-        "piece_off": "Peça de {day} desligada. Ninguém recebe até ligar de novo.",
-        "hour_saved": "Hora salva: {hour}h no fuso de cada pessoa. Vale a partir do próximo envio.",
-        "piece_save_failed": "Não foi possível salvar a peça. Tente de novo.",
-        "refused": "O banco não aceita esta peça, variante ou idioma. Recarregue a página.",
-        "network": "Não deu para falar com o servidor. Confira a conexão e tente de novo.",
-        "load_failed": "Não foi possível carregar a régua. Recarregue a página."
       }
     },
     "Social": {
@@ -3076,7 +3031,116 @@
         "done_photo_failed": "POI criado em revisão, mas a foto não foi copiada.",
         "already": "Já virou POI",
         "cannot": "Anotação sem texto não vira POI."
+      },
+      "partner": {
+        "badge": "Parceiro",
+        "no_name": "Parceiro sem nome",
+        "what_changes": "Autor parceiro. Aprovado e público, o roteiro aparece assinado por ele para quem chegou pelo QR ou link dele. Recuse com motivo se o texto vender: preço, cupom, convite para reservar ou ir ao local, horário, telefone, site, rede social ou comparação com concorrente.",
+        "told_by": "No app, o ponto sai com o crédito \"Contado por @{handle}\"."
+      },
+      "place_details": {
+        "title": "O que tem no local",
+        "minutes": "{n} min",
+        "keys": {
+          "pet_friendly": "Aceita pet",
+          "activities": "Atividades",
+          "tips": "Dicas",
+          "good_for": "Bom para quem",
+          "entrance_fee": "Entrada",
+          "suggested_minutes": "Tempo sugerido",
+          "crowd_level": "Movimento"
+        },
+        "values": {
+          "activities": {
+            "sunset": "Pôr do sol",
+            "photo": "Foto",
+            "swim": "Banho",
+            "dive": "Mergulho"
+          },
+          "entrance_fee": {
+            "free": "Gratuita",
+            "paid": "Paga"
+          },
+          "crowd_level": {
+            "low": "Tranquilo",
+            "medium": "Médio",
+            "high": "Cheio"
+          }
+        }
       }
+    },
+    "PoiSuggestions": {
+      "title": "Sugestões de POI",
+      "subtitle": "Texto, foto e o que tem no local, enviados por autores do app, da mais antiga para a mais nova. Nada entra no POI sem a sua aprovação.",
+      "filter_all": "Todas",
+      "kinds": {
+        "text": "Texto",
+        "photo": "Foto",
+        "facts": "O que tem no local"
+      },
+      "empty": "Nenhuma sugestão esperando aprovação.",
+      "headers": {
+        "submitted": "Enviada em"
+      },
+      "before": "No ar",
+      "after": "Sugerido",
+      "empty_value": "(vazio)",
+      "text_language": "Escrito em {language}",
+      "text_effect": "Aprovado, este texto substitui o atual inteiro, e o POI ganha tradução e áudio novos.",
+      "edit_hint": "O texto é do autor. Corrija só ortografia, gramática e fato errado.",
+      "credit_told": "No app, o POI passa a mostrar \"Contado por @{handle}\".",
+      "credit_own": "Quem enviou descobriu este POI. O crédito continua \"Descoberto por @{handle}\".",
+      "credit_partner": "O autor é parceiro. O crédito é \"Contado por @{handle}\", com o @ da página dele.",
+      "credit_photo": "No app, a foto sai com \"Foto: @{handle}\". A ordem das fotos é sua, na página do POI.",
+      "photo_checked": "Passou pelo filtro automático no envio. Quem aprova ou recusa é você.",
+      "facts_effect": "Só os campos sugeridos mudam. Os outros ficam como estão.",
+      "other_pending": "{count, plural, one {Há # outra sugestão de texto pendente para este POI. Cada uma se decide contra o texto no ar.} other {Há # outras sugestões de texto pendentes para este POI. Cada uma se decide contra o texto no ar.}}",
+      "poi_offline": "Este POI está fora do ar. Aprovada, a sugestão vale quando ele voltar.",
+      "approve": "Aprovar sugestão",
+      "approving": "Aprovando…",
+      "approved_text": "Sugestão aprovada. O texto está no POI. A voz e as traduções saem na próxima vez que alguém ouvir o POI em cada idioma.",
+      "approved_photo": "Sugestão aprovada. A foto entrou no POI.",
+      "approved_facts": "Sugestão aprovada. Os campos sugeridos estão no POI.",
+      "reject_label": "Motivo da recusa. O autor lê este texto como você escrever.",
+      "reject_placeholder": "Diga o que faltou, para o autor enviar outra se quiser.",
+      "reject": "Recusar com motivo",
+      "rejected": "Sugestão recusada. O autor lê o motivo no app.",
+      "reason_required": "Escreva o motivo: o autor precisa dele para enviar outra.",
+      "errors": {
+        "already_decided": "Esta sugestão já foi decidida. Recarregue a fila.",
+        "cancelled": "O autor cancelou esta sugestão. Ela saiu da fila.",
+        "not_found": "Sugestão não encontrada.",
+        "not_available": "A fila aparece depois que a migração do banco for aplicada.",
+        "generic": "Não deu certo. Tente de novo.",
+        "poi_blocked": "Este POI não recebe sugestão: virou local parceiro ou evento. Recuse com motivo.",
+        "photo_failed": "A foto não foi copiada. Nada mudou no POI. Tente de novo.",
+        "text_invalid": "O texto corrigido tem de 1 a {max} caracteres."
+      },
+      "to_route_review": "Roteiros para aprovar",
+      "oldest_first": "Mais antigas primeiro",
+      "offline_pill": "Fora do ar",
+      "see_other": "Ver",
+      "poi_blocked": "Este POI virou local parceiro ou evento e não recebe sugestão. Recuse com motivo.",
+      "live_told_by": "Contado por @{handle}",
+      "live_discovered_by": "Descoberto por @{handle}",
+      "chars": "{count, plural, one {# caractere} other {# caracteres}}",
+      "chars_of_max": "{count} de {max} caracteres",
+      "text_in_base": "Ainda não há texto em {language}. Este é o original, em {base}.",
+      "no_live_text": "Este POI ainda não tem texto.",
+      "photo_curation": "Curadoria",
+      "photo_credit_live": "Foto: @{handle}",
+      "no_photos": "Este POI ainda não tem foto.",
+      "photo_alt_live": "Foto {n} do POI no ar",
+      "photo_alt_suggested": "Foto sugerida para {name}",
+      "open_full": "Abrir em tamanho real",
+      "field": "Campo",
+      "correct": "Corrigir antes de aprovar",
+      "approve_corrected": "Aprovar com a correção",
+      "cancel_correction": "Desfazer a correção",
+      "correction_label": "Texto corrigido",
+      "reject_confirm": "Recusar sugestão",
+      "cancel": "Cancelar",
+      "reject_hint": "O push ao autor não traz o motivo: ele lê no app."
     },
     "PublicNames": {
       "title": "Nomes públicos",
@@ -3177,6 +3241,516 @@
           "failed": "Não deu para salvar agora. Tente de novo."
         }
       }
+    },
+    "PushCampaigns": {
+      "list": {
+        "title": "Réguas de push",
+        "subtitle": "Todo push que o app manda sozinho. Abra uma régua para mudar quando ela sai, para quem e com que texto.",
+        "volume_note": "Não há teto de volume: quantos push cada pessoa recebe é decisão sua. Vale sempre a permissão de push da pessoa e, no push que ela não pediu, o silêncio das {from}h às {until}h no fuso dela.",
+        "new": "Nova régua",
+        "col_name": "Régua",
+        "col_status": "Situação",
+        "col_trigger": "Quando sai",
+        "col_sent": "Enviados em 7 dias",
+        "col_opened": "Abertos em 7 dias",
+        "empty": "Nenhuma régua encontrada. Recarregue a página.",
+        "load_failed": "Não foi possível carregar as réguas. Recarregue a página.",
+        "forbidden": "Só administrador da plataforma vê e edita as réguas.",
+        "base_count": "{count, plural, one {Com push ligado agora: # pessoa} other {Com push ligado agora: # pessoas}}",
+        "base_count_unknown": "Com push ligado agora: sem dado",
+        "group_schedule": "Dia e hora marcados",
+        "group_event": "Quando a pessoa faz algo",
+        "caption": "Réguas de push, com enviados e abertos dos últimos 7 dias",
+        "report_link": "Ver todos os envios no relatório de push",
+        "no_data": "sem dado",
+        "rate_base": "{opened} abertos de {sent} enviados"
+      },
+      "status": {
+        "on": "Ligada",
+        "off": "Desligada",
+        "starts_on": "Começa em {date}",
+        "ended_on": "Terminou em {date}",
+        "requested": "Pedida pela pessoa",
+        "requested_hint": "A pessoa pediu este push no app. Desligar tira dela o que ela pediu."
+      },
+      "trigger": {
+        "schedule": "{days} às {hours}",
+        "every_day": "Todo dia às {hours}",
+        "first_sunday": "1º domingo do mês às {hours}",
+        "hour": "{hour}h",
+        "not_set": "Sem dia ou horário",
+        "title": "Disparo",
+        "days_label": "Dias da semana",
+        "hours_label": "Horários",
+        "hours_hint": "Na hora local de cada pessoa, das {first}h às {last}h. O envio percorre os fusos ao longo do dia.",
+        "no_timezone_hint": "Sem fuso na conta, vale o de São Paulo.",
+        "first_sunday_hint": "Sai só no primeiro domingo de cada mês. Escolha o horário; o dia é do módulo.",
+        "event_label": "Sai quando",
+        "event_locked": "O ato que dispara vem do app e não muda aqui.",
+        "event_quiet_hint": "Se o ato cai no silêncio, o push sai às {until}h no fuso da pessoa.",
+        "weekly_sends": "{count, plural, one {Cada pessoa recebe até # por semana.} other {Cada pessoa recebe até # por semana.}}",
+        "errors": {
+          "days_required": "Escolha pelo menos um dia.",
+          "hours_required": "Escolha pelo menos um horário."
+        },
+        "requested_now": "Sai na hora, mesmo à noite: a pessoa pediu."
+      },
+      "days": {
+        "long": {
+          "0": "Domingo",
+          "1": "Segunda",
+          "2": "Terça",
+          "3": "Quarta",
+          "4": "Quinta",
+          "5": "Sexta",
+          "6": "Sábado"
+        },
+        "short": {
+          "0": "Dom",
+          "1": "Seg",
+          "2": "Ter",
+          "3": "Qua",
+          "4": "Qui",
+          "5": "Sex",
+          "6": "Sáb"
+        }
+      },
+      "campaigns": {
+        "weekly_thursday_local": "Quinta: evento perto",
+        "weekly_saturday_local": "Sábado: rota perto",
+        "weekly_first_sunday_local": "1º domingo: pergunta da viagem",
+        "daily_summary": "Resumo de ontem",
+        "account_welcome": "Boas-vindas do fundador",
+        "first_story": "Primeira história",
+        "ranking_streak_at_risk": "Sequência em risco",
+        "ranking_rank_at_risk": "Posição em risco",
+        "ranking_rank_drop": "Caiu no placar",
+        "weekly_podium": "Pódio da semana",
+        "caravan_joined": "Amigo entrou na caravana",
+        "referral_hours_credited": "Novo carimbo de indicação",
+        "hours_gifted": "Horas recebidas de presente",
+        "hours_expiring": "Horas de boas-vindas vencem amanhã",
+        "trip_reminder": "Lembrete da viagem",
+        "route_revision": "Resposta do roteiro",
+        "poi_suggestion": "Resposta da sugestão"
+      },
+      "event": {
+        "account_welcome": "A pessoa cria a conta",
+        "first_story": "A pessoa ouve a primeira história",
+        "ranking_streak_at_risk": "A sequência pode quebrar hoje",
+        "ranking_rank_at_risk": "A posição no placar está em disputa",
+        "ranking_rank_drop": "A pessoa cai no placar",
+        "weekly_podium": "A semana fecha com a pessoa no pódio",
+        "caravan_joined": "Um amigo entra na caravana",
+        "referral_hours_credited": "O amigo indicado começa a explorar",
+        "hours_gifted": "Quem indicou divide horas com a pessoa",
+        "hours_expiring": "As horas de boas-vindas vencem amanhã",
+        "trip_reminder": "A viagem marcada se aproxima",
+        "route_revision": "A curadoria aprova ou recusa um roteiro",
+        "poi_suggestion": "A curadoria aprova ou recusa uma sugestão para POI"
+      },
+      "audience": {
+        "title": "Público",
+        "combine_hint": "Quem recebe passa em todos os filtros marcados.",
+        "never_guide": "Nunca ligou o guia",
+        "never_guide_hint": "Sem nenhuma sessão de guia, nenhum minuto gasto e nenhuma história ouvida.",
+        "opened_within": "Abriu o app nos últimos {days} dias",
+        "inactive_for": "Não abre o app há {days} dias ou mais",
+        "days_input": "Dias",
+        "opens_hint": "Conta a abertura do app; sem esse registro, vale a última entrada na conta. Quem não tem nenhum dos dois conta como sumido.",
+        "region": "Região",
+        "region_br": "Brasil",
+        "region_eu": "Europa",
+        "region_other": "Outros",
+        "region_hint": "Pelo fuso da pessoa. Sem fuso na conta, conta como Brasil.",
+        "used": "Já usou",
+        "not_used": "Nunca usou",
+        "features": {
+          "story": "Ouvir uma história",
+          "custom_route": "Fazer uma rota personalizada",
+          "passport": "Abrir o Passaporte",
+          "missions": "Completar uma missão",
+          "referral": "Indicar um amigo",
+          "trip_planned": "Marcar uma viagem",
+          "travel_diary": "Criar um diário de viagem",
+          "saved_place": "Salvar um lugar"
+        },
+        "count": "{count, plural, =0 {Ninguém entra neste público agora} one {# pessoa entra neste público agora} other {# pessoas entram neste público agora}}",
+        "count_hint": "Conta quem tem push ligado e aparelho ativo agora. O envio pode ser menor por causa do silêncio, do limite por pessoa e da escolha do módulo.",
+        "count_zero_hint": "Afrouxe ou tire um filtro.",
+        "counting": "Contando…",
+        "count_failed": "Não deu para contar agora. Os filtros continuam valendo.",
+        "errors": {
+          "days_invalid": "Use um número inteiro de dias, de 1 para cima.",
+          "region_required": "Marque ao menos uma região."
+        },
+        "of_base": "de {base} com push ligado",
+        "guide_label": "Guia",
+        "opens_label": "Abertura do app",
+        "opens_any": "Qualquer",
+        "features_label": "Uso de recursos",
+        "feature_col": "Recurso",
+        "any": "Qualquer"
+      },
+      "module": {
+        "title": "Módulo",
+        "new_hint": "Régua nova usa texto fixo: o mesmo texto para todo o público, no dia e na hora marcados.",
+        "line": "Módulo: {module}",
+        "fixed_text": {
+          "label": "Texto fixo",
+          "hint": "O mesmo texto para todo o público."
+        },
+        "nearby_event_or_place": {
+          "label": "Evento perto",
+          "hint": "Procura um evento perto da última posição da pessoa, nos próximos dias. Sem evento, manda o lembrete, com cidade ou sem. Nunca repete o mesmo evento para a mesma pessoa."
+        },
+        "nearby_route": {
+          "label": "Rota perto",
+          "hint": "Procura uma rota pública perto da pessoa que ela ainda não fez. Sem rota, manda o lembrete, com cidade ou sem. Nunca repete a mesma rota para a mesma pessoa."
+        },
+        "trip_question": {
+          "label": "Pergunta da viagem",
+          "hint": "Pergunta se a pessoa tem viagem em vista. Vai a quem não tem viagem marcada, no máximo uma vez por mês somando push e e-mail."
+        },
+        "yesterday_summary": {
+          "label": "Resumo de ontem",
+          "hint": "Conta quantas histórias a pessoa ouviu ontem e por quantos lugares passou perto. Vai só a quem usou o app no dia anterior; com as duas contagens em zero, não sai."
+        },
+        "account_welcome": {
+          "hint": "Sai uma vez na vida, quando a conta nasce ou o convidado vira conta. O toque abre a carta do fundador no Correio."
+        },
+        "first_story": {
+          "hint": "Sai uma vez na vida, depois da primeira história, quando a pessoa já saiu do app ou desligou o guia."
+        },
+        "ranking_streak_at_risk": {
+          "hint": "Para quem está no placar e ainda não ouviu história hoje. Sai no máximo um push de placar por pessoa por dia."
+        },
+        "ranking_rank_at_risk": {
+          "hint": "Para quem está sem saldo e tem um vizinho próximo no placar. O toque abre a compra de horas."
+        },
+        "ranking_rank_drop": {
+          "hint": "Para quem perdeu posição desde o último push de placar."
+        },
+        "weekly_podium": {
+          "hint": "Para quem terminou a semana no pódio, com as horas creditadas. Nesse dia, vai no lugar do resumo de ontem."
+        },
+        "caravan_joined": {
+          "hint": "Avisa quem indicou que o amigo entrou na caravana. Sem apelido do amigo, não sai."
+        },
+        "referral_hours_credited": {
+          "hint": "Avisa quem indicou que ganhou um carimbo e, quando há, as horas para dividir com o amigo."
+        },
+        "hours_gifted": {
+          "hint": "Avisa o amigo que recebeu horas de quem o indicou."
+        },
+        "hours_expiring": {
+          "hint": "Para quem tem horas de boas-vindas de validade curta que vencem amanhã, a partir das 12h da véspera."
+        },
+        "trip_reminder": {
+          "hint": "A pessoa pediu ao marcar a viagem. Sai antes da viagem e no dia; para viagem marcada só com o mês, sai no dia 1."
+        },
+        "route_revision": {
+          "hint": "Avisa o autor quando a curadoria decide a versão do roteiro. A recusa nunca leva o motivo escrito pelo curador."
+        },
+        "poi_suggestion": {
+          "hint": "Avisa o autor quando a curadoria decide a sugestão. A recusa nunca leva o motivo escrito pelo curador."
+        }
+      },
+      "variants": {
+        "title": "Variantes",
+        "order_hint": "O módulo tenta a primeira variante da lista; se ela não serve para a pessoa, passa para a seguinte.",
+        "by_fact_hint": "Aqui a variante sai do que aconteceu com a pessoa, então a ordem não muda o envio.",
+        "split_hint": "Cada pessoa fica sempre na mesma variante, pelo final do id da conta. A ordem não muda o envio.",
+        "move_up": "Subir {variant}",
+        "move_down": "Descer {variant}",
+        "col_position": "#",
+        "col_variant": "Variante",
+        "col_languages": "Idiomas",
+        "col_order": "Ordem",
+        "languages_full": "{count} de {total}",
+        "languages_missing": "{count} de {total}, sem {missing}",
+        "default": "Texto único",
+        "push": "Push curto",
+        "inbox": "Carta no Correio",
+        "event": "Evento perto",
+        "route": "Rota perto",
+        "reminder_city": "Lembrete com cidade",
+        "reminder_no_city": "Lembrete sem cidade",
+        "next_ask": "Com lembrete por push",
+        "next_ask_no_reminder": "Sem lembrete por push",
+        "heard_and_missed": "Ouviu e passou perto",
+        "heard": "Só ouviu",
+        "missed": "Só passou perto",
+        "stamp": "Carimbo com horas",
+        "stamp_unlimited": "Carimbo sem horas",
+        "split": "Horas para dividir",
+        "unlimited": "Carimbo com acesso ilimitado",
+        "a": "Variante A",
+        "b": "Variante B",
+        "m2": "Antes, com horas da viagem",
+        "m3": "Antes, sem horas da viagem",
+        "m4": "No dia, com saldo",
+        "m5": "No dia, sem saldo",
+        "month_ask": "Dia 1 do mês, sem horas",
+        "month_ask_hours": "Dia 1 do mês, com horas",
+        "m2_no_destination": "Antes, com horas da viagem, sem destino",
+        "m3_no_destination": "Antes, sem horas da viagem, sem destino",
+        "month_ask_no_destination": "Dia 1 do mês, sem horas, sem destino",
+        "month_ask_hours_no_destination": "Dia 1 do mês, com horas, sem destino",
+        "approved": "Aprovado",
+        "approved_edit": "Edição aprovada",
+        "rejected": "Recusado",
+        "rejected_edit": "Edição recusada",
+        "approved_text": "Texto aprovado",
+        "approved_photo": "Foto aprovada",
+        "approved_facts": "O que tem no local, aprovado"
+      },
+      "texts": {
+        "title": "Textos",
+        "title_label": "Título",
+        "body_label": "Corpo",
+        "counter_hint": "Variáveis não entram na conta.",
+        "form_one": "Quando {variable} é 1",
+        "form_other": "Para os outros números",
+        "fallback_hint": "Sem texto num idioma, a pessoa recebe em inglês; sem inglês, em português. Sem os dois, o push não sai e o erro fica registrado.",
+        "translate": "Traduzir do português",
+        "translate_hint": "Preenche en, es, fr, it e de a partir do português. A tradução é feita por IA e fica editável.",
+        "translating": "Traduzindo…",
+        "translated": "{count, plural, one {Tradução pronta em # idioma. Leia antes de salvar.} other {Tradução pronta em # idiomas. Leia antes de salvar.}}",
+        "translate_needs_pt": "Escreva o texto em português primeiro.",
+        "translate_failed": "A tradução não veio. Tente de novo ou escreva à mão.",
+        "errors": {
+          "title_required": "Escreva o título.",
+          "body_required": "Escreva o corpo.",
+          "title_too_long": "O título passa de {max} caracteres, sem contar as variáveis. Encurte.",
+          "body_too_long": "O corpo passa de {max} caracteres, sem contar as variáveis. Encurte.",
+          "unknown_variable": "{variable} não existe nesta variante. Use uma das variáveis da lista.",
+          "single_braces": "Variável vai com duas chaves. Escreva {fixed}."
+        },
+        "base": "base",
+        "machine": "tradução automática",
+        "undo_translation": "Desfazer tradução",
+        "retry": "Tentar de novo",
+        "warnings": {
+          "variable_missing": "O português usa {variable}; este texto não."
+        }
+      },
+      "variables": {
+        "title": "Variáveis",
+        "hint": "Toque numa variável para inserir onde está o cursor. Escreva sempre com duas chaves.",
+        "none": "Esta variante não tem variável: o texto sai igual para todos.",
+        "name": {
+          "label": "Nome",
+          "example": "Festival de Jazz"
+        },
+        "city": {
+          "label": "Cidade do evento ou da rota; no lembrete, a da última posição. Entra sem artigo.",
+          "example": "Búzios"
+        },
+        "count": {
+          "label": "Número",
+          "example": "5"
+        },
+        "max": {
+          "label": "Total de carimbos possíveis",
+          "example": "10"
+        },
+        "rank": {
+          "label": "Posição no placar, já como ordinal",
+          "example": "3º"
+        },
+        "ordinal": {
+          "label": "Posição no pódio, já como ordinal",
+          "example": "3º"
+        },
+        "week": {
+          "label": "Número da semana no ano",
+          "example": "48"
+        },
+        "duration": {
+          "label": "Horas, já formatadas",
+          "example": "2 horas"
+        },
+        "half": {
+          "label": "Metade das horas, para dividir",
+          "example": "1 hora"
+        },
+        "nickname": {
+          "label": "Apelido do amigo, sem o @. Escreva @'{{nickname}}'.",
+          "example": "ana.viaja"
+        },
+        "heard": {
+          "label": "Histórias ouvidas ontem",
+          "example": "4"
+        },
+        "missed": {
+          "label": "Lugares por onde passou perto ontem",
+          "example": "12"
+        },
+        "destination": {
+          "label": "Cidade da viagem",
+          "example": "Búzios"
+        },
+        "month": {
+          "label": "Mês da viagem, por extenso",
+          "example": "março"
+        },
+        "trip_hours": {
+          "label": "Horas ganhas para a viagem",
+          "example": "2 horas"
+        },
+        "date": {
+          "label": "Data até quando as horas valem",
+          "example": "12 de março"
+        },
+        "balance": {
+          "label": "Saldo de horas no dia",
+          "example": "90 minutos"
+        },
+        "by_module": {
+          "nearby_event_or_place": {
+            "name": {
+              "label": "Nome do evento"
+            }
+          },
+          "nearby_route": {
+            "name": {
+              "label": "Nome da rota",
+              "example": "Caminho dos Faróis"
+            }
+          },
+          "route_revision": {
+            "name": {
+              "label": "Nome do roteiro, cortado em 40 caracteres",
+              "example": "Fim de semana em Búzios"
+            }
+          },
+          "ranking_streak_at_risk": {
+            "count": {
+              "label": "Dias seguidos com história"
+            }
+          },
+          "referral_hours_credited": {
+            "count": {
+              "label": "Número do carimbo"
+            }
+          },
+          "poi_suggestion": {
+            "name": {
+              "label": "Nome do POI, cortado em 40 caracteres",
+              "example": "Praia de Geribá"
+            }
+          }
+        }
+      },
+      "preview": {
+        "title": "Prévia",
+        "sample_hint": "Variáveis com valor de exemplo. No envio, entram as da pessoa."
+      },
+      "limits": {
+        "title": "Limite e período",
+        "max_sends": "Máximo de envios por pessoa",
+        "max_sends_hint": "Em branco, sem limite. Conta todos os envios desta régua para a pessoa, e quem chega ao número sai dela.",
+        "starts_on": "Primeiro dia",
+        "starts_on_hint": "Em branco, começa quando você ligar.",
+        "ends_on": "Último dia",
+        "ends_on_hint": "Em branco, não termina.",
+        "errors": {
+          "ends_before_start": "O último dia vem antes do primeiro. Troque uma das datas.",
+          "max_invalid": "Use um número inteiro, de 1 para cima, ou deixe em branco."
+        },
+        "ended_in_past": "Com o último dia no passado, a régua não envia."
+      },
+      "test": {
+        "button": "Enviar teste para mim",
+        "hint": "Manda ao seu aparelho o que está na prévia, salvo ou não, com variáveis de exemplo. Não conta no resultado nem no limite.",
+        "sending": "Enviando teste…",
+        "sent": "Teste enviado. Deve chegar em alguns segundos.",
+        "no_device": "Sua conta não tem aparelho com push ligado. Entre no app com a mesma conta do CMS e ligue as notificações.",
+        "failed": "O teste não saiu. Tente de novo."
+      },
+      "active": {
+        "turned_on": "Régua ligada. Vale a partir do próximo envio.",
+        "turned_off": "Régua desligada. Ninguém recebe até você ligar de novo.",
+        "failed": "Não deu para mudar a régua. Tente de novo.",
+        "turn_on": "Ligar",
+        "turn_off": "Desligar",
+        "pending_hint": "Liga com o que está salvo; as alterações entram ao salvar.",
+        "save_first": "Salve a régua para poder ligar."
+      },
+      "off_requested": {
+        "title": "Desligar um push que a pessoa pediu?",
+        "body": "Quem recebe este push pediu por ele no app. Desligada, a régua para de mandar para todos, inclusive para quem pediu.",
+        "body_trip_reminder": "Quem marcou uma viagem pediu este lembrete no app. Desligada, ninguém recebe o push do lembrete, nem quem pediu. O e-mail e a mensagem no celular continuam.",
+        "body_route_revision": "Quem manda um roteiro para a curadoria espera a resposta. Desligada, o autor não recebe push quando o roteiro é aprovado ou recusado. A mensagem no Correio continua.",
+        "confirm": "Desligar mesmo assim",
+        "cancel": "Manter ligada"
+      },
+      "page": {
+        "back": "Todas as réguas",
+        "close": "Fechar",
+        "sections": "Partes da régua",
+        "tab_problems": "{count, plural, one {campo para corrigir} other {campos para corrigir}}",
+        "name_label": "Nome",
+        "name_hint": "Só a equipe vê. Diga para quem é e o que a régua oferece.",
+        "name_required": "Dê um nome à régua.",
+        "save": "Salvar régua",
+        "saved": "Régua salva. Vale a partir do próximo envio.",
+        "save_failed": "Não deu para salvar. O que você escreveu continua na tela; tente de novo.",
+        "unsaved": "Alterações não salvas",
+        "leave_title": "Sair sem salvar?",
+        "leave_body": "O que você mudou nesta régua se perde.",
+        "leave_confirm": "Sair sem salvar",
+        "leave_cancel": "Continuar editando",
+        "not_found": "Esta régua não existe mais. Volte para a lista.",
+        "load_failed": "Não foi possível carregar a régua. Recarregue a página.",
+        "network": "Não deu para falar com o servidor. Confira a conexão e tente de novo.",
+        "updated_at": "Última alteração: {date}",
+        "no_changes": "Sem alterações",
+        "saving": "Salvando…",
+        "discard": "Descartar alterações",
+        "fix_count": "{count, plural, one {Corrija # campo para salvar} other {Corrija # campos para salvar}}",
+        "go_first": "Ir para o primeiro",
+        "texts_failed": "Disparo e público salvos; os textos não. Tente de novo.",
+        "retry": "Tentar de novo",
+        "unavailable": "As réguas ainda não estão no banco. Volte depois que a atualização do banco for aplicada.",
+        "loading": "Carregando…"
+      },
+      "new": {
+        "title": "Nova régua",
+        "born_off": "A régua nasce desligada. Ligue quando o público e os textos estiverem prontos.",
+        "create": "Criar régua"
+      },
+      "report": {
+        "period_7": "Últimos 7 dias",
+        "sent": "Enviados",
+        "sent_hint": "Push que o portão deixou sair. Não quer dizer recebido nem aberto.",
+        "opened": "Abertos",
+        "opened_hint": "Tocou no push, abriu a mensagem no Correio do app ou marcou todas como lidas. É o número mais confiável daqui.",
+        "empty_title": "Nenhum envio no período",
+        "retry": "Tentar de novo",
+        "link": "Ver no relatório de push"
+      }
+    },
+    "ContributionRanking": {
+      "title": "Ranking de contribuição",
+      "subtitle": "Pontos por contribuição aprovada no CMS, de todo o período. No empate, fica na frente quem chegou primeiro ao total. Só a equipe vê, e o ponto não vale prêmio.",
+      "scope_label": "Estado",
+      "scope_all": "Geral",
+      "scope_option": "{code} ({contributors, plural, one {# pessoa} other {# pessoas}})",
+      "clear": "Voltar ao geral",
+      "loading": "Carregando…",
+      "error": "Não deu para carregar o ranking.",
+      "not_available": "O ranking ainda não está disponível no banco.",
+      "retry": "Tentar de novo",
+      "empty": "Ainda não há contribuição aprovada.",
+      "empty_state": "Ainda não há contribuição aprovada em {code}.",
+      "col_position": "Posição",
+      "col_handle": "@",
+      "col_points": "Pontos",
+      "col_level": "Nível",
+      "no_handle": "sem @",
+      "note": "O nível conta os pontos de todos os estados, também no ranking de um estado."
     }
   },
   "EventManagement": {
@@ -3466,7 +4040,6 @@
         "body": "Este evento está vinculado ao anfitrião {venue}, que é quem narra. Trigger points não se aplicam."
       },
       "tabs": {
-        "create": "Criar",
         "details": "Detalhes",
         "description": "Descrição e Mídia",
         "trigger_points": "Trigger Points",
@@ -3730,8 +4303,7 @@
         }
       },
       "sidebar": {
-        "navigation": "Navegação",
-        "engine_description": "Configure e monetize seus pontos de interesse com facilidade."
+        "navigation": "Navegação"
       },
       "languages": {
         "pt-br": "🇧🇷 Português (BR)",
@@ -3922,7 +4494,6 @@
     "title": "Gestão de POIs",
     "subtitle": "Gerencie e organize os Pontos de Interesse",
     "add_manually": "Adicionar POI Manualmente",
-    "import_pois": "Importar POIs",
     "filters": {
       "title": "Filtros",
       "record_type": "Tipo de Registro",
@@ -4038,10 +4609,6 @@
       "filtered": "Filtrado:",
       "page": "Página:",
       "page_x_of_y": "Página {current} de {total}"
-    },
-    "ViewModeToggle": {
-      "table": "Tabela",
-      "map": "Mapa"
     },
     "Pagination": {
       "showing": "Mostrando {from} a {to} de {total} resultados",
@@ -4877,7 +5444,7 @@
           "person": "Quem pede",
           "document": "Documento",
           "contact": "Contato",
-          "publishes": "Onde publica e cidade",
+          "publishes": "Conteúdo e região",
           "acceptance": "Aceite",
           "decision": "Decisão"
         },
@@ -4904,6 +5471,40 @@
         "refuseConfirm": "Recusar com este motivo",
         "cancel": "Cancelar",
         "reasonCount": "{count} de {max}",
+        "content": {
+          "place": "{country} · {region}",
+          "createsContent": "Também cria conteúdo",
+          "noContent": "Não cria conteúdo",
+          "handle": "@{handle}",
+          "languages": "Idiomas: {list}",
+          "topicsLine": "Temas: {list}",
+          "networks": {
+            "instagram": "Instagram",
+            "tiktok": "TikTok",
+            "youtube": "YouTube",
+            "facebook": "Facebook",
+            "site": "Blog ou site",
+            "other": "Outro"
+          },
+          "audiences": {
+            "up_to_1k": "até 1 mil",
+            "1k_10k": "1 a 10 mil",
+            "10k_100k": "10 a 100 mil",
+            "100k_1m": "100 mil a 1 milhão",
+            "over_1m": "mais de 1 milhão"
+          },
+          "topics": {
+            "travel": "viagem",
+            "food": "gastronomia",
+            "adventure_nature": "aventura e natureza",
+            "culture_history": "cultura e história",
+            "family": "família",
+            "luxury": "luxo",
+            "budget_travel": "viagem econômica",
+            "lifestyle": "estilo de vida",
+            "other": "outro"
+          }
+        },
         "outcomes": {
           "approved": "Aprovado. Código {code}, comissão de {rate}.",
           "approvedNoRate": "Aprovado. Código {code}.",
@@ -5173,6 +5774,7 @@
       "stamps": "Caravana (no Passaporte)",
       "earn": "Ganhar mais horas",
       "trips": "Passaporte",
+      "trip_wish": "Desejo de destino (no Passaporte)",
       "notifications": "Correio",
       "my_routes": "Meus roteiros",
       "route": "Um roteiro",
@@ -7348,7 +7950,10 @@
     },
     "panel": {
       "trips": "Viagens marcadas",
-      "trips_column": "Viagens",
+      "who": "Quem",
+      "when": "Quando",
+      "where": "Onde",
+      "how_long": "Quanto tempo",
       "with_date": "Com data",
       "with_destination": "Com destino",
       "accounts": "Contas com viagem",
@@ -7362,10 +7967,8 @@
         "unsure": "Ainda não sabe"
       },
       "by_duration_heading": "Viagens por duração",
-      "by_destination_heading": "Viagens por destino, mês e duração",
-      "by_destination_intro": "Só contagem, nunca a pessoa. Uma conta pode ter várias viagens, e cada uma conta. Viagem passada conta até a pessoa apagar.",
-      "month": "Mês",
-      "destination": "Destino",
+      "by_destination_heading": "Quem vai, quando, para onde e por quanto tempo",
+      "by_destination_intro": "Uma conta pode ter várias viagens, e cada uma conta. Viagem passada conta até a pessoa apagar.",
       "duration": "Duração",
       "bands": {
         "short": "Até 3 dias",
@@ -7393,9 +7996,17 @@
       "empty": "Nenhuma viagem marcada ainda.",
       "wishes": "Desejos de destino",
       "wishes_heading": "Desejos de destino",
-      "wishes_intro": "Lugares que quem respondeu \"ainda não sei\" quer conhecer. Não são viagens e não entram nas contagens acima. Só contagem, nunca a pessoa.",
-      "wishes_column": "Desejos",
-      "wishes_empty": "Nenhum desejo de destino ainda."
+      "wishes_intro": "Lugares que as pessoas querem conhecer e, se disseram, o mês em que querem ir. Não são viagens e não entram nas contagens acima.",
+      "wishes_month": "Quando quer ir",
+      "wishes_no_month": "Sem mês",
+      "wishes_empty": "Nenhum desejo de destino ainda.",
+      "now_hours_heading": "Horas de quem está viajando agora",
+      "now_hours_intro": "Contas que ganharam horas ao responder \"estou viajando agora\", uma por linha, com o apelido e o destino dessa viagem. Se a pessoa apagou a viagem, a linha fica sem destino. Quem ganhou estas horas não recebe as boas-vindas.",
+      "now_hours_credited_on": "Dia do crédito",
+      "now_hours_hours": "Horas",
+      "now_hours_empty": "Nenhuma conta ganhou horas por \"estou viajando agora\" ainda.",
+      "now_hours_total": "Contas",
+      "now_hours_truncated": "Mostrando as {shown} mais recentes de {total}."
     }
   },
   "PartnerBrand": {
@@ -7502,7 +8113,234 @@
       "invalid_value": "O banco recusou o valor. Confira e tente de novo.",
       "forbidden": "Só um administrador ativo do CMS pode alterar isto.",
       "read_failed": "Não foi possível carregar. Recarregue a página.",
-      "write_failed": "Não foi possível salvar. Tente de novo."
+      "write_failed": "Não foi possível salvar. Tente de novo.",
+      "invalid_suggestion": "Sugestão inválida. Recarregue a página.",
+      "invalid_poi": "Ponto inválido. Confira o id ou os campos do ponto.",
+      "suggestion_reason_too_long": "O motivo passa de 1.000 caracteres. Encurte e envie de novo.",
+      "suggestion_not_pending": "Outra pessoa já respondeu esta sugestão, ou o parceiro a cancelou. A fila foi recarregada.",
+      "poi_not_found": "Nenhum ponto com este id. Confira e tente de novo.",
+      "own_poi": "Este é o ponto do próprio parceiro, que já está na página dele. Ligue a outro ponto ou recuse."
+    },
+    "suggestions": {
+      "queueTitle": "Sugestões de local",
+      "queueIntro": "Lugares que o parceiro quer indicar e que o Tuggi ainda não tem. Ligue a um ponto que já existe, crie o ponto ou recuse com o motivo.",
+      "queueEmpty": "Nenhuma sugestão esperando resposta.",
+      "submittedAt": "Enviada em {date}",
+      "sent": "O que o parceiro mandou",
+      "place": "Lugar",
+      "note": "Observação",
+      "noNote": "Sem observação",
+      "pin": "Pino",
+      "openMap": "Ver no mapa",
+      "counts": "O parceiro tem {picks, plural, one {# indicado} other {# indicados}} e {pending, plural, one {# sugestão pendente} other {# sugestões pendentes}}.",
+      "nearbyTitle": "Pontos do Tuggi a até {radius} m do pino",
+      "nearbyNone": "Nenhum ponto a até {radius} m do pino.",
+      "distance": "{meters} m do pino",
+      "notApproved": "não aprovado",
+      "link": "Ligar a este",
+      "linkTo": "Ligar a {name}",
+      "linkById": "Ligar pelo id do ponto",
+      "linkByIdSubmit": "Ligar",
+      "linkByIdHint": "Ponto longe do pino: cole aqui o id dele, copiado da lista de pontos.",
+      "create": "Criar o ponto",
+      "createHint": "O ponto nasce não aprovado e segue a revisão de sempre. Ele é da curadoria e não leva crédito do parceiro.",
+      "refuse": "Recusar",
+      "refuseLabel": "Motivo da recusa. O parceiro lê no portal exatamente como você escrever.",
+      "refusePlaceholder": "Ex.: o lugar fechou em outubro.",
+      "refuseSubmit": "Recusar sugestão",
+      "reasonRequired": "Escreva o motivo: o parceiro lê no portal.",
+      "createdNotLinked": "O ponto foi criado e está na revisão, mas a sugestão continua aberta. Não crie de novo: ligue a sugestão a ele pelo id.",
+      "done_linked": "Sugestão ligada ao ponto. Ele entra no fim da lista do parceiro quando estiver no ar.",
+      "done_created": "Ponto criado na revisão e ligado à sugestão. Quando for aprovado e estiver no ar, ele entra no fim da lista do parceiro.",
+      "done_refused": "Sugestão recusada. O parceiro vê o motivo no portal."
+    },
+    "routePartner": {
+      "title": "Roteiros da curadoria",
+      "label": "Parceiro de roteiro",
+      "none": "Nenhum",
+      "takenOption": "{name} (ligado a outro parceiro)",
+      "hint": "Os roteiros públicos e no ar deste parceiro de roteiro aparecem assinados por ele para quem ele trouxe: na página dele e, durante o prazo da marca, no topo da aba Roteiros. O parceiro de roteiro se cria no editor de rotas.",
+      "saved": "Parceiro de roteiro ligado.",
+      "cleared": "Parceiro de roteiro desligado.",
+      "readFailed": "Não foi possível carregar os parceiros de roteiro. Recarregue a página.",
+      "saveFailed": "Não foi possível salvar. Tente de novo."
+    }
+  },
+  "PartnerMessages": {
+    "tab": "Mensagem do parceiro",
+    "title": "Mensagens de parceiros",
+    "subtitle": "O parceiro pede, a curadoria escreve e aprova, e o Tuggi envia a quem disse Sim àquele parceiro: no Correio, por push sem som e por e-mail.",
+    "partner": "Parceiro",
+    "allPartners": "Todos os parceiros",
+    "senderOption": "{name} (@{handle}) · {yes} com Sim · {used} de {cap} no mês",
+    "cannotSend": "não pode enviar agora",
+    "allStatuses": "Todos os estados",
+    "status": {
+      "draft": "Rascunho",
+      "approved": "Aprovada",
+      "scheduled": "Agendada",
+      "sent": "Enviada",
+      "refused": "Recusada",
+      "cancelled": "Cancelada"
+    },
+    "newMessage": "Nova mensagem",
+    "loading": "Carregando…",
+    "empty": "Nenhuma mensagem com esse filtro.",
+    "col": {
+      "title": "Título",
+      "partner": "Parceiro",
+      "status": "Estado",
+      "sendAt": "Envio",
+      "reach": "Alcance",
+      "pushSent": "Push enviados",
+      "emailSent": "E-mails enviados",
+      "opened": "Abertos"
+    },
+    "noTitle": "(sem título)",
+    "notScheduled": "sem horário",
+    "editor": {
+      "newTitle": "Nova mensagem",
+      "editTitle": "Editar rascunho",
+      "requestedBy": "Quem pediu no parceiro",
+      "requestedByHint": "Nome e função de quem pediu. Não é dado de turista.",
+      "requestedAt": "Quando pediu",
+      "buttonKind": "O botão leva a",
+      "buttonKinds": {
+        "partner_place": "Página do parceiro no Tuggi",
+        "website": "Site do parceiro, como está no cadastro",
+        "poi": "Um lugar do Tuggi",
+        "route": "Um roteiro do Tuggi"
+      },
+      "buttonRef": "ID do lugar ou do roteiro",
+      "languages": "Versões",
+      "addLanguage": "Adicionar {lang}",
+      "removeLanguage": "Tirar {lang}",
+      "fields": {
+        "title": "Título",
+        "summary": "Resumo",
+        "subject": "Assunto do e-mail",
+        "preheader": "Pré-cabeçalho",
+        "body": "Texto",
+        "button_label": "Botão",
+        "image_alt": "Texto alternativo da imagem"
+      },
+      "hints": {
+        "title": "Push e Correio. Abre com o nome do parceiro e dois-pontos.",
+        "summary": "Corpo do push e prévia no Correio. Sem pergunta, exclamação ou emoji.",
+        "subject": "Abre com o nome do parceiro e dois-pontos.",
+        "preheader": "Opcional. Vazio, o e-mail usa o resumo.",
+        "body": "Correio e e-mail. Sem endereço escrito: o link vai no botão.",
+        "button_label": "Um verbo e o que a pessoa faz.",
+        "image_alt": "Só quando houver imagem."
+      },
+      "save": "Salvar rascunho",
+      "saving": "Salvando…",
+      "close": "Fechar",
+      "saved": "Rascunho salvo."
+    },
+    "detail": {
+      "back": "Voltar à lista",
+      "requested": "Pedido por {who} em {when}",
+      "buttonNow": "Link do botão agora",
+      "buttonOff": "O alvo do botão saiu do ar ou mudou depois da aprovação. Assim a mensagem não sai.",
+      "approvedButton": "Link aprovado",
+      "sendAt": "Sai às {when}, no fuso de cada pessoa",
+      "audienceNow": "{count} pessoas com Sim agora",
+      "refusalReason": "Motivo da recusa",
+      "cancelReason": "Motivo do cancelamento",
+      "numbers": "Números",
+      "numberLabels": {
+        "reach": "Alcance",
+        "queued": "Na fila",
+        "capped": "Barrados pelo teto da pessoa",
+        "no_language": "Sem versão no idioma",
+        "push_sent": "Push enviados",
+        "push_failed": "Push que falharam",
+        "email_sent": "E-mails enviados",
+        "email_failed": "E-mails que falharam",
+        "opened": "Abertos",
+        "app_opened": "Abertos no app",
+        "email_clicked": "Cliques no e-mail",
+        "opted_out_7d": "Saíram em até 7 dias"
+      },
+      "numbersNote": "Números exatos, só para a curadoria. O parceiro vê \"menos de 5\" abaixo de 5."
+    },
+    "actions": {
+      "edit": "Editar",
+      "approve": "Aprovar",
+      "refuse": "Recusar",
+      "schedule": "Agendar",
+      "unschedule": "Desagendar",
+      "cancel": "Cancelar mensagem",
+      "reason": "Motivo",
+      "reasonHint": "Até 1.000 caracteres. Fica no histórico da mensagem.",
+      "sendAt": "Dia e hora do envio",
+      "sendAtHint": "Hora no fuso de cada pessoa, entre 9h e 20h. O teto do mês e as 24 h entre mensagens contam pelo horário de São Paulo.",
+      "confirm": "Confirmar",
+      "back": "Voltar",
+      "done": {
+        "approve": "Mensagem aprovada.",
+        "refuse": "Mensagem recusada.",
+        "schedule": "Mensagem agendada.",
+        "unschedule": "Mensagem voltou para aprovada.",
+        "cancel": "Mensagem cancelada."
+      }
+    },
+    "guide": {
+      "title": "O que o curador recusa",
+      "intro": "Aprove só o que o parceiro pode dizer: novidade do próprio lugar, convite para voltar, oferta própria com preço, validade e como usar, um roteiro, história ou indicado dele no Tuggi, ou dica da região.",
+      "examples": [
+        "\"O Tuggi recomenda o nosso café da manhã.\" Fala em nome do Tuggi (7.a).",
+        "\"Presente do Tuggi: sobremesa por nossa conta.\" Fala em nome do Tuggi (7.a).",
+        "\"Hospede-se e ganhe 10 horas de guia no Tuggi.\" Promete hora no Tuggi (7.b).",
+        "\"Quem vier no sábado ganha um passe do Tuggi.\" Promete passe no Tuggi (7.b).",
+        "\"Responda com seu CPF para garantir a vaga.\" Pede documento (7.c).",
+        "\"Pague o sinal pelo Pix nesta chave.\" Pede pagamento (7.c).",
+        "\"Reserve em bit.ly/vilamar.\" Link encurtado (7.c).",
+        "\"Reserve em reservafacil.com/vilamar.\" Site fora do cadastro do parceiro (7.c).",
+        "\"Conheça também a loja de surfe do nosso amigo.\" Anuncia terceiro que não é indicado dele (7.d).",
+        "\"Happy hour com caipirinha em dobro.\" Bebida alcoólica (7.e).",
+        "\"Bolão da final no nosso telão.\" Aposta (7.e).",
+        "\"Missa de Natal na capela da pousada.\" Religião (7.e).",
+        "\"Venha conhecer o nosso candidato a prefeito.\" Política (7.e).",
+        "\"Últimas vagas para o réveillon.\" Escassez sem data real (7.f).",
+        "\"Só hoje, 20% de desconto.\" Urgência sem o dia (7.f).",
+        "\"20% de desconto na diária.\" Oferta sem preço, validade e como usar (7, \"com a condição inteira\").",
+        "Push com a foto do prato. Imagem no push (7.g).",
+        "Duas fotos no e-mail. O e-mail leva uma imagem (7.g)."
+      ],
+      "more": "Também ficam de fora (7.e): bebida alcoólica, tabaco, aposta, medicamento, conteúdo adulto, política e religião."
+    },
+    "errors": {
+      "invalid_body": "O pedido veio incompleto. Recarregue a página e tente de novo.",
+      "invalid_id": "Não achamos esta mensagem. Volte à lista e abra de novo.",
+      "not_found": "Não achamos esta mensagem. Volte à lista e abra de novo.",
+      "wrong_state": "Esta mensagem está como \"{state}\" e não aceita essa ação. Recarregue para ver o estado atual.",
+      "already_started": "A mensagem já chegou a alguém e não volta para aprovada. Para parar o resto do envio, cancele.",
+      "partner_cannot_send": "Este parceiro não pode enviar agora: o vínculo acabou ou o piloto terminou sem pagamento. Confira o cadastro do parceiro.",
+      "monthly_cap": "O parceiro já usou as {cap} mensagens deste mês. Agende para o mês seguinte.",
+      "monthly_cap_plain": "O parceiro já usou as mensagens deste mês. Agende para o mês seguinte.",
+      "too_close": "Há outra mensagem deste parceiro a menos de 24 h. Escolha um horário pelo menos 24 h antes ou depois dela.",
+      "outside_window": "Escolha um dia e um horário entre 9h e 20h.",
+      "in_the_past": "Esse horário já passou em São Paulo. Escolha um horário futuro.",
+      "sending_off": "O envio de mensagens de parceiro está desligado. Dá para escrever e aprovar; agendar, só depois que o operador ligar o envio.",
+      "reason_required": "Escreva o motivo, com até 1.000 caracteres.",
+      "read_failed": "Não deu para ler agora. Tente de novo em instantes.",
+      "write_failed": "Não deu para gravar agora. Tente de novo em instantes.",
+      "field": {
+        "length": "{lang}: o campo {field} passou do limite de caracteres ou tem um caractere invisível. Encurte ou redigite o texto.",
+        "push_marks": "{lang}: título e resumo vão no push e não levam ?, !, ¿, ¡ nem emoji. Tire esses sinais.",
+        "no_link": "{lang}: há um endereço ou site escrito no texto. O link vai só no botão; tire o endereço.",
+        "missing": "{lang}: preencha o campo {field}.",
+        "image_alt": "{lang}: a imagem precisa do texto alternativo.",
+        "language": "Uma versão só pode ser em português, inglês, espanhol ou italiano.",
+        "button": "O alvo do botão não está no ar. Escolha outro destino, ou confira o lugar, o roteiro ou o site do parceiro.",
+        "image_path": "A imagem não está no armazenamento. Tire a imagem e salve de novo.",
+        "requested_by": "Diga quem pediu no parceiro, com até 120 caracteres, e quando.",
+        "texts": "Escreva pelo menos uma versão da mensagem.",
+        "client_id": "Escolha o parceiro.",
+        "unknown": "Um campo não passou na validação. Confira os campos e tente de novo."
+      }
     }
   }
 }

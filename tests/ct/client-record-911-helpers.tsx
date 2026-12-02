@@ -5,7 +5,7 @@
  * nothing else; every HTTP read is `page.route` in the spec.
  */
 
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { NextIntlClientProvider } from 'next-intl'
 import { SessionContextProvider } from '@supabase/auth-helpers-react'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -71,6 +71,27 @@ export function ClientRecordModal({
           initialTab={initialTab}
           onClose={NOOP}
         />
+      </ClientRecordProviders>
+    </Providers>
+  )
+}
+
+/**
+ * The record on its coupons tab with a real close (#1320 lote 8): closing unmounts it and leaves a
+ * button to open it again, so a test can tell "the coupon closed" from "the record closed too".
+ */
+export function ClosableClientRecordModal({ clientId }: { clientId: string }) {
+  const [open, setOpen] = useState(true)
+  return (
+    <Providers>
+      <ClientRecordProviders messages={clientRecordMessages()}>
+        {open ? (
+          <ClientEditorModal clientId={clientId} isOpen mode="edit" initialTab="coupons" onClose={() => setOpen(false)} />
+        ) : (
+          <button type="button" onClick={() => setOpen(true)}>
+            record closed
+          </button>
+        )}
       </ClientRecordProviders>
     </Providers>
   )

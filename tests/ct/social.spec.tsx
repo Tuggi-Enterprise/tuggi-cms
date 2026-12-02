@@ -129,7 +129,7 @@ test('#1061: the page follows the reports: h1 with the icon, tabs on their own l
   await mockApi(page)
   await mount(<SocialHarness search="" />)
   const h1 = page.getByRole('heading', { level: 1, name: 'Redes sociais' })
-  await expect(h1.locator('svg')).toHaveClass(/text-tuggi-purple/)
+  await expect(h1.locator('svg')).toHaveClass(/text-tuggi-blue/)
   const tabs = page.getByRole('button', { name: 'Geral', exact: true })
   expect((await tabs.boundingBox())!.y).toBeGreaterThan((await h1.boundingBox())!.y + 40)
   const tiles = page.locator('div.grid', { has: page.getByText('Instalações', { exact: true }) }).last().locator(':scope > *')

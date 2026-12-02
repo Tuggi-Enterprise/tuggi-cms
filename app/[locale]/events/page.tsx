@@ -18,6 +18,7 @@ import {
 } from '@/lib/core/event-filter-params'
 import { EventFormModal } from '@/components/event-management/EventFormModal'
 import { cn } from '@/lib/utils'
+import { PAGE, PAGE_ROW, SIDEBAR, MAIN, SIDEBAR_PANEL, SIDEBAR_TITLE, CLEAR_FILTERS, SEARCH_INPUT, SIDEBAR_HEADING, SIDEBAR_SELECT, TOOLBAR, TOOLBAR_LABEL, TOOLBAR_COUNT, TOOLBAR_ROW, ICON_BOX, CHECKBOX } from '@/components/ui/page-shell'
 
 // Map mode is opt-in, so the Google Maps view (POIMapVisualization underneath) stays out of the
 // initial JS of the cards mode this screen opens in.
@@ -106,11 +107,9 @@ function EventosPageContent() {
   const categoryLabel = (code: string | null) => (code && t.has(`categories.${code}`) ? t(`categories.${code}`) : code || t('categories.other'))
   const sourceLabel = (ev: { source_name: string | null }) => ev.source_name || t('source.manual')
 
-  const sidebarSelect = 'w-full px-3 py-2.5 bg-gray-50/50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-tuggi-blue transition-all dark:text-white'
-  const sidebarHeading = 'text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-3 px-1'
   const viewBtn = (active: boolean) => cn(
     'flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all duration-300',
-    active ? 'bg-white dark:bg-gray-800 text-tuggi-blue shadow-md shadow-black/5' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-200'
+    active ? 'bg-white dark:bg-gray-800 text-tuggi-blue shadow-md shadow-black/5' : 'text-gray-500 hover:text-gray-600 dark:hover:text-gray-200'
   )
   const pagerBtn = 'p-3 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-gray-600 dark:text-gray-300 enabled:hover:bg-tuggi-blue enabled:hover:text-white enabled:hover:border-tuggi-blue disabled:opacity-40 transition-all'
 
@@ -150,12 +149,12 @@ function EventosPageContent() {
               <div className="flex items-center gap-1.5 text-xs text-gray-500 mb-1">
                 <CalendarClock className="h-3.5 w-3.5 flex-shrink-0" /><span className="truncate">{when}</span>
               </div>
-              <p className="text-xs text-gray-400 truncate">{location}</p>
-              <p className="flex items-center gap-1.5 text-[11px] text-gray-400 mt-1" title={t('source.label')}>
+              <p className="text-xs text-gray-500 truncate">{location}</p>
+              <p className="flex items-center gap-1.5 text-[11px] text-gray-500 mt-1" title={t('source.label')}>
                 <Database className="h-3 w-3 flex-shrink-0" /><span className="truncate">{sourceLabel(ev)}</span>
               </p>
             </div>
-            <div className="mt-4 pt-3 border-t border-gray-100 dark:border-gray-800 text-[11px] text-gray-400">
+            <div className="mt-4 pt-3 border-t border-gray-100 dark:border-gray-800 text-[11px] text-gray-500">
               {t('content_summary', { desc: ev.description_count, tp: ev.trigger_point_count })}
             </div>
           </div>
@@ -171,7 +170,7 @@ function EventosPageContent() {
                 <span className="flex items-center gap-1 truncate" title={t('source.label')}><Database className="h-3 w-3 flex-shrink-0" />{sourceLabel(ev)}</span>
               </div>
             </div>
-            <span className="hidden md:inline text-[11px] text-gray-400 flex-shrink-0">{t('content_summary', { desc: ev.description_count, tp: ev.trigger_point_count })}</span>
+            <span className="hidden md:inline text-[11px] text-gray-500 flex-shrink-0">{t('content_summary', { desc: ev.description_count, tp: ev.trigger_point_count })}</span>
             <div className="flex-shrink-0">{statusPill}</div>
           </div>
         )}
@@ -180,19 +179,19 @@ function EventosPageContent() {
   }
 
   return (
-    <div className="cms-width min-h-screen bg-gray-50 dark:bg-gray-950 p-6 lg:p-8 flex flex-col">
-      <div className="flex gap-8 flex-1 pt-6">
+    <div className={PAGE}>
+      <div className={PAGE_ROW}>
         {/* Left Column - Filters Sidebar */}
-        <div className="w-[18%] flex-shrink-0">
-          <div className="bg-white/70 dark:bg-gray-900/70 backdrop-blur-xl rounded-3xl border border-gray-200 dark:border-gray-800 shadow-2xl shadow-black/5 sticky top-24">
+        <div className={SIDEBAR}>
+          <div className={SIDEBAR_PANEL}>
             <div className="p-6">
               <div className="flex items-center justify-between mb-6">
                 <div className="flex items-center gap-3">
-                  <div className="p-2 bg-tuggi-blue/10 rounded-xl"><Filter className="h-5 w-5 text-tuggi-blue" /></div>
-                  <h2 className="text-xl font-semibold text-gray-900 dark:text-white tracking-tight">{t('filters.title')}</h2>
+                  <div className={ICON_BOX}><Filter className="h-5 w-5 text-tuggi-blue" /></div>
+                  <h2 className={SIDEBAR_TITLE}>{t('filters.title')}</h2>
                 </div>
                 {hasActiveFilters && (
-                  <button onClick={clearFilters} title={t('filters.clear')} aria-label={t('filters.clear')} className="p-2 text-gray-400 hover:text-tuggi-blue hover:bg-tuggi-blue/5 rounded-lg transition-all">
+                  <button onClick={clearFilters} title={t('filters.clear')} aria-label={t('filters.clear')} className={CLEAR_FILTERS}>
                     <RotateCcw className="h-4 w-4" />
                   </button>
                 )}
@@ -208,77 +207,77 @@ function EventosPageContent() {
                     placeholder={t('search_placeholder')}
                     value={searchInput}
                     onChange={(e) => setSearchInput(e.target.value)}
-                    className="w-full pl-10 pr-4 py-3 bg-gray-50/50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm focus:ring-2 focus:ring-tuggi-blue focus:border-transparent transition-all outline-none dark:text-white"
+                    className={SEARCH_INPUT}
                   />
                 </div>
               </div>
 
               <div className="space-y-5">
                 <div>
-                  <h3 className={sidebarHeading}>{t('columns.status')}</h3>
-                  <select value={f.status} onChange={(e) => setFilters({ status: e.target.value as EventPageFilters['status'] })} className={sidebarSelect}>
+                  <h3 className={SIDEBAR_HEADING}>{t('columns.status')}</h3>
+                  <select value={f.status} onChange={(e) => setFilters({ status: e.target.value as EventPageFilters['status'] })} className={SIDEBAR_SELECT}>
                     <option value="all">{t('filters.status_all')}</option>
                     <option value="approved">{t('filters.status_approved')}</option>
                     <option value="pending">{t('filters.status_pending')}</option>
                   </select>
                 </div>
                 <div>
-                  <h3 className={sidebarHeading}>{t('columns.when')}</h3>
-                  <select value={f.time} onChange={(e) => setFilters({ time: e.target.value as EventPageFilters['time'] })} className={sidebarSelect}>
+                  <h3 className={SIDEBAR_HEADING}>{t('columns.when')}</h3>
+                  <select value={f.time} onChange={(e) => setFilters({ time: e.target.value as EventPageFilters['time'] })} className={SIDEBAR_SELECT}>
                     <option value="all">{t('filters.time_all')}</option>
                     <option value="upcoming">{t('filters.time_upcoming')}</option>
                     <option value="past">{t('filters.time_past')}</option>
                   </select>
                 </div>
                 <div>
-                  <h3 className={sidebarHeading}>{t('filters.period')}</h3>
+                  <h3 className={SIDEBAR_HEADING}>{t('filters.period')}</h3>
                   <div className="grid grid-cols-2 gap-2">
-                    <label className="text-[10px] text-gray-400">
+                    <label className="text-[10px] text-gray-500">
                       {t('filters.period_from')}
-                      <input type="date" value={f.from} max={f.to || undefined} onChange={(e) => setFilters({ from: e.target.value })} className={cn(sidebarSelect, 'mt-1 px-2')} />
+                      <input type="date" value={f.from} max={f.to || undefined} onChange={(e) => setFilters({ from: e.target.value })} className={cn(SIDEBAR_SELECT, 'mt-1 px-2')} />
                     </label>
-                    <label className="text-[10px] text-gray-400">
+                    <label className="text-[10px] text-gray-500">
                       {t('filters.period_to')}
-                      <input type="date" value={f.to} min={f.from || undefined} onChange={(e) => setFilters({ to: e.target.value })} className={cn(sidebarSelect, 'mt-1 px-2')} />
+                      <input type="date" value={f.to} min={f.from || undefined} onChange={(e) => setFilters({ to: e.target.value })} className={cn(SIDEBAR_SELECT, 'mt-1 px-2')} />
                     </label>
                   </div>
                 </div>
                 <div>
-                  <h3 className={sidebarHeading}>{t('filters.country')}</h3>
-                  <select value={f.country} onChange={(e) => setFilters({ country: e.target.value, state: '', city: '', source: '' })} className={sidebarSelect}>
+                  <h3 className={SIDEBAR_HEADING}>{t('filters.country')}</h3>
+                  <select value={f.country} onChange={(e) => setFilters({ country: e.target.value, state: '', city: '', source: '' })} className={SIDEBAR_SELECT}>
                     <option value="">{t('filters.country_all')}</option>
                     {withCurrent(options?.country, f.country).map((o) => <option key={o.value} value={o.value}>{o.label || o.value} ({o.count})</option>)}
                   </select>
                 </div>
                 <div>
-                  <h3 className={sidebarHeading}>{t('filters.state')}</h3>
-                  <select value={f.state} disabled={!f.country} onChange={(e) => setFilters({ state: e.target.value, city: '', source: '' })} className={cn(sidebarSelect, 'disabled:opacity-50')}>
+                  <h3 className={SIDEBAR_HEADING}>{t('filters.state')}</h3>
+                  <select value={f.state} disabled={!f.country} onChange={(e) => setFilters({ state: e.target.value, city: '', source: '' })} className={cn(SIDEBAR_SELECT, 'disabled:opacity-50')}>
                     <option value="">{t('filters.state_all')}</option>
                     {f.country && withCurrent(options?.state, f.state).map((o) => <option key={o.value} value={o.value}>{o.label || o.value} ({o.count})</option>)}
                   </select>
                 </div>
                 <div>
-                  <h3 className={sidebarHeading}>{t('filters.city')}</h3>
-                  <select value={f.city} onChange={(e) => setFilters({ city: e.target.value })} className={sidebarSelect}>
+                  <h3 className={SIDEBAR_HEADING}>{t('filters.city')}</h3>
+                  <select value={f.city} onChange={(e) => setFilters({ city: e.target.value })} className={SIDEBAR_SELECT}>
                     <option value="">{t('filters.city_all')}</option>
                     {withCurrent(options?.city, f.city).map((o) => <option key={o.value} value={o.value}>{o.label || o.value} ({o.count})</option>)}
                   </select>
                 </div>
                 <div>
-                  <h3 className={sidebarHeading}>{t('filters.category')}</h3>
+                  <h3 className={SIDEBAR_HEADING}>{t('filters.category')}</h3>
                   <div className="space-y-1.5 px-1">
                     {withCurrent(options?.category, '', f.categories).map((o) => (
                       <label key={o.value} className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
-                        <input type="checkbox" checked={f.categories.indexOf(o.value) >= 0} onChange={() => toggleCategory(o.value)} className="rounded border-gray-300 text-tuggi-blue focus:ring-tuggi-blue" />
+                        <input type="checkbox" checked={f.categories.indexOf(o.value) >= 0} onChange={() => toggleCategory(o.value)} className={CHECKBOX} />
                         <span className="flex-1 truncate">{categoryLabel(o.value)}</span>
-                        <span className="text-[11px] text-gray-400">{o.count}</span>
+                        <span className="text-[11px] text-gray-500">{o.count}</span>
                       </label>
                     ))}
                   </div>
                 </div>
                 <div>
-                  <h3 className={sidebarHeading}>{t('filters.source')}</h3>
-                  <select value={f.source} onChange={(e) => setFilters({ source: e.target.value })} className={sidebarSelect}>
+                  <h3 className={SIDEBAR_HEADING}>{t('filters.source')}</h3>
+                  <select value={f.source} onChange={(e) => setFilters({ source: e.target.value })} className={SIDEBAR_SELECT}>
                     <option value="">{t('filters.source_all')}</option>
                     {withCurrent(options?.source, f.source).map((o) => (
                       <option key={o.value} value={o.value}>{(o.value === 'manual' ? t('source.manual') : o.label || o.value)} ({o.count})</option>
@@ -286,8 +285,8 @@ function EventosPageContent() {
                   </select>
                 </div>
                 <div>
-                  <h3 className={sidebarHeading}>{t('filters.price')}</h3>
-                  <select value={f.free} onChange={(e) => setFilters({ free: e.target.value as EventPageFilters['free'] })} className={sidebarSelect}>
+                  <h3 className={SIDEBAR_HEADING}>{t('filters.price')}</h3>
+                  <select value={f.free} onChange={(e) => setFilters({ free: e.target.value as EventPageFilters['free'] })} className={SIDEBAR_SELECT}>
                     <option value="all">{t('filters.price_all')}</option>
                     <option value="free">{t('filters.price_free')}</option>
                     <option value="paid">{t('filters.price_paid')}</option>
@@ -295,11 +294,11 @@ function EventosPageContent() {
                 </div>
                 <div className="space-y-2 px-1">
                   <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
-                    <input type="checkbox" checked={f.missingImage} onChange={(e) => setFilters({ missingImage: e.target.checked })} className="rounded border-gray-300 text-tuggi-blue focus:ring-tuggi-blue" />
+                    <input type="checkbox" checked={f.missingImage} onChange={(e) => setFilters({ missingImage: e.target.checked })} className={CHECKBOX} />
                     {t('filters.missing_image')}
                   </label>
                   <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
-                    <input type="checkbox" checked={f.missingTriggerPoints} onChange={(e) => setFilters({ missingTriggerPoints: e.target.checked })} className="rounded border-gray-300 text-tuggi-blue focus:ring-tuggi-blue" />
+                    <input type="checkbox" checked={f.missingTriggerPoints} onChange={(e) => setFilters({ missingTriggerPoints: e.target.checked })} className={CHECKBOX} />
                     {t('filters.missing_trigger_points')}
                   </label>
                 </div>
@@ -309,15 +308,15 @@ function EventosPageContent() {
         </div>
 
         {/* Right Column - Content */}
-        <div className="w-[82%]">
+        <div className={MAIN}>
           {/* Stats Summary Bar */}
-          <div className="bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl rounded-3xl border border-gray-200 dark:border-gray-800 shadow-2xl shadow-black/5 mb-8 sticky top-0 z-30">
-            <div className="p-4 flex items-center justify-between">
+          <div className={TOOLBAR}>
+            <div className={TOOLBAR_ROW}>
               <div className="flex items-center gap-8 pl-2">
                 <div className="flex flex-col">
-                  <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest leading-none mb-1">{t('title')}</span>
+                  <h1 className={TOOLBAR_LABEL}>{t('title')}</h1>
                   <div className="flex items-center gap-2">
-                    <span className="text-2xl font-bold text-gray-900 dark:text-white leading-none">{total}</span>
+                    <span className={TOOLBAR_COUNT}>{total}</span>
                     <div className="w-1.5 h-1.5 rounded-full bg-tuggi-blue animate-pulse" />
                     {isFetching && <Loader2 className="h-4 w-4 animate-spin text-gray-300" />}
                   </div>

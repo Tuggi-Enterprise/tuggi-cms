@@ -39,6 +39,7 @@ import {
   type EngagementGa4Report,
   type EngagementUse,
 } from '@/lib/engagement/report'
+import { REPORT_ICON, REPORT_PAGE, REPORT_TITLE } from '@/components/ui/page-shell'
 
 /** The use of the Details table: the guide (spec §E8 item 1, `?use=` is gone). */
 const DETAIL_USE: EngagementUse = 'trip'
@@ -306,10 +307,10 @@ export function EngagementReport({
   const setFilter = <K extends keyof EngagementFilters>(key: K, value: EngagementFilters[K]) => onFiltersChange({ ...filters, [key]: value })
 
   return (
-    <div className="cms-width p-6 lg:p-8 space-y-6 min-h-screen bg-gray-50 dark:bg-gray-950">
+    <div className={REPORT_PAGE}>
       <div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center">
-          <Activity className="mr-3 h-8 w-8 text-tuggi-purple" aria-hidden="true" />
+        <h1 className={REPORT_TITLE}>
+          <Activity className={REPORT_ICON} aria-hidden="true" />
           {k('title')}
         </h1>
         <p className={DIM}>{k('subtitle')}</p>

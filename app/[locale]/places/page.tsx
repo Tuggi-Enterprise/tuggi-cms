@@ -15,6 +15,7 @@ import { PlaceFormModal } from '@/components/place-management/PlaceFormModal'
 import { derivePartnerPlan, paymentStance, planFactsFromRow } from '@/lib/clients/partner-plan'
 import { PaymentStanceBadge } from '@/components/admin/clients/shared/PaymentStanceBadge'
 import { cn } from '@/lib/utils'
+import { PAGE, PAGE_ROW, SIDEBAR, MAIN, SIDEBAR_PANEL, SIDEBAR_TITLE, CLEAR_FILTERS, SEARCH_INPUT, SIDEBAR_HEADING, SIDEBAR_SELECT, TOOLBAR, TOOLBAR_LABEL, TOOLBAR_COUNT, TOOLBAR_ROW, ICON_BOX } from '@/components/ui/page-shell'
 
 // Map mode is opt-in, so the Google Maps view (POIMapVisualization underneath) stays out of the
 // initial JS of the cards mode this screen opens in.
@@ -37,6 +38,8 @@ type ViewMode = 'cards' | 'list' | 'map'
 export default function LocaisPage() {
   const t = useTranslations('PlaceManagement')
   const tc = useTranslations('Common')
+  // PlaceManagement has no reset label yet; the events one says the same thing.
+  const tEvents = useTranslations('EventManagement')
   const queryClient = useQueryClient()
   const { canEdit } = useCmsUser()
 
@@ -75,10 +78,9 @@ export default function LocaisPage() {
   const openEdit = (id: string) => { setEditingId(id); setModalOpen(true) }
   const clearFilters = () => { setSearch(''); setStatus('all'); setPage(1) }
 
-  const sidebarSelect = 'w-full px-3 py-2.5 bg-gray-50/50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-tuggi-blue transition-all dark:text-white'
   const viewBtn = (active: boolean) => cn(
     'flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all duration-300',
-    active ? 'bg-white dark:bg-gray-800 text-tuggi-blue shadow-md shadow-black/5' : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-200'
+    active ? 'bg-white dark:bg-gray-800 text-tuggi-blue shadow-md shadow-black/5' : 'text-gray-500 hover:text-gray-600 dark:hover:text-gray-200'
   )
   const pagerBtn = 'p-3 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 text-gray-600 dark:text-gray-300 enabled:hover:bg-tuggi-blue enabled:hover:text-white enabled:hover:border-tuggi-blue disabled:opacity-40 transition-all'
 
@@ -151,7 +153,7 @@ export default function LocaisPage() {
                 )}
               </div>
             )}
-            <div className="mt-4 pt-3 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between text-[11px] text-gray-400">
+            <div className="mt-4 pt-3 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between text-[11px] text-gray-500">
               <span>{t('content_summary', { desc: pl.description_count, tp: pl.trigger_point_count })}</span>
               {pl.has_hours && <span>{t('badges.hours')}</span>}
             </div>
@@ -170,7 +172,7 @@ export default function LocaisPage() {
                 <span className="truncate">{location}</span>
               </div>
             </div>
-            <span className="hidden md:inline text-[11px] text-gray-400 flex-shrink-0">{t('content_summary', { desc: pl.description_count, tp: pl.trigger_point_count })}</span>
+            <span className="hidden md:inline text-[11px] text-gray-500 flex-shrink-0">{t('content_summary', { desc: pl.description_count, tp: pl.trigger_point_count })}</span>
             {stance && <div className="flex-shrink-0"><PaymentStanceBadge stance={stance} /></div>}
             <div className="flex-shrink-0">{statusPill}</div>
           </div>
@@ -180,19 +182,19 @@ export default function LocaisPage() {
   }
 
   return (
-    <div className="cms-width min-h-screen bg-gray-50 dark:bg-gray-950 p-6 lg:p-8 flex flex-col">
-      <div className="flex gap-8 flex-1 pt-6">
+    <div className={PAGE}>
+      <div className={PAGE_ROW}>
         {/* Left Column - Filters Sidebar */}
-        <div className="w-[18%] flex-shrink-0">
-          <div className="bg-white/70 dark:bg-gray-900/70 backdrop-blur-xl rounded-3xl border border-gray-200 dark:border-gray-800 shadow-2xl shadow-black/5 sticky top-24">
+        <div className={SIDEBAR}>
+          <div className={SIDEBAR_PANEL}>
             <div className="p-6">
               <div className="flex items-center justify-between mb-6">
                 <div className="flex items-center gap-3">
-                  <div className="p-2 bg-tuggi-blue/10 rounded-xl"><Filter className="h-5 w-5 text-tuggi-blue" /></div>
-                  <h2 className="text-xl font-semibold text-gray-900 dark:text-white tracking-tight">{t('filters.title')}</h2>
+                  <div className={ICON_BOX}><Filter className="h-5 w-5 text-tuggi-blue" /></div>
+                  <h2 className={SIDEBAR_TITLE}>{t('filters.title')}</h2>
                 </div>
                 {hasActiveFilters && (
-                  <button onClick={clearFilters} className="p-2 text-gray-400 hover:text-tuggi-blue hover:bg-tuggi-blue/5 rounded-lg transition-all">
+                  <button onClick={clearFilters} title={tEvents('filters.clear')} aria-label={tEvents('filters.clear')} className={CLEAR_FILTERS}>
                     <RotateCcw className="h-4 w-4" />
                   </button>
                 )}
@@ -208,15 +210,15 @@ export default function LocaisPage() {
                     placeholder={t('search_placeholder')}
                     value={search}
                     onChange={(e) => { setSearch(e.target.value); setPage(1) }}
-                    className="w-full pl-10 pr-4 py-3 bg-gray-50/50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl text-sm focus:ring-2 focus:ring-tuggi-blue focus:border-transparent transition-all outline-none dark:text-white"
+                    className={SEARCH_INPUT}
                   />
                 </div>
               </div>
 
               <div className="space-y-5">
                 <div>
-                  <h3 className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-3 px-1">{t('columns.status')}</h3>
-                  <select value={status} onChange={(e) => { setStatus(e.target.value as any); setPage(1) }} className={sidebarSelect}>
+                  <h3 className={SIDEBAR_HEADING}>{t('columns.status')}</h3>
+                  <select value={status} onChange={(e) => { setStatus(e.target.value as any); setPage(1) }} className={SIDEBAR_SELECT}>
                     <option value="all">{t('filters.status_all')}</option>
                     <option value="approved">{t('filters.status_approved')}</option>
                     <option value="pending">{t('filters.status_pending')}</option>
@@ -228,15 +230,15 @@ export default function LocaisPage() {
         </div>
 
         {/* Right Column - Content */}
-        <div className="w-[82%]">
+        <div className={MAIN}>
           {/* Stats Summary Bar */}
-          <div className="bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl rounded-3xl border border-gray-200 dark:border-gray-800 shadow-2xl shadow-black/5 mb-8 sticky top-0 z-30">
-            <div className="p-4 flex items-center justify-between">
+          <div className={TOOLBAR}>
+            <div className={TOOLBAR_ROW}>
               <div className="flex items-center gap-8 pl-2">
                 <div className="flex flex-col">
-                  <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest leading-none mb-1">{t('title')}</span>
+                  <h1 className={TOOLBAR_LABEL}>{t('title')}</h1>
                   <div className="flex items-center gap-2">
-                    <span className="text-2xl font-bold text-gray-900 dark:text-white leading-none">{totalCount}</span>
+                    <span className={TOOLBAR_COUNT}>{totalCount}</span>
                     <div className="w-1.5 h-1.5 rounded-full bg-tuggi-blue animate-pulse" />
                     {isFetching && <Loader2 className="h-4 w-4 animate-spin text-gray-300" />}
                   </div>

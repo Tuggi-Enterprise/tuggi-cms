@@ -8,11 +8,20 @@
  *                            (um mapa com toggle Triggers|Boundary — boundary embutido)
  * As abas de POI leem tudo de POIModalContext, alimentado por useEntityModalContext
  * (keyed por attraction_id). Boundary/TP só aparecem em modo edição (precisam do id).
+ *
+ * The frame is the record drawer of padrao-paginas-cms §2 (#1320 lote 8): `RecordShell`,
+ * `RecordTabs` and `useDialogShell` (Escape, focus, the page behind locked). Opened over the
+ * client record (the place under Parceria), one Escape closes only this drawer.
  */
 import { useEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
-import { X, Info, Target, Save, Loader2, FileText, Volume2, Link2, MapPin } from 'lucide-react'
+import { Info, Target, Save, Loader2, FileText, Volume2, Link2, MapPin } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { DRAWER_OVERLAY, DRAWER_PANEL, SAVE_ACTION, SECONDARY_ACTION } from '@/components/ui/page-shell'
+import { RecordShell } from '@/components/admin/clients/shared/RecordShell'
+import { RecordTabs, type RecordTab } from '@/components/admin/clients/shared/RecordTabs'
+import { useDialogShell } from '@/lib/hooks/use-dialog-shell'
+import { useIsDesktop } from '@/lib/hooks/use-media-query'
 import { POIModalProvider } from '@/components/poi-management/POIModalContext'
 import { TriggerPointsTab } from '@/components/poi-management/tabs/TriggerPointsTab'
 import { DescriptionTab } from '@/components/poi-management/tabs/DescriptionTab'
@@ -96,10 +105,17 @@ export function EntityManagementDrawer({
   }, [isOpen, loading, initialTab, hasCoordinate])
 
   const ctx = useEntityModalContext({ entityId, name, coordinates, canEdit, onClose, invalidate })
+  const closeRef = useDialogShell(isOpen, onClose) as React.RefObject<HTMLButtonElement | null>
+  /**
+   * The rail footer (publication) sits at the bottom of the tab rail on a monitor. Below `lg` the rail is a strip with no footer, so the same block
+   * goes under the details form instead, rendered once: `PlaceDeleteControl` inside it carries an
+   * id and its own state.
+   */
+  const isDesktop = useIsDesktop()
 
   if (!isOpen) return null
 
-  const tabs: { id: Tab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  const tabs: RecordTab<Tab>[] = [
     { id: 'details', label: t('tabs.details'), icon: Info },
     ...(isEdit ? [
       { id: 'description' as Tab, label: t('tabs.description'), icon: FileText },
@@ -108,58 +124,46 @@ export function EntityManagementDrawer({
     ] : []),
   ]
 
+  const showPublishing = !!sidebarFooter && activeTab === 'details'
+  const railFooter = showPublishing ? sidebarFooter : null
+
   return (
-    <div className="fixed inset-0 z-[100] flex justify-end bg-black/50 backdrop-blur-sm" onClick={onClose}>
-      <div
-        className="w-[85vw] bg-white dark:bg-gray-900 h-full flex flex-col shadow-2xl animate-in slide-in-from-right duration-300"
-        onClick={(e) => e.stopPropagation()}
+    <div
+      className={DRAWER_OVERLAY}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <RecordShell
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="entity-drawer-title"
+        className={DRAWER_PANEL}
+        icon={<HeaderIcon className="h-5 w-5 text-tuggi-blue" />}
+        title={title}
+        titleId="entity-drawer-title"
+        closeLabel={tc('actions.cancel')}
+        onClose={onClose}
+        closeRef={closeRef}
       >
-        {/* Header */}
-        <header className="px-8 py-5 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between bg-white/80 dark:bg-gray-900/80 backdrop-blur-md z-30">
-          <div className="flex items-center gap-4">
-            <div className="p-3 bg-tuggi-blue/10 rounded-2xl"><HeaderIcon className="h-6 w-6 text-tuggi-blue" /></div>
-            <h2 className="text-2xl font-extrabold text-gray-900 dark:text-white tracking-tight">{title}</h2>
-          </div>
-          <button onClick={onClose} className="p-3 text-gray-400 hover:text-tuggi-blue hover:bg-tuggi-blue/5 rounded-2xl transition-all">
-            <X className="h-6 w-6" />
-          </button>
-        </header>
+        <RecordTabs
+          tabs={tabs}
+          active={activeTab}
+          onSelect={setActiveTab}
+          heading={t('sidebar.navigation')}
+          footer={isDesktop ? railFooter : null}
+        />
 
-        {/* Body */}
-        <div className="flex overflow-hidden flex-1">
-          {/* Tab nav */}
-          <aside className="w-72 flex-shrink-0 border-r border-gray-100 dark:border-gray-800 p-6 flex flex-col gap-2 bg-gray-50/50 dark:bg-gray-950/30">
-            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest px-3 mb-1">{t('sidebar.navigation')}</span>
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={cn(
-                  'flex items-center gap-3 px-4 py-3 rounded-2xl font-bold text-sm transition-all duration-300 text-left w-full',
-                  activeTab === tab.id
-                    ? 'bg-tuggi-blue text-white'
-                    : 'text-gray-500 dark:text-gray-400 hover:text-tuggi-blue hover:bg-tuggi-blue/5'
-                )}
-              >
-                <tab.icon className={cn('h-5 w-5', activeTab === tab.id && 'animate-pulse')} />
-                {tab.label}
-              </button>
-            ))}
-            {!isEdit && (
-              <p className="text-[11px] text-gray-400 px-3 mt-3 leading-relaxed">{t('validation.location_required')}</p>
-            )}
-            {sidebarFooter && activeTab === 'details' && (
-              <div className="mt-auto">{sidebarFooter}</div>
-            )}
-          </aside>
-
-          {/* Content */}
-          <main className="flex-1 bg-white dark:bg-gray-900 overflow-y-auto">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <main className="flex-1 overflow-y-auto">
             {activeTab === 'details' && (
               loading ? (
                 <div className="flex items-center justify-center py-24"><Loader2 className="w-8 h-8 animate-spin text-tuggi-blue" /></div>
               ) : (
-                <div className="p-8 space-y-6">{children}</div>
+                <div className="p-4 lg:p-8 space-y-6">
+                  {children}
+                  {!isDesktop && railFooter ? <div className="space-y-3">{railFooter}</div> : null}
+                </div>
               )
             )}
             {activeTab === 'description' && (
@@ -178,31 +182,27 @@ export function EntityManagementDrawer({
                  local recém-criado pela aprovação do parceiro — e sem mapa nenhum. A aba continua
                  clicável, e o botão leva ao único lugar que grava a coordenada. */
               !hasCoordinate && tabNeedsCoordinate('trigger-points') ? (
-                <div className="p-8">
+                <div className="p-4 lg:p-8">
                   <div className="max-w-xl mx-auto text-center py-16">
                     <div className="inline-flex p-4 bg-tuggi-blue/10 rounded-2xl mb-5">
                       <MapPin className="h-8 w-8 text-tuggi-blue" />
                     </div>
                     <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2">{t('coordinate_required.title')}</h3>
-                    <p className="text-sm text-gray-500 leading-relaxed">{t('coordinate_required.body')}</p>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('details')}
-                      className="mt-6 inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded-xl text-white bg-tuggi-blue hover:bg-tuggi-blue/90 shadow-lg shadow-tuggi-blue/20 transition-all"
-                    >
+                    <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed">{t('coordinate_required.body')}</p>
+                    <button type="button" onClick={() => setActiveTab('details')} className={cn('mt-6', SAVE_ACTION)}>
                       <Info className="h-4 w-4" />
                       {t('coordinate_required.action')}
                     </button>
                   </div>
                 </div>
               ) : venueLinked ? (
-                <div className="p-8">
+                <div className="p-4 lg:p-8">
                   <div className="max-w-xl mx-auto text-center py-16">
                     <div className="inline-flex p-4 bg-amber-100 dark:bg-amber-900/20 rounded-2xl mb-5">
                       <Link2 className="h-8 w-8 text-amber-600 dark:text-amber-400" />
                     </div>
                     <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2">{t('trigger_disabled.title')}</h3>
-                    <p className="text-sm text-gray-500 leading-relaxed">{t('trigger_disabled.body', { venue: venueName || '—' })}</p>
+                    <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed">{t('trigger_disabled.body', { venue: venueName || '—' })}</p>
                   </div>
                 </div>
               ) : (
@@ -210,27 +210,30 @@ export function EntityManagementDrawer({
               )
             )}
           </main>
-        </div>
 
-        {/* Footer (Details only — as demais abas têm seus próprios botões de salvar) */}
-        {activeTab === 'details' && (
-          <footer className="px-8 py-5 border-t border-gray-100 dark:border-gray-800 flex justify-end gap-3">
-            <button onClick={onClose} className="px-4 py-2 border border-gray-300 dark:border-gray-600 text-sm font-medium rounded-xl text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
-              {tc('actions.cancel')}
-            </button>
-            {canEdit && (
-              <button
-                onClick={onSave}
-                disabled={saving}
-                className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold rounded-xl text-white bg-tuggi-blue hover:bg-tuggi-blue/90 shadow-lg shadow-tuggi-blue/20 disabled:opacity-50 transition-all"
-              >
-                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                {saving ? tc('actions.saving') : (isEdit ? tc('actions.save') : tc('actions.create'))}
-              </button>
-            )}
-          </footer>
-        )}
-      </div>
+          {/* Footer (Details only, the other tabs save on their own). The state of the record
+              sits on the left in a polite live region, beside the button it is about (padrao
+              §2, Salvar; #1320): on a new record, that it needs a location on the map. */}
+          {activeTab === 'details' && (
+            <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 px-4 py-4 dark:border-gray-800 lg:px-8 lg:py-5">
+              <p aria-live="polite" className="min-w-0 flex-1 text-xs text-gray-500 dark:text-gray-400">
+                {!isEdit ? t('validation.location_required') : null}
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <button type="button" onClick={onClose} className={SECONDARY_ACTION}>
+                  {tc('actions.cancel')}
+                </button>
+                {canEdit && (
+                  <button type="button" onClick={onSave} disabled={saving} className={SAVE_ACTION}>
+                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                    {saving ? tc('actions.saving') : (isEdit ? tc('actions.save') : tc('actions.create'))}
+                  </button>
+                )}
+              </div>
+            </footer>
+          )}
+        </div>
+      </RecordShell>
     </div>
   )
 }

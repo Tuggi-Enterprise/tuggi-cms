@@ -25,11 +25,13 @@ import {
 } from './fcm-errors.ts';
 import {
   emptyGateTally,
+  parsePushCampaign,
   parsePushKind,
   PUSH_KINDS,
   pushGateRequest,
   readActiveWindowDays,
   sendThroughPushGate,
+  type PushCampaignSend,
   type PushGateOutcome,
   type PushKind,
 } from './push-gate.ts';
@@ -113,6 +115,53 @@ const PUSH_GATE_UNAVAILABLE = 'PUSH_GATE_UNAVAILABLE';
 function deliveryErrorOf(codes: string[]): string {
   const clean = new Set(codes.map((c) => (/^[A-Z_]{1,64}$/.test(c) ? c : 'UNKNOWN')));
   return [...clean].sort().join(',') || 'UNKNOWN';
+}
+
+// The FCM v1 message of one notification, for every platform. Pure, so a test reads it.
+//
+// `notification.silent` (#1264, BR-COMUNICACAO-026 item 3.b): no sound and no vibration. Android
+// takes `notification.androidChannelId`, a channel the app creates with IMPORTANCE_LOW ("Makes
+// no sound", developer.android.com, Create and manage notification channels), and no `sound`
+// key. iOS takes `interruption-level: passive`, which Apple documents as "The system adds the
+// notification to the notification list without lighting up the screen or playing a sound"
+// (UNNotificationInterruptionLevel.passive), and no `sound` key either.
+export function buildFcmMessage(notification: any, priority: string, ttl: number) {
+  const silent = notification.silent === true;
+  return {
+    notification: {
+      title: notification.title,
+      body: notification.body,
+      ...(notification.imageUrl && { image: notification.imageUrl }),
+    },
+    // Coerced, because FCM's data map takes strings only — see `stringifyData`.
+    data: stringifyData(notification.data),
+    android: {
+      priority: priority === 'high' ? 'high' : 'normal',
+      ttl: `${ttl}s`,
+      notification: {
+        ...(silent ? {} : { sound: 'default' }),
+        ...(typeof notification.androidChannelId === 'string' && { channel_id: notification.androidChannelId }),
+        ...(notification.badge !== undefined && { notificationCount: notification.badge }),
+      },
+    },
+    apns: {
+      headers: { 
+        'apns-priority': priority === 'high' ? '10' : '5',
+        'apns-push-type': 'alert'
+      },
+      payload: {
+        aps: {
+          alert: {
+            title: notification.title,
+            body: notification.body,
+          },
+          'mutable-content': 1,
+          ...(silent ? { 'interruption-level': 'passive' } : { sound: 'default' }),
+          ...(notification.badge !== undefined && { badge: notification.badge }),
+        },
+      },
+    },
+  };
 }
 
 /** What `/send` answers: the HTTP status and the JSON body, the same for both callers. */
@@ -228,44 +277,6 @@ export function createPushSender(supabase: any, requestId: string) {
     return data.access_token;
   };
 
-  // Helper: Construct Multi-platform Message
-  const constructMessage = (notification: any, priority: string, ttl: number) => {
-    return {
-      notification: {
-        title: notification.title,
-        body: notification.body,
-        ...(notification.imageUrl && { image: notification.imageUrl }),
-      },
-      // Coerced, because FCM's data map takes strings only — see `stringifyData`.
-      data: stringifyData(notification.data),
-      android: {
-        priority: priority === 'high' ? 'high' : 'normal',
-        ttl: `${ttl}s`,
-        notification: {
-          sound: 'default',
-          ...(notification.badge !== undefined && { notificationCount: notification.badge }),
-        },
-      },
-      apns: {
-        headers: { 
-          'apns-priority': priority === 'high' ? '10' : '5',
-          'apns-push-type': 'alert'
-        },
-        payload: {
-          aps: {
-            alert: {
-              title: notification.title,
-              body: notification.body,
-            },
-            'mutable-content': 1,
-            sound: 'default',
-            ...(notification.badge !== undefined && { badge: notification.badge }),
-          },
-        },
-      },
-    };
-  };
-
   // One OAuth exchange per run. The gated send calls `sendNotification` once per person, and a
   // token exchange per person would cost one Google round trip for each of them.
   let accessTokenPromise: Promise<string> | null = null;
@@ -299,7 +310,7 @@ export function createPushSender(supabase: any, requestId: string) {
       // routes turn it into a non-2xx so the caller does not record a send.
       aborted: null as string | null,
     };
-    const baseMessage = constructMessage(notification, priority, ttl);
+    const baseMessage = buildFcmMessage(notification, priority, ttl);
 
     // A payload FCM rejects fails EVERY token with the same INVALID_ARGUMENT,
     // so the loop has to be able to stop itself instead of hammering FCM with
@@ -460,10 +471,11 @@ export function createPushSender(supabase: any, requestId: string) {
   };
 
   /**
-   * BR-COMUNICACAO-019 items 4, 5 and 9 (#955): the push goes person by person through
-   * `sendThroughPushGate`, so the cap counts people and `record_push_sent` follows what the
-   * provider accepted for that person. `kind = null` is the partner push, which the rule does
-   * not reach ("Não se aplica a: push ao parceiro").
+   * BR-COMUNICACAO-019 items 2, 5 and 9 (#955, epic #1312): the push goes person by person through
+   * `sendThroughPushGate`, so "using the app", consent and quiet hours are asked per person and
+   * `record_campaign_send` (and `record_push_sent` for the podium) follows what the provider
+   * accepted for that person. `kind = null` is the
+   * partner push, which the rule does not reach ("Não se aplica a: push ao parceiro").
    *
    * `persistInbox`: the inbox row is written only after the gate said yes, because the inbox
    * mirrors the pushes that left; a piece the gate held back goes to the opening notice
@@ -497,6 +509,7 @@ export function createPushSender(supabase: any, requestId: string) {
   };
 
   const driveRpc = supabase.schema('drive');
+  /** `active_window_days`, read once per sender and only when a kind needs "using the app". */
   let activeWindowDays: number | null | undefined;
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -517,6 +530,8 @@ export function createPushSender(supabase: any, requestId: string) {
        * marked by the gate's answer as a row written before the gate is.
        */
       inboxRowId?: string;
+      /** The campaign of the push, recorded per person after the gate said `sent` (epic #1312). */
+      campaign?: PushCampaignSend | null;
     }
   ) => {
     const ids = [...new Set((Array.isArray(userIds) ? userIds : []).filter((id) => typeof id === 'string' && UUID_RE.test(id)))];
@@ -526,9 +541,10 @@ export function createPushSender(supabase: any, requestId: string) {
     const stats = { success: 0, failure: 0, errors: [] as string[], aborted: null as string | null };
     let tokenCount = 0;
     let unrecorded = 0;
+    let unlogged = 0;
     if (ids.length === 0) return { stats, tally, tokenCount };
 
-    if (kind && PUSH_KINDS[kind].requiresActive && activeWindowDays === undefined) {
+    if (kind && PUSH_KINDS[kind].requiresActive === true && activeWindowDays === undefined) {
       activeWindowDays = await readActiveWindowDays(driveRpc);
     }
 
@@ -632,9 +648,9 @@ export function createPushSender(supabase: any, requestId: string) {
           : inboxBeforeGate ? await persistInboxRow(uid) : undefined;
         const result = await sendThroughPushGate(
           driveRpc,
-          pushGateRequest(uid, kind),
-          activeWindowDays ?? null,
-          () => deliverTo(uid, writtenInboxId)
+          pushGateRequest(uid, kind, activeWindowDays ?? null),
+          () => deliverTo(uid, writtenInboxId),
+          opts.campaign ?? null
         );
         tally[result.outcome] += 1;
         // `deliverTo` never ran for these outcomes, so the row written before the gate says why.
@@ -645,15 +661,18 @@ export function createPushSender(supabase: any, requestId: string) {
             await recordDeliveryFailure(writtenInboxId, [PUSH_GATE_UNAVAILABLE]);
           }
         }
-        if (result.outcome === 'sent' && !result.recorded) unrecorded += 1;
+        if (result.campaignRecorded === false) unrecorded += 1;
+        if (result.sendLogged === false) unlogged += 1;
       }));
     }
 
-    // Counts only, never an id (BR-USUARIO-043). `denied` is consent, cap or quiet hours: the
-    // SQL answers a boolean (BR-COMUNICACAO-019 item 6 wants the reason; asked of `data` on #955).
+    // Counts only, never an id (BR-USUARIO-043). `denied` is consent or quiet hours: the SQL answers
+    // a boolean. `unrecorded`: sent pushes of a campaign that `record_campaign_send` did not keep.
+    // `unlogged`: sent podiums that `record_push_sent` did not keep, so the summary may also leave.
     console.log(
       `[${requestId}] 🚦 push gate kind=${kind ?? 'partner'} ${JSON.stringify(tally)}` +
-      (unrecorded > 0 ? ` unrecorded=${unrecorded}` : '')
+      (unrecorded > 0 ? ` unrecorded=${unrecorded}` : '') +
+      (unlogged > 0 ? ` unlogged=${unlogged}` : '')
     );
     if (tally.gate_missing > 0) {
       console.warn(
@@ -702,20 +721,30 @@ export function createPushSender(supabase: any, requestId: string) {
     const localizedLangs = localized ? Object.keys(localized) : [];
 
     // BR-COMUNICACAO-019 item 9 (#955): a push that does not pass the gate is a defect. A topic
-    // reaches whoever subscribed with nobody counted, and a broadcast without its inbox has no
-    // list of people to count — both are refused instead of sent around the cap.
+    // reaches whoever subscribed with nobody asked, and a broadcast without its inbox has no list
+    // of people to ask — both are refused instead of sent around the gate.
     const refuse = (error: string, message: string): PushSendAnswer =>
       ({ status: 400, body: { success: false, error, message, requestId } });
     if (type === 'topic') {
-      return refuse('TOPIC_NOT_GATED', 'A topic send cannot pass the per-person push cap.');
+      return refuse('TOPIC_NOT_GATED', 'A topic send cannot pass the per-person push gate.');
     }
     if (type === 'broadcast' && body.persist === false) {
-      return refuse('BROADCAST_NEEDS_INBOX', 'A broadcast is capped person by person through its inbox rows.');
+      return refuse('BROADCAST_NEEDS_INBOX', 'A broadcast is gated person by person through its inbox rows.');
     }
     let userKind: PushKind | null = null;
+    let campaign: PushCampaignSend | null = null;
     if (type === 'user' && !isPartnerTemplate) {
       userKind = body.push_kind === undefined ? 'cms_direct' : parsePushKind(body.push_kind);
       if (!userKind) return refuse('INVALID_PUSH_KIND', 'push_kind is not a known kind.');
+      // Epic #1312: the campaign whose text this is, `{ campaign_id, variant, language }`, recorded after the
+      // gate said `sent`. A malformed one is refused rather than sent unrecorded, and a CMS campaign
+      // without one would escape its own limit per person.
+      if (body.campaign !== undefined) {
+        campaign = parsePushCampaign(body.campaign);
+        if (!campaign) return refuse('INVALID_CAMPAIGN', 'campaign must be { campaign_id, variant, language }.');
+      } else if (userKind === 'cms_campaign') {
+        return refuse('CAMPAIGN_REQUIRED', 'A cms_campaign push names its campaign.');
+      }
     }
     // BR-COMUNICACAO-019 3.r.2 (#1182): once in a life is the row's unique index. A welcome sent
     // over HTTP would write no row of its own to be refused by it, and push a second time.
@@ -829,6 +858,7 @@ export function createPushSender(supabase: any, requestId: string) {
         deeplink,
         skipWithoutDevice: false,
         inboxRowId: internal?.inboxRowId,
+        campaign,
       });
       stats = sent.stats;
       gateTally = sent.tally;

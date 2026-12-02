@@ -68,8 +68,10 @@ import {
   Gift,
   Hourglass,
   Inbox,
+  MessageSquarePlus,
   Handshake,
   LayoutDashboard,
+  ListOrdered,
   Mail,
   Map,
   Megaphone,
@@ -80,12 +82,12 @@ import {
   Smartphone,
   Share2,
   ShieldAlert,
+  Signpost,
   Store,
   Target,
   ThumbsDown,
   Trophy,
   Flag,
-  Upload,
   UserCog,
   Users,
   Volume2,
@@ -169,6 +171,8 @@ function catalogue(): { basic: NavEntry[]; modules: NavEntry[] } {
               item('/dashboard/reports/catalog', 'catalog', Database),
               item('/dashboard/reports/geography', 'geography', MapPin),
               item('/dashboard/reports/acquisition', 'acquisition', BarChart3),
+              // Where each install came from, by week (#1373): read right after Acquisition.
+              item('/dashboard/reports/install-origin', 'install_origin', Signpost),
               // From install to purchase, by month (#1068): read right after where they came from.
               item('/dashboard/reports/engagement', 'engagement', Activity),
               // Gross revenue of the store purchases, month by month (#1157): read right after conversion.
@@ -183,7 +187,7 @@ function catalogue(): { basic: NavEntry[]; modules: NavEntry[] } {
               // Quem iniciou, está em andamento e concluiu cada roteiro (#794).
               item('/dashboard/reports/route-progress', 'route_progress', Flag),
               // Who received and who opened each push (#1051). `Bell`, not the `BellRing` of
-              // the weekly push: one configures, the other reads.
+              // the push campaigns: one configures, the other reads.
               item('/dashboard/reports/push', 'push_results', Bell),
             ],
           },
@@ -204,21 +208,17 @@ function catalogue(): { basic: NavEntry[]; modules: NavEntry[] } {
               item('/events', 'events', CalendarDays),
               item('/places', 'places', Store),
               item('/routes', 'custom_routes', Route),
+              // Who brings content (#1347, BR-ROTA-011 item 5): admin, next to the routes, no prize.
+              item('/admin/contribution-ranking', 'contribution_ranking', ListOrdered),
               // The approval of user route versions (#1106, BR-ROTA-006 item 3): admin, under /admin.
               item('/admin/route-review', 'route_review', Inbox),
+              // The suggestions for a POI that already exists (#1336, BR-ROTA-010 item 3): admin, next to it.
+              item('/admin/poi-suggestions', 'poi_suggestions', MessageSquarePlus),
               // Direções e avisos: os clipes que não pertencem a nenhum POI. Saiu de `Admin`
               // porque é conteúdo, não administração — o comentário antigo já dizia isso.
               item('/dashboard/system-audio', 'system_audio', Volume2),
               // Os votos dos turistas nas histórias (#950, BR-CONTEUDO-009 item 5): o que corrigir no texto.
               item('/admin/story-feedback', 'story_feedback', ThumbsDown),
-            ],
-          },
-          {
-            labelKey: 'section_ingest',
-            items: [
-              item('/osm-importer', 'osm_importer', Database),
-              item('/poi-importer', 'poi_fetching', Upload),
-              item('/poi-processing', 'poi_migration', Database),
             ],
           },
           {
@@ -254,8 +254,8 @@ function catalogue(): { basic: NavEntry[]; modules: NavEntry[] } {
             items: [
               item('/dashboard/marketing/newsletter', 'newsletter', Mail),
               item('/dashboard/marketing/notifications', 'notifications', Bell),
-              // The weekly push (#1047), next to the one-off push, where the operator looks for push.
-              item('/admin/weekly-push', 'weekly_push', BellRing),
+              // Every automatic push is a campaign (#1318, BR-COMUNICACAO-019 item 12), next to the one-off push.
+              item('/admin/push-campaigns', 'push_campaigns', BellRing),
               // The planned trip and its reminder (#1233): panel, switches, numbers, secrets and sends.
               item('/admin/trip-reminder', 'trip_reminder', CalendarClock),
               // The campaigns of the app (#1192): carousel, launch sheet and Explore card, on and off without a release.

@@ -3,15 +3,16 @@
  * the `/route-revision` path of `firebase-push-notification`. BR-ROTA-006 item 3. Copy:
  * `docs/design/copy/diario-estado-erro-e-push-2026-11.md` §6; contract `docs/contracts/notificacoes.md` §17.
  *
- * The module gets a fake client (rows by table) and a fake `send`. The handler test proves the
- * path refuses a bad id before any read.
+ * The module gets a fake client (rows by table), a fake `drive` (the campaign bundle, epic #1312,
+ * #1316) and a fake `send`. The texts are the campaign's; the ones below are test fixtures. The
+ * handler test proves the path refuses a bad id before any read.
  */
 import { assert, assertEquals } from './assert.ts';
 import { loadHandler, request } from './harness.ts';
-import { PUSH_KINDS } from '../_shared/push-gate.ts';
+import { type DriveRpc, PUSH_KINDS } from '../_shared/push-gate.ts';
+import { bundleAnswer, bundleOf, CAMPAIGN_ID, forms } from './fakes/campaign-bundle.ts';
 import {
   ROUTE_NAME_MAX,
-  ROUTE_REVISION_PUSH_COPY,
   type RouteRevisionDb,
   type RouteRevisionDeps,
   type RouteRevisionQuery,
@@ -36,12 +37,16 @@ interface Rows {
   language: unknown;
   /** A table whose read answers this error. */
   failing?: string;
+  /** The code the Correio insert answers. */
+  insertError?: string;
 }
 
-function fakeDb(rows: Rows, reads: string[]): RouteRevisionDb {
+function fakeDb(rows: Rows, reads: string[], inserts: Array<Record<string, unknown>> = []): RouteRevisionDb {
   const query = (schema: string, table: string): RouteRevisionQuery => {
     const filters: Array<[string, string, unknown]> = [];
+    let inserting = false;
     const answer = (): Answer => {
+      if (inserting) return rows.insertError ? { data: null, error: { code: rows.insertError } } : { data: null, error: null };
       reads.push(`${schema}.${table} ${JSON.stringify(filters)}`);
       if (rows.failing === table) return { data: null, error: { code: '57014' } };
       if (table === 'custom_route_revisions') {
@@ -54,6 +59,7 @@ function fakeDb(rows: Rows, reads: string[]): RouteRevisionDb {
     };
     const q: RouteRevisionQuery = {
       select: () => q,
+      insert: (values) => (inserting = true, reads.push(`insert ${schema}.${table}`), inserts.push(values), q),
       eq: (col, value) => (filters.push(['eq', col, value]), q),
       neq: (col, value) => (filters.push(['neq', col, value]), q),
       limit: () => q,
@@ -75,56 +81,101 @@ function rowsOf(over: Partial<Rows> = {}): Rows {
   };
 }
 
+const TEXTS = {
+  approved: {
+    pt: forms('Seu roteiro foi aprovado', '“{{name}}” já está no ar, com uma imagem pronta para compartilhar.'),
+    en: forms('Your route was approved', '“{{name}}” is live.'),
+  },
+  approved_edit: { de: forms('Deine Änderung ist freigegeben', '„{{name}}“ ist online.'), en: forms('Your edit was approved', '“{{name}}” is live.') },
+  rejected: { fr: forms('Ton itinéraire est à revoir', 'Ouvre «\u00a0{{name}}\u00a0» pour voir quoi changer et le renvoyer.'), en: forms('Your route needs changes', 'Open “{{name}}”.') },
+  rejected_edit: { en: forms('Your edit needs changes', '“{{name}}” stays as it was.') },
+};
+
 function gateAnswer(outcome: string, status = 200) {
   return { status, body: { success: true, gate: { [outcome]: 1 } } };
 }
 
-function run(rows: Rows, reply: () => Promise<{ status: number; body: unknown }> = async () => gateAnswer('sent')) {
+function run(
+  rows: Rows,
+  reply: () => Promise<{ status: number; body: unknown }> = async () => gateAnswer('sent'),
+  bundle: Answer = bundleAnswer(bundleOf('route_revision', TEXTS)),
+) {
   const sends: Array<Record<string, unknown>> = [];
   const logs: string[] = [];
   const reads: string[] = [];
+  const inserts: Array<Record<string, unknown>> = [];
+  const drive: DriveRpc = {
+    rpc: (fn, args) => {
+      reads.push(`rpc:${fn} ${JSON.stringify(args)}`);
+      return Promise.resolve(fn === 'push_campaign_bundle' ? bundle : { data: null, error: { code: 'unexpected' } });
+    },
+  };
   const deps: RouteRevisionDeps = {
-    db: fakeDb(rows, reads),
+    db: fakeDb(rows, reads, inserts),
+    drive,
     send: async (body) => {
       sends.push(body);
       return await reply();
     },
     log: (line) => logs.push(line),
   };
-  return { deps, sends, logs, reads };
+  return { deps, sends, logs, reads, inserts };
 }
 
 const notification = (body: Record<string, unknown>) =>
   body.notification as { title: string; body: string; data: Record<string, string> };
 
-// ---- the copy: §6 ----
+// ---- the campaign (epic #1312, #1316) ----
 
-Deno.test('BR-ROTA-006 item 3, §6: four pieces in six languages, title up to 40 and body up to 110 with a 40-character name', () => {
-  assertEquals(Object.keys(ROUTE_REVISION_PUSH_COPY).sort(), ['de', 'en', 'es', 'fr', 'it', 'pt']);
-  assertEquals([...NAME_40].length, ROUTE_NAME_MAX);
-  for (const [lang, pieces] of Object.entries(ROUTE_REVISION_PUSH_COPY)) {
-    assertEquals(Object.keys(pieces).sort(), ['approved', 'approved_edit', 'rejected', 'rejected_edit'], lang);
-    for (const [piece, copy] of Object.entries(pieces)) {
-      const body = copy.body.replace('{{name}}', NAME_40);
-      assert(copy.body.includes('{{name}}'), `${lang}.${piece} has the name`);
-      assert(copy.title.length <= 40, `${lang}.${piece} title ${copy.title.length}`);
-      assert(body.length <= 110, `${lang}.${piece} body ${body.length}`);
-    }
-  }
+Deno.test('BR-ROTA-006 item 3 (#1316): the text is the campaign variant of the decision, with {{name}}, and the send names the campaign', async () => {
+  const { deps, sends, reads } = run(rowsOf());
+  assertEquals(await runRouteRevisionPush(deps, REVISION), 'sent');
+  assert(reads.includes('rpc:push_campaign_bundle {"p_push_kind":"route_revision"}'), reads.join('\n'));
+  assertEquals(sends[0].campaign, { campaign_id: CAMPAIGN_ID, variant: 'approved', language: 'pt' });
 });
 
-Deno.test('BR-ROTA-006 item 3: no dash, no "soon", no deadline in days or hours', () => {
-  const soon = /em breve|soon|pronto|bientôt|presto|\bbald\b/i;
-  const deadline = /\d|\b(dia|dias|day|days|día|días|jour|jours|giorno|giorni|Tag|Tagen|hora|horas|hour|hours|heure|heures|ora|ore|Stunde|Stunden)\b/i;
-  for (const [lang, pieces] of Object.entries(ROUTE_REVISION_PUSH_COPY)) {
-    for (const [piece, copy] of Object.entries(pieces)) {
-      for (const s of [copy.title, copy.body]) {
-        assert(!/[–—]/.test(s), `${lang}.${piece} dash: ${s}`);
-        assert(!soon.test(s), `${lang}.${piece} soon: ${s}`);
-        assert(!deadline.test(s), `${lang}.${piece} deadline: ${s}`);
-      }
-    }
-  }
+Deno.test('#1316: a missing variant or an unreadable campaign writes nothing and sends nothing', async () => {
+  const noVariant = run(rowsOf(), undefined, bundleAnswer(bundleOf('route_revision', { rejected: TEXTS.rejected })));
+  assertEquals(await runRouteRevisionPush(noVariant.deps, REVISION), 'no_text');
+  const unreadable = run(rowsOf(), undefined, { data: null, error: { code: '57014' } });
+  assertEquals(await runRouteRevisionPush(unreadable.deps, REVISION), 'bundle_unreadable');
+  assertEquals(noVariant.sends.length + unreadable.sends.length + noVariant.inserts.length + unreadable.inserts.length, 0);
+  assert(noVariant.logs.some((l) => l === '[push-campaign] route_revision not sent: no_text'), noVariant.logs.join('\n'));
+});
+
+Deno.test('BR-COMUNICACAO-019 12.j, 3.o.6 (#1316): switched off takes only the push; the Correio row is written as send writes it, marked CAMPAIGN_OFF', async () => {
+  const off = run(rowsOf(), undefined, bundleAnswer(bundleOf('route_revision', TEXTS, { is_active: false })));
+  assertEquals(await runRouteRevisionPush(off.deps, REVISION), 'campaign_off');
+  assertEquals(off.sends.length, 0);
+  assertEquals(off.inserts.length, 1);
+  const { delivery_failed_at, ...row } = off.inserts[0];
+  const deeplink = `tuggi://route?id=${ROUTE}&share=1`;
+  assertEquals(row, {
+    user_id: AUTHOR,
+    type: 'route_revision_approved',
+    title: 'Seu roteiro foi aprovado',
+    body: '“Orla de Búzios” já está no ar, com uma imagem pronta para compartilhar.',
+    data: { type: 'route_revision_approved', deeplink },
+    deeplink,
+    delivery_error: 'CAMPAIGN_OFF',
+  });
+  assert(!Number.isNaN(Date.parse(String(delivery_failed_at))), 'delivery_failed_at is a timestamp');
+  assert(off.reads.includes('insert drive.user_notifications'), off.reads.join('\n'));
+  assert(off.logs.includes('[push-campaign] route_revision not sent: campaign_off'), off.logs.join('\n'));
+  for (const line of off.logs) assert(!line.includes(AUTHOR) && !line.includes('Orla'), line);
+  // The same row the on path writes: send persists type, title, body, data and deeplink of the push.
+  const on = run(rowsOf());
+  assertEquals(await runRouteRevisionPush(on.deps, REVISION), 'sent');
+  const pushed = notification(on.sends[0]);
+  assertEquals([row.type, row.title, row.body, row.data], [pushed.data.type, pushed.title, pushed.body, pushed.data]);
+  assertEquals(on.inserts.length, 0, 'with the campaign on, send writes the row, not this module');
+});
+
+Deno.test('#1316: switched off and the Correio row refused is inbox_failed, logged with the code only', async () => {
+  const off = run(rowsOf({ insertError: '57014' }), undefined, bundleAnswer(bundleOf('route_revision', TEXTS, { is_active: false })));
+  assertEquals(await runRouteRevisionPush(off.deps, REVISION), 'inbox_failed');
+  assertEquals(off.sends.length, 0);
+  assert(off.logs.includes('[route-revision-push] inbox failed: code=57014'), off.logs.join('\n'));
 });
 
 Deno.test('§6: the name is cut at 40 characters with the ellipsis, and a short one is kept', () => {
@@ -140,14 +191,8 @@ Deno.test('§6: the name is cut at 40 characters with the ellipsis, and a short 
   assert(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(emoji), 'no lone surrogate');
 });
 
-Deno.test('BR-ROTA-006 item 3, BR-COMUNICACAO-019 3.o (#1123): outside every cap, consent only, Correio row always', () => {
-  assertEquals(PUSH_KINDS.route_revision, {
-    requested: false,
-    requiresActive: false,
-    vacancyPriority: 4,
-    outsideCaps: true,
-    inboxAlways: true,
-  });
+Deno.test('BR-ROTA-006 item 3, BR-COMUNICACAO-019 3.o (#1123, #1316): a push the author asked for, consent only, Correio row always', () => {
+  assertEquals(PUSH_KINDS.route_revision, { requested: true, inboxAlways: true });
 });
 
 // ---- who, what, where ----
@@ -161,7 +206,7 @@ Deno.test('BR-ROTA-006 item 3: an approved first version goes to the author, app
   assertEquals(sends[0].push_kind, 'route_revision');
   assert(!('localized' in sends[0]), 'the language of one person is already known');
   const n = notification(sends[0]);
-  assertEquals(n.title, ROUTE_REVISION_PUSH_COPY.pt.approved.title);
+  assertEquals(n.title, 'Seu roteiro foi aprovado');
   assertEquals(n.body, '“Orla de Búzios” já está no ar, com uma imagem pronta para compartilhar.');
   assertEquals(n.data, { type: 'route_revision_approved', deeplink: `tuggi://route?id=${ROUTE}&share=1` });
 });
@@ -177,7 +222,7 @@ Deno.test('BR-ROTA-006 items 3 and 10: an approved edit (another version approve
   const { deps, sends, reads } = run(rowsOf({ approvedBefore: [{ id: OLDER }], language: 'de-AT' }));
   assertEquals(await runRouteRevisionPush(deps, REVISION), 'sent');
   const n = notification(sends[0]);
-  assertEquals(n.title, ROUTE_REVISION_PUSH_COPY.de.approved_edit.title);
+  assertEquals(n.title, 'Deine Änderung ist freigegeben');
   assertEquals(n.data.type, 'route_revision_approved');
   assert(reads.some((r) => r.includes('["neq","id","' + REVISION + '"]') && r.includes('["eq","state","approved"]')), reads.join('\n'));
 });
@@ -192,7 +237,7 @@ Deno.test('BR-ROTA-006 item 3: a refused first version reads rejected, never the
   assertEquals(await runRouteRevisionPush(deps, REVISION), 'sent');
   assertEquals(sends[0].userIds, [AUTHOR]);
   const n = notification(sends[0]);
-  assertEquals(n.title, ROUTE_REVISION_PUSH_COPY.fr.rejected.title);
+  assertEquals(n.title, 'Ton itinéraire est à revoir');
   assertEquals(n.body, 'Ouvre « Orla » pour voir quoi changer et le renvoyer.');
   assertEquals(n.data, { type: 'route_revision_rejected', deeplink: `tuggi://my-routes?route_id=${ROUTE}` });
   assert(!JSON.stringify(sends[0]).includes(reason), 'the reason stays in the app');
@@ -205,7 +250,7 @@ Deno.test('BR-ROTA-006 items 3 and 10: a refused edit (a version on the air) rea
     language: 'zh-CN',
   }));
   assertEquals(await runRouteRevisionPush(deps, REVISION), 'sent');
-  assertEquals(notification(sends[0]).title, ROUTE_REVISION_PUSH_COPY.en.rejected_edit.title);
+  assertEquals(notification(sends[0]).title, 'Your edit needs changes');
 });
 
 Deno.test('BR-ROTA-006 item 3: a pending, cancelled or unknown version, or a route without author, sends nothing', async () => {
@@ -241,7 +286,7 @@ Deno.test('BR-ROTA-006 item 3: a failed send or read is an outcome, never a thro
   // A failed language read still sends, in English.
   const noLang = run(rowsOf({ failing: 'profiles' }));
   assertEquals(await runRouteRevisionPush(noLang.deps, REVISION), 'sent');
-  assertEquals(notification(noLang.sends[0]).title, ROUTE_REVISION_PUSH_COPY.en.approved.title);
+  assertEquals(notification(noLang.sends[0]).title, 'Your route was approved');
 });
 
 Deno.test('firebase-push-notification /route-revision: an id that is not a uuid is 400 before any read', async () => {

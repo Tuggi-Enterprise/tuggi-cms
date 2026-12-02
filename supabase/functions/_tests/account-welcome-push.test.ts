@@ -2,12 +2,13 @@
  * #1182: the founder's welcome, `_shared/account-welcome-push.ts`. BR-COMUNICACAO-019 item 3.r.
  * Copy: `docs/design/copy/boas-vindas-do-fundador-2026-11.md`; contract `docs/contracts/notificacoes.md` §18.
  *
- * The module gets a fake client (the profile read and the row insert) and a fake `send`. The path
+ * The module gets a fake client (the profile read and the row insert), a fake `drive` (the campaign
+ * bundle, epic #1312, #1316: variants `push` and `inbox`) and a fake `send`. The path
  * `/account-welcome`, end to end through the gate and FCM, is in `firebase-push-notification.test.ts`.
  */
 import { assert, assertEquals } from './assert.ts';
-import { PUSH_KINDS } from '../_shared/push-gate.ts';
-import { ACCOUNT_WELCOME_COPY } from '../_shared/account-welcome-i18n.ts';
+import { type DriveRpc, PUSH_KINDS } from '../_shared/push-gate.ts';
+import { bundleAnswer, bundleOf, CAMPAIGN_ID, forms } from './fakes/campaign-bundle.ts';
 import {
   type AccountWelcomeDb,
   type AccountWelcomeDeps,
@@ -53,16 +54,37 @@ function fakeDb(rows: Rows, inserts: Array<Record<string, unknown>>): AccountWel
   return { schema: () => ({ from: (table) => query(table) }) };
 }
 
+const TEXTS = {
+  push: {
+    pt: forms('Boas-vindas ao Tuggi', 'Leandro Ramos, fundador do Tuggi, deixou uma mensagem para você. Toque para ler.'),
+    en: forms('Welcome to Tuggi', 'A message from the founder.'),
+    de: forms('Willkommen bei Tuggi', 'Eine Nachricht des Gründers.'),
+  },
+  inbox: {
+    pt: forms('Boas-vindas ao Tuggi', 'Parabéns.\n\nBoa viagem,\nLeandro Ramos'),
+    en: forms('Welcome to Tuggi', 'Congratulations.\n\nHave a good trip'),
+    de: forms('Willkommen bei Tuggi', 'Glückwunsch.\n\nGute Reise'),
+  },
+};
+
 function gateAnswer(outcome: string, status = 200) {
   return { status, body: { success: true, gate: { [outcome]: 1 } } };
 }
 
-function run(rows: Rows, reply: () => Promise<{ status: number; body: unknown }> = async () => gateAnswer('sent')) {
+function run(
+  rows: Rows,
+  reply: () => Promise<{ status: number; body: unknown }> = async () => gateAnswer('sent'),
+  bundle: Answer = bundleAnswer(bundleOf('account_welcome', TEXTS)),
+) {
   const sends: Array<{ body: Record<string, unknown>; inboxRowId: string }> = [];
   const inserts: Array<Record<string, unknown>> = [];
   const logs: string[] = [];
+  const drive: DriveRpc = {
+    rpc: (fn) => Promise.resolve(fn === 'push_campaign_bundle' ? bundle : { data: null, error: { code: 'unexpected' } }),
+  };
   const deps: AccountWelcomeDeps = {
     db: fakeDb(rows, inserts),
+    drive,
     send: async (body, internal) => {
       sends.push({ body, inboxRowId: internal.inboxRowId });
       return await reply();
@@ -75,31 +97,59 @@ function run(rows: Rows, reply: () => Promise<{ status: number; body: unknown }>
 const notification = (body: Record<string, unknown>) =>
   body.notification as { title: string; body: string; data: Record<string, string> };
 
-// ---- policy and copy ----
+// ---- policy and the campaign ----
 
-Deno.test('BR-COMUNICACAO-019 3.r.4, 3.r.5: account_welcome is outside every cap, consent only, Correio row always', () => {
-  assertEquals(PUSH_KINDS.account_welcome, {
-    requested: false,
-    requiresActive: false,
-    vacancyPriority: 4,
-    outsideCaps: true,
-    inboxAlways: true,
-  });
+Deno.test('BR-COMUNICACAO-019 3.r.4, 3.r.5 (#1316): account_welcome is a push the person asked for, consent only, Correio row always', () => {
+  assertEquals(PUSH_KINDS.account_welcome, { requested: true, inboxAlways: true });
 });
 
-Deno.test('BR-COMUNICACAO-019 3.r.7, item 11: six languages, push within 40/110, Correio title within 30, no dash, no number', () => {
-  assertEquals(Object.keys(ACCOUNT_WELCOME_COPY).sort(), ['de', 'en', 'es', 'fr', 'it', 'pt']);
-  for (const [lang, copy] of Object.entries(ACCOUNT_WELCOME_COPY)) {
-    assert([...copy.push.title].length <= 40, `${lang} push title`);
-    assert([...copy.push.body].length <= 110, `${lang} push body`);
-    assert([...copy.inbox.title].length <= 30, `${lang} inbox title`);
-    assert(copy.inbox.body.includes('\n\n') && copy.inbox.body.endsWith('@leandroramos'), `${lang} letter`);
-    for (const s of [copy.push.title, copy.push.body, copy.inbox.title, copy.inbox.body]) {
-      assert(!/[–—!?]/.test(s), `${lang} punctuation: ${s}`);
-      // 3.r.7: no hour, price or deadline is promised.
-      assert(!/\d/.test(s), `${lang} number: ${s}`);
-    }
+Deno.test('#1316: the push is the `push` variant and the row the `inbox` variant; the send names the push variant', async () => {
+  const { deps, sends, inserts } = run({ language: 'pt' });
+  assertEquals(await runAccountWelcomePush(deps, USER), 'sent');
+  assertEquals(inserts[0].body, 'Parabéns.\n\nBoa viagem,\nLeandro Ramos');
+  assertEquals(sends[0].body.campaign, { campaign_id: CAMPAIGN_ID, variant: 'push', language: 'pt' });
+});
+
+Deno.test('#1316: unreadable or without one of the two texts, no row and no push', async () => {
+  const cases: Array<[Answer, string]> = [
+    [{ data: null, error: { code: '57014' } }, 'bundle_unreadable'],
+    [bundleAnswer(bundleOf('account_welcome', { push: TEXTS.push })), 'no_text'],
+    [bundleAnswer(bundleOf('account_welcome', { inbox: TEXTS.inbox })), 'no_text'],
+  ];
+  for (const [bundle, outcome] of cases) {
+    const { deps, sends, inserts, logs } = run({ language: 'pt' }, undefined, bundle);
+    assertEquals(await runAccountWelcomePush(deps, USER), outcome);
+    assertEquals([inserts.length, sends.length], [0, 0], outcome);
+    assert(logs.some((l) => l.includes(`account_welcome not sent: ${outcome}`)), logs.join('\n'));
   }
+});
+
+Deno.test('BR-COMUNICACAO-019 12.j, 3.r.4 (#1316): switched off takes only the push; the row is written with the letter, marked CAMPAIGN_OFF', async () => {
+  for (const texts of [TEXTS, { inbox: TEXTS.inbox }]) {
+    const { deps, sends, inserts, logs } = run({ language: 'de' }, undefined, bundleAnswer(bundleOf('account_welcome', texts, { is_active: false })));
+    assertEquals(await runAccountWelcomePush(deps, USER), 'campaign_off');
+    assertEquals(sends.length, 0);
+    assertEquals(inserts.length, 1);
+    const { delivery_failed_at, ...row } = inserts[0];
+    assertEquals(row, {
+      user_id: USER,
+      type: 'account_welcome',
+      title: 'Willkommen bei Tuggi',
+      body: 'Glückwunsch.\n\nGute Reise',
+      data: { type: 'account_welcome' },
+      deeplink: 'tuggi://map',
+      delivery_error: 'CAMPAIGN_OFF',
+    });
+    assert(!Number.isNaN(Date.parse(String(delivery_failed_at))), 'delivery_failed_at is a timestamp');
+    assert(logs.includes('[account-welcome] de: row written, push campaign_off'), logs.join('\n'));
+    for (const line of logs) assert(!line.includes(USER), line);
+  }
+});
+
+Deno.test('#1316: switched off and the row refused by the unique index (23505) is already_welcomed, nothing else', async () => {
+  const { deps, sends } = run({ language: 'pt', insertError: '23505' }, undefined, bundleAnswer(bundleOf('account_welcome', TEXTS, { is_active: false })));
+  assertEquals(await runAccountWelcomePush(deps, USER), 'already_welcomed');
+  assertEquals(sends.length, 0);
 });
 
 // ---- the row, then the push ----
@@ -112,7 +162,7 @@ Deno.test('BR-COMUNICACAO-019 3.r.4: the first call writes the Correio row and p
     user_id: USER,
     type: 'account_welcome',
     title: 'Boas-vindas ao Tuggi',
-    body: ACCOUNT_WELCOME_COPY.pt.inbox.body,
+    body: 'Parabéns.\n\nBoa viagem,\nLeandro Ramos',
     data: { type: 'account_welcome' },
     deeplink: 'tuggi://map',
   }]);
@@ -184,16 +234,16 @@ Deno.test('BR-COMUNICACAO-019 3.r.7, item 11: de is German in the push and in th
   const { deps, sends, inserts } = run({ language: 'de-AT' });
   await runAccountWelcomePush(deps, USER);
   assertEquals(notification(sends[0].body).title, 'Willkommen bei Tuggi');
-  assertEquals(notification(sends[0].body).body, ACCOUNT_WELCOME_COPY.de.push.body);
+  assertEquals(notification(sends[0].body).body, 'Eine Nachricht des Gründers.');
   assertEquals(inserts[0].title, 'Willkommen bei Tuggi');
-  assertEquals(inserts[0].body, ACCOUNT_WELCOME_COPY.de.inbox.body);
+  assertEquals(inserts[0].body, 'Glückwunsch.\n\nGute Reise');
 });
 
-Deno.test('BR-COMUNICACAO-019 item 11: a language outside the catalogue, no profile or a failed read is English', async () => {
+Deno.test('BR-COMUNICACAO-019 item 11 (#1316): a language without text, no profile or a failed read is English', async () => {
   for (const rows of [{ language: 'ja' }, { language: null }, {}, { profileError: '57014' }] as Rows[]) {
     const { deps, sends, inserts } = run(rows);
     assertEquals(await runAccountWelcomePush(deps, USER), 'sent', JSON.stringify(rows));
     assertEquals(notification(sends[0].body).title, 'Welcome to Tuggi', JSON.stringify(rows));
-    assertEquals(inserts[0].body, ACCOUNT_WELCOME_COPY.en.inbox.body, JSON.stringify(rows));
+    assertEquals(inserts[0].body, 'Congratulations.\n\nHave a good trip', JSON.stringify(rows));
   }
 });

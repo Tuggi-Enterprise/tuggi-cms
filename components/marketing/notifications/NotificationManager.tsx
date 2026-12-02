@@ -34,14 +34,12 @@
  */
 
 import { useState, useEffect, useId, useMemo } from 'react';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Select, SelectItem } from '@/components/ui/select';
 import { CharCount } from '@/components/ui/CharCount';
-import { Bell, Send, Layout, History, Sparkles, Clock, Eye, User, Search, CheckCircle2, Zap, AlertTriangle } from 'lucide-react';
+import { Bell, Send, Layout, History, Sparkles, Clock, Eye, User, Search, CheckCircle2, Zap, AlertTriangle, Store } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useLocale, useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
@@ -49,6 +47,27 @@ import { AudienceFilter } from '../shared/AudienceFilter';
 import { TemplateManager } from './TemplateManager';
 import { NotificationHistory } from './NotificationHistory';
 import { SendConfirmDialog } from './SendConfirmDialog';
+import { PartnerMessagePanel } from './PartnerMessagePanel';
+import {
+  ICON_BOX,
+  MAIN,
+  NAV_ITEM,
+  NAV_ITEM_ACTIVE,
+  NAV_ITEM_IDLE,
+  PAGE,
+  PAGE_ROW,
+  PAGE_SUBTITLE,
+  PAGE_TITLE,
+  SAVE_ACTION,
+  SECTION_BAR,
+  SECTION_BAR_ROW,
+  SECTION_BAR_TITLE,
+  SECTION_CARD,
+  SECTION_TITLE,
+  SIDEBAR,
+  SIDEBAR_PANEL,
+  TOOLBAR_LABEL,
+} from '@/components/ui/page-shell';
 import { useCmsUser } from '@/lib/hooks/useCmsUser';
 import { directPushNotSent } from '@/lib/notifications/direct-push-outcome';
 import {
@@ -84,6 +103,7 @@ const emptyContent = () => ({ title: '', body: '' });
 export function NotificationManager() {
   const t = useTranslations('Pages.Notifications');
   const tAudience = useTranslations('Pages.Marketing.Audience');
+  const tPartner = useTranslations('PartnerMessages');
   const locale = useLocale();
 
   const [activeTab, setActiveTab] = useState('broadcast');
@@ -371,46 +391,63 @@ export function NotificationManager() {
     { id: 'direct', label: t('tabs.direct'), icon: User },
     { id: 'templates', label: t('tabs.templates'), icon: Layout },
     { id: 'history', label: t('tabs.history'), icon: History },
+    // #1264, BR-COMUNICACAO-026: the partner's message, its own flow and its own numbers.
+    { id: 'partner', label: tPartner('tab'), icon: Store },
   ];
 
   const languageName = (l: PushLanguage) => tAudience(`language.${l}`);
 
-  return (
-    <div className="space-y-8 animate-in fade-in duration-500">
-      {/* Header Section */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white flex items-center gap-3 tracking-tight">
-            <div className="p-2 bg-tuggi-blue/10 rounded-xl">
-              <Bell className="h-8 w-8 text-tuggi-blue" />
-            </div>
-            {t('title')}
-          </h1>
-          <p className="text-gray-500 mt-1 font-medium">{t('subtitle')}</p>
-        </div>
-      </div>
+  const currentTab = tabs.find((tab) => tab.id === activeTab) ?? tabs[0];
 
-      {/* Tabs Navigation */}
-      <div className="flex space-x-1 bg-gray-100 dark:bg-gray-800/50 p-1.5 rounded-2xl w-fit border border-gray-200 dark:border-gray-700">
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={cn(
-                'flex items-center gap-2 px-6 py-2.5 text-sm font-bold rounded-xl transition-all duration-300',
-                activeTab === tab.id
-                  ? 'bg-white dark:bg-gray-700 shadow-lg text-tuggi-blue scale-105'
-                  : 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-200/50 dark:hover:bg-gray-700/50'
-              )}
-            >
-              <Icon className={cn('h-4 w-4', activeTab === tab.id ? 'text-tuggi-blue' : 'text-gray-400')} />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+  /*
+   * THE FRAME is the page of sections (padrao-paginas-cms section 5, #1320): the title and the five
+   * sections in the rail, the open section under the bar. Moving the frame did not touch the
+   * audience, the schedule, the confirmation or the send.
+   */
+  return (
+    <div className={PAGE}>
+      <div className={PAGE_ROW}>
+        <aside className={SIDEBAR}>
+          <div className={SIDEBAR_PANEL}>
+            <div className="p-6">
+              <div className="flex items-center gap-3">
+                <div className={ICON_BOX}>
+                  <Bell className="h-5 w-5 text-tuggi-blue" aria-hidden="true" />
+                </div>
+                <h1 className={PAGE_TITLE}>{t('title')}</h1>
+              </div>
+              <p className={PAGE_SUBTITLE}>{t('subtitle')}</p>
+
+              <nav aria-label={t('title')} className="mt-5 flex flex-col gap-1">
+                {tabs.map((tab) => {
+                  const Icon = tab.icon;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveTab(tab.id)}
+                      aria-current={activeTab === tab.id ? 'page' : undefined}
+                      className={cn(NAV_ITEM, activeTab === tab.id ? NAV_ITEM_ACTIVE : NAV_ITEM_IDLE)}
+                    >
+                      <Icon className="h-4 w-4" aria-hidden="true" />
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+          </div>
+        </aside>
+
+        <div className={MAIN}>
+          <div className={SECTION_BAR}>
+            <div className={SECTION_BAR_ROW}>
+              <div className="min-w-0">
+                <span className={TOOLBAR_LABEL}>{t('title')}</span>
+                <h2 className={SECTION_BAR_TITLE}>{currentTab.label}</h2>
+              </div>
+            </div>
+          </div>
 
       {/*
         THE ERROR, IN THE PAGE, IN THE OPERATOR'S OWN WORDS TO COPY. Same band the newsletter
@@ -420,17 +457,17 @@ export function NotificationManager() {
         <div
           role={banner.type === 'err' ? 'alert' : 'status'}
           className={cn(
-            'rounded-xl px-4 py-3 text-sm font-medium break-words',
+            'mb-6 rounded-xl border px-4 py-3 text-sm font-medium break-words',
             banner.type === 'ok'
-              ? 'bg-green-50 text-green-800 border border-green-200'
-              : 'bg-red-50 text-red-800 border border-red-200'
+              ? 'border-green-200 bg-green-50 text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300'
+              : 'border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300'
           )}
         >
           {banner.text}
         </div>
       )}
 
-      <div className="mt-2 text-gray-900 dark:text-gray-100">
+      <div className="text-gray-900 dark:text-gray-100">
         {(activeTab === 'broadcast' || activeTab === 'direct') && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 animate-in slide-in-from-bottom-4 duration-500">
             {/* Left Column: Compose */}
@@ -438,23 +475,21 @@ export function NotificationManager() {
 
               {/* User Selector for Direct Push */}
               {isDirect && (
-                <Card className="rounded-2xl border-gray-200 dark:border-gray-800 shadow-sm border-t-4 border-t-tuggi-purple">
-                  <CardHeader className="pb-4">
-                    <CardTitle as="h2" className="text-lg font-bold flex items-center justify-between gap-2">
+                <div className={SECTION_CARD}>
+                    <h2 className={cn(SECTION_TITLE, 'justify-between')}>
                       <div className="flex items-center gap-2">
-                        <Search className="h-5 w-5 text-tuggi-purple" />
+                        <Search className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
                         {t('direct.title')}
                       </div>
                       {selectedUsers.length > 0 && (
-                        <div className="px-3 py-1 bg-tuggi-purple text-white text-[10px] rounded-full font-bold animate-in zoom-in">
+                        <div className="px-3 py-1 bg-tuggi-blue text-white text-[10px] rounded-full font-bold animate-in zoom-in">
                           {selectedUsers.length} {t('direct.selected')}
                         </div>
                       )}
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
+                    </h2>
+                  <div className="space-y-4">
                     <div className="relative">
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500 dark:text-gray-400" />
                       <Input
                         placeholder={t('direct.search_placeholder')}
                         aria-label={t('direct.search_placeholder')}
@@ -478,43 +513,41 @@ export function NotificationManager() {
                                 className={cn(
                                   'flex items-center gap-3 p-3 rounded-xl border transition-all text-left group',
                                   isSelected
-                                    ? 'bg-tuggi-purple/10 border-tuggi-purple shadow-sm'
-                                    : 'bg-white dark:bg-gray-900 border-gray-100 dark:border-gray-800 hover:border-tuggi-purple/30'
+                                    ? 'bg-tuggi-blue/10 border-tuggi-blue shadow-sm'
+                                    : 'bg-white dark:bg-gray-900 border-gray-100 dark:border-gray-800 hover:border-tuggi-blue/30'
                                 )}
                               >
                                 <div
                                   className={cn(
                                     'h-10 w-10 rounded-full flex items-center justify-center font-bold text-white shadow-sm transition-transform group-hover:scale-110',
-                                    isSelected ? 'bg-tuggi-purple' : 'bg-gray-200 dark:bg-gray-700 text-gray-400'
+                                    isSelected ? 'bg-tuggi-blue' : 'bg-gray-200 dark:bg-gray-700 text-gray-500 dark:text-gray-400'
                                   )}
                                 >
                                   {(user.nickname || user.full_name || '?')[0].toUpperCase()}
                                 </div>
                                 <div className="flex-1 min-w-0">
                                   <p className="font-bold text-sm truncate">{user.nickname || user.full_name || '—'}</p>
-                                  <p className="text-[10px] text-gray-400 truncate uppercase tracking-tighter">
+                                  <p className="text-[10px] text-gray-500 dark:text-gray-400 truncate uppercase tracking-tighter">
                                     {user.last_platform || '—'} • {user.language || '---'}
                                   </p>
                                 </div>
-                                {isSelected && <CheckCircle2 className="h-5 w-5 text-tuggi-purple shrink-0" />}
+                                {isSelected && <CheckCircle2 className="h-5 w-5 text-tuggi-blue shrink-0" />}
                               </button>
                             );
                           })}
                     </div>
-                  </CardContent>
-                </Card>
+                  </div>
+                </div>
               )}
 
               {/* CONTENT FIRST. The advanced card used to sit above this one, which put deep
                   link and badge in front of the work. */}
-              <Card className="rounded-2xl border-gray-200 dark:border-gray-800 shadow-sm overflow-hidden border-t-4 border-t-tuggi-blue">
-                <CardHeader className="pb-4">
-                  <CardTitle as="h2" className="text-lg font-bold flex items-center gap-2 text-gray-800 dark:text-gray-100">
-                    <Sparkles className="h-5 w-5 text-tuggi-blue" />
+              <div className={SECTION_CARD}>
+                  <h2 className={SECTION_TITLE}>
+                    <Sparkles className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
                     {t('content.title')}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-6">
+                  </h2>
+                <div className="space-y-6">
                   <div className="grid gap-2">
                     <Label htmlFor={campaignTypeId} className="font-bold text-gray-700 dark:text-gray-300">
                       {t('content.campaign_type_label')}
@@ -650,18 +683,16 @@ export function NotificationManager() {
                       </div>
                     )}
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </div>
 
               {!isDirect && (
-                <Card className="rounded-2xl border-gray-200 dark:border-gray-800 shadow-sm border-t-4 border-t-tuggi-orange">
-                  <CardHeader className="pb-4">
-                    <CardTitle as="h2" className="text-lg font-bold flex items-center gap-2 text-gray-800 dark:text-gray-100">
-                      <Clock className="h-5 w-5 text-tuggi-orange" />
+                <div className={SECTION_CARD}>
+                    <h2 className={SECTION_TITLE}>
+                      <Clock className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
                       {t('scheduling.title')}
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
+                    </h2>
+                  <div>
                     <div className="flex flex-col md:flex-row items-start md:items-center gap-6">
                       <div className="grid gap-2 w-full md:w-auto">
                         <Label htmlFor={scheduleId} className="font-bold text-gray-700 dark:text-gray-300">
@@ -674,13 +705,13 @@ export function NotificationManager() {
                           value={scheduleAt}
                           onChange={(e) => setScheduleAt(e.target.value)}
                         />
-                        <p className="text-xs text-gray-400">
+                        <p className="text-xs text-gray-500 dark:text-gray-400">
                           {t('scheduling.tz_hint', { tz: Intl.DateTimeFormat().resolvedOptions().timeZone })}
                         </p>
                       </div>
                       <div className="p-4 bg-gray-50 dark:bg-gray-800/50 rounded-2xl border border-gray-100 dark:border-gray-700 flex-1 w-full">
                         <p className="text-sm font-semibold text-gray-600 dark:text-gray-400">
-                          <span className={cn('ml-1', scheduleAt ? 'text-tuggi-orange' : 'text-tuggi-green')}>
+                          <span className={cn('ml-1', scheduleAt ? 'text-tuggi-orange' : 'text-green-700 dark:text-green-400')}>
                             {scheduleAt
                               ? t('scheduling.status_scheduled') + new Date(scheduleAt).toLocaleString(locale)
                               : t('scheduling.status_immediate')}
@@ -688,8 +719,8 @@ export function NotificationManager() {
                         </p>
                       </div>
                     </div>
-                  </CardContent>
-                </Card>
+                  </div>
+                </div>
               )}
 
               {/*
@@ -701,7 +732,7 @@ export function NotificationManager() {
                 <summary className="cursor-pointer list-none px-6 py-4 flex items-center gap-2 text-lg font-bold text-gray-800 dark:text-gray-100">
                   <Zap className="h-5 w-5 text-tuggi-blue" />
                   {t('advanced.title')}
-                  <span className="ml-2 text-xs font-normal text-gray-400">{t('advanced.hint')}</span>
+                  <span className="ml-2 text-xs font-normal text-gray-500 dark:text-gray-400">{t('advanced.hint')}</span>
                 </summary>
                 <div className="px-6 pb-6 space-y-6">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -770,23 +801,21 @@ export function NotificationManager() {
                   baseLabel={tAudience('pushBase')}
                 />
               ) : (
-                <Card className="rounded-2xl border-gray-200 dark:border-gray-800 shadow-sm border-t-4 border-t-tuggi-purple overflow-hidden">
-                  <CardHeader>
-                    <CardTitle as="h2" className="text-lg font-bold flex items-center gap-2">
-                      <User className="h-5 w-5 text-tuggi-purple" />
+                <div className={SECTION_CARD}>
+                    <h2 className={SECTION_TITLE}>
+                      <User className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
                       {t('direct.target_summary')}
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
+                    </h2>
+                  <div className="space-y-4">
                     <div className="p-4 bg-gray-50 dark:bg-gray-800/50 rounded-2xl border border-gray-100 dark:border-gray-700">
-                      <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">
+                      <p className="text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-2">
                         {t('direct.recipients_label')}
                       </p>
                       {selectedUsers.length > 0 ? (
                         <div className="space-y-3">
                           {selectedUsers.slice(0, 3).map((user) => (
                             <div key={user.id} className="flex items-center gap-3">
-                              <div className="h-8 w-8 bg-tuggi-purple rounded-lg flex items-center justify-center text-white font-bold text-xs">
+                              <div className="h-8 w-8 bg-tuggi-blue rounded-lg flex items-center justify-center text-white font-bold text-xs">
                                 {(user.nickname || user.full_name || '?')[0].toUpperCase()}
                               </div>
                               <div>
@@ -797,39 +826,37 @@ export function NotificationManager() {
                             </div>
                           ))}
                           {selectedUsers.length > 3 && (
-                            <p className="text-xs font-bold text-gray-400 pl-11">
+                            <p className="text-xs font-bold text-gray-500 dark:text-gray-400 pl-11">
                               {t('direct.more_clients', { count: selectedUsers.length - 3 })}
                             </p>
                           )}
                         </div>
                       ) : (
-                        <p className="text-sm font-bold text-gray-400 italic">{t('direct.no_clients')}</p>
+                        <p className="text-sm font-bold text-gray-500 dark:text-gray-400 italic">{t('direct.no_clients')}</p>
                       )}
                     </div>
-                    <div className="flex items-center gap-2 text-[10px] font-bold text-gray-400 uppercase px-2">
-                      <div className="h-1.5 w-1.5 rounded-full bg-tuggi-purple animate-pulse" />
+                    <div className="flex items-center gap-2 text-[10px] font-bold text-gray-500 dark:text-gray-400 uppercase px-2">
+                      <div className="h-1.5 w-1.5 rounded-full bg-tuggi-blue animate-pulse" />
                       {t('direct.bypass_hint')}
                     </div>
-                  </CardContent>
-                </Card>
+                  </div>
+                </div>
               )}
 
-              <Card className="rounded-2xl border-gray-200 dark:border-gray-800 shadow-lg border-t-4 border-t-tuggi-green">
-                <CardHeader className="pb-2">
-                  <CardTitle as="h2" className="text-lg font-bold flex items-center gap-2">
-                    <Eye className="h-5 w-5 text-tuggi-green" />
+              <div className={SECTION_CARD}>
+                  <h2 className={SECTION_TITLE}>
+                    <Eye className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
                     {t('preview.title')}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-6">
+                  </h2>
+                <div className="space-y-6">
                   <div className="border border-gray-100 dark:border-gray-800 rounded-3xl p-5 bg-white dark:bg-gray-950 shadow-inner">
                     <div className="flex items-center gap-3 mb-3">
                       <div className="h-10 w-10 bg-tuggi-blue rounded-xl flex items-center justify-center text-white font-bold text-xl">
                         T
                       </div>
                       <div>
-                        <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">{t('preview.app_name')}</p>
-                        <p className="text-[10px] text-gray-400 uppercase">{t('preview.now')}</p>
+                        <p className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">{t('preview.app_name')}</p>
+                        <p className="text-[10px] text-gray-500 dark:text-gray-400 uppercase">{t('preview.now')}</p>
                       </div>
                     </div>
                     {/*
@@ -857,7 +884,7 @@ export function NotificationManager() {
                     )}
                   </div>
 
-                  <p className="text-xs text-gray-500 flex items-start gap-2">
+                  <p className="text-xs text-gray-500 dark:text-gray-400 flex items-start gap-2">
                     <AlertTriangle className="h-4 w-4 text-tuggi-orange shrink-0 mt-0.5" />
                     <span>
                       {t('preview.truncated')} {t('preview.language_note', { lang: languageName(activeLang) })}
@@ -865,16 +892,9 @@ export function NotificationManager() {
                   </p>
 
                   {canEdit && (
-                    <Button
-                      size="lg"
-                      className={cn(
-                        'w-full rounded-2xl font-bold text-lg py-6 shadow-xl transition-all duration-300 hover:scale-[1.02] active:scale-[0.98]',
-                        isDirect
-                          ? 'bg-tuggi-purple hover:bg-purple-600'
-                          : scheduleAt
-                            ? 'bg-tuggi-orange hover:bg-orange-600'
-                            : 'bg-tuggi-blue hover:bg-blue-600'
-                      )}
+                    <button
+                      type="button"
+                      className={cn(SAVE_ACTION, 'w-full justify-center py-3 text-base')}
                       onClick={() => setConfirmOpen(true)}
                       disabled={!canOpenConfirm}
                     >
@@ -893,16 +913,16 @@ export function NotificationManager() {
                               : t('actions.send_now')}
                         </div>
                       )}
-                    </Button>
+                    </button>
                   )}
                   {!normalizedType && canEdit && (
-                    <p className="text-xs text-amber-600 text-center">{t('content.campaign_type_required')}</p>
+                    <p className="text-xs text-amber-800 dark:text-amber-300 text-center">{t('content.campaign_type_required')}</p>
                   )}
-                  <p className="text-[10px] text-center text-gray-400 uppercase tracking-widest font-bold">
+                  <p className="text-[10px] text-center text-gray-500 dark:text-gray-400 uppercase tracking-widest font-bold">
                     {t('actions.footer')}
                   </p>
-                </CardContent>
-              </Card>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -928,6 +948,14 @@ export function NotificationManager() {
             <NotificationHistory />
           </div>
         )}
+
+        {activeTab === 'partner' && (
+          <div className="animate-in slide-in-from-bottom-4 duration-500">
+            <PartnerMessagePanel />
+          </div>
+        )}
+      </div>
+        </div>
       </div>
 
       <SendConfirmDialog

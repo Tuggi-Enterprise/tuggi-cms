@@ -1,0 +1,184 @@
+/**
+ * The queue of suggestions for a POI that already exists (#1336, epic #1322 phase 2b). BR-ROTA-010:
+ * every suggestion is decided by a person (item 3); approved, a text replaces the current one, a
+ * photo enters the POI and the attributes replace the keys they brought (item 4); refused, nothing
+ * changes and the author reads the reason (items 3 and 5). Contract: `docs/contracts/banco-para-cms.md`
+ * Parte 34. Spec: `docs/design/spec-sugerir-melhoria-poi-2026-11.md` §3.
+ *
+ * Pure: shapes, checks and the reading of the RPC errors. The calls are in
+ * `lib/services/poi-suggestion-service.ts`.
+ */
+
+import type { AuthorPartner } from '@/lib/routes/route-revisions'
+
+/** `core.poi_suggestions.kind`: one thing per suggestion (BR-ROTA-010 item 2). */
+export type PoiSuggestionKind = 'text' | 'photo' | 'attributes'
+
+/** The chips of the queue. "O que tem no local" is `facts` in the URL and in the copy. */
+export const KIND_FILTERS = ['all', 'text', 'photo', 'facts'] as const
+export type KindFilter = (typeof KIND_FILTERS)[number]
+
+export function parseKindFilter(value: unknown): KindFilter {
+  return typeof value === 'string' && (KIND_FILTERS as readonly string[]).includes(value) ? (value as KindFilter) : 'all'
+}
+
+export function kindOfFilter(filter: KindFilter): PoiSuggestionKind | null {
+  if (filter === 'all') return null
+  return filter === 'facts' ? 'attributes' : filter
+}
+
+export function filterOfKind(kind: PoiSuggestionKind): Exclude<KindFilter, 'all'> {
+  return kind === 'attributes' ? 'facts' : kind
+}
+
+/**
+ * Size of a suggested text, and of the curator's correction: 1 to 500 after trimming (BR-ROTA-010
+ * item 2.a, which takes it from BR-ROTA-008 item 4). The database checks the same (`TGQ04`).
+ */
+export const SUGGESTION_TEXT_MAX = 500
+
+/** Reason of a refusal: 1 to 1,000 (BR-ROTA-010 item 3), the same as the route version. */
+export { REJECT_REASON_MAX, parseRejectReason } from '@/lib/routes/route-revisions'
+
+/** One photo of the POI on the air (`core.get_attraction_photos`): no handle is the curation's. */
+export interface CurrentPhoto {
+  full_url: string
+  thumb_url: string | null
+  credit_handle: string | null
+}
+
+/** A row of `core.list_pending_poi_suggestions()`. */
+export interface PendingSuggestionRow {
+  suggestion_id: string
+  kind: PoiSuggestionKind
+  attraction_id: string
+  poi_name: string | null
+  city: string | null
+  state: string | null
+  country: string | null
+  /** `null` on the air; `not_live` off the air; `partner` or `event` refuse the approval (`TGQ03`). */
+  poi_block: 'not_live' | 'partner' | 'event' | null
+  author_user_id: string | null
+  author_nickname: string | null
+  language: string | null
+  proposed_text: string | null
+  current_text: string | null
+  current_text_language: string | null
+  proposed_attributes: Record<string, unknown> | null
+  current_attributes: Record<string, unknown> | null
+  /** The object in the private bucket `travel-diary-photos` (photo only). */
+  storage_key: string | null
+  created_at: string
+  other_text_suggestion_ids: string[] | null
+  current_photos: CurrentPhoto[] | null
+  filter_verdict: string | null
+}
+
+/** "Quem conta hoje" (`core.get_attraction_credit_lines`, BR-ROTA-009 item 4), without the "@". */
+export interface CreditLine {
+  role: 'discovered' | 'told'
+  handle: string
+  handle_kind: 'account' | 'partner'
+}
+
+/** What the page gets for one suggestion. */
+export interface QueueItem extends PendingSuggestionRow {
+  author_partner: AuthorPartner | null
+  /** Signed URL of the suggested photo, for the curator only; `null` when it could not be signed. */
+  photo_url: string | null
+  /** The credit lines of the POI now, discovered first. */
+  credits: CreditLine[]
+}
+
+/** The total of each chip, from the pending rows (the total of the bar is `all`). */
+export function countByFilter(items: Pick<PendingSuggestionRow, 'kind'>[]): Record<KindFilter, number> {
+  const out: Record<KindFilter, number> = { all: items.length, text: 0, photo: 0, facts: 0 }
+  for (const item of items) out[filterOfKind(item.kind)] += 1
+  return out
+}
+
+/**
+ * The curator's correction before approving (BR-ROTA-009 item 2: spelling, grammar, a wrong fact).
+ * `null`, absent or the text as sent approves as sent; otherwise 1 to 500 after trimming.
+ */
+export function parseCorrectedText(
+  value: unknown,
+  proposed: string | null
+): { ok: true; text: string | null } | { ok: false; error: 'text_invalid' } {
+  if (value === null || value === undefined) return { ok: true, text: null }
+  if (typeof value !== 'string') return { ok: false, error: 'text_invalid' }
+  const text = value.trim()
+  if (text.length === 0 || [...text].length > SUGGESTION_TEXT_MAX) return { ok: false, error: 'text_invalid' }
+  return { ok: true, text: proposed !== null && text === proposed.trim() ? null : text }
+}
+
+/**
+ * Where the approved photo goes in the public bucket: `suggestions/<attraction_id>/<suggestion_id>.<ext>`,
+ * the extension of the private key, which is the path `core.approve_poi_suggestion` checks (`TGQ09`).
+ * The author's id never enters the public name. `null` for a key that is not a suggestion photo.
+ */
+export function publicPhotoPath(attractionId: string, suggestionId: string, storageKey: string | null): string | null {
+  const ext = /\.(jpg|jpeg|webp)$/i.exec(storageKey ?? '')?.[1]?.toLowerCase()
+  return ext ? `suggestions/${attractionId}/${suggestionId}.${ext}` : null
+}
+
+export function photoFormatOf(path: string): 'jpeg' | 'webp' {
+  return /\.webp$/i.test(path) ? 'webp' : 'jpeg'
+}
+
+/** One line of the table of fields: only the keys the suggestion brought (BR-ROTA-010 item 4.c). */
+export interface AttributeChange {
+  key: string
+  before: unknown
+  after: unknown
+  changed: boolean
+}
+
+export function attributeChanges(
+  proposed: Record<string, unknown> | null,
+  current: Record<string, unknown> | null
+): AttributeChange[] {
+  return Object.entries(proposed ?? {}).map(([key, after]) => {
+    const before = current?.[key] ?? null
+    return { key, before, after, changed: JSON.stringify(before) !== JSON.stringify(after) }
+  })
+}
+
+export type SuggestionActionError =
+  | 'not_admin'
+  | 'not_found'
+  | 'already_decided'
+  | 'cancelled'
+  | 'poi_blocked'
+  | 'reason_invalid'
+  | 'text_invalid'
+  | 'photo_missing'
+  | 'photo_publish_failed'
+  | 'not_available'
+  | 'failed'
+
+/** The errors of the three RPCs (contract, Parte 34, "Erros"). `details` is the SQLSTATE DETAIL. */
+export function classifySuggestionError(
+  code: string | undefined,
+  details?: string | null
+): { status: number; error: SuggestionActionError } {
+  switch (code) {
+    case '42501': return { status: 403, error: 'not_admin' }
+    case 'TGQ01': return { status: 404, error: 'not_found' }
+    // Decided another way while the curator looked: cancelled or replaced by the author, or decided.
+    case 'TGQ07': return { status: 409, error: /cancelled|superseded/.test(details ?? '') ? 'cancelled' : 'already_decided' }
+    case 'TGQ03': return { status: 409, error: 'poi_blocked' }
+    case 'TGQ08': return { status: 400, error: 'reason_invalid' }
+    case 'TGQ04': return { status: 400, error: 'text_invalid' }
+    case 'TGQ09': return { status: 409, error: 'photo_missing' }
+    // the migration is not applied: the function does not exist
+    case 'PGRST202': case '42883': return { status: 503, error: 'not_available' }
+    default: return { status: 500, error: 'failed' }
+  }
+}
+
+/** A decision that answered: `approved`/`rejected`, or `unchanged` when it was already so. */
+export interface DecisionOutcome {
+  outcome: string
+  kind: PoiSuggestionKind
+}

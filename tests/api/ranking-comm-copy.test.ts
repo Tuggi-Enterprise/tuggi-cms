@@ -1,6 +1,10 @@
 /**
  * The ranking copy — #747, the `design` half.
  *
+ * Since #1316 (epic #1312) the PUSH sentences are the campaigns `ranking_*` of the CMS. This file
+ * keeps the e-mail catalogue, the ordinal and the language cascade, and proves that the push takes
+ * the variables of this module, scoped per piece, from `rankingPushCopy`.
+ *
  * The mechanism shipped with the catalogue EMPTY and the contract "a missing key means the piece
  * does not leave". The sentences exist now (`docs/design/spec-comunicacao-ranking-2026-09.md`
  * §1.2/§1.3/§1.4 and the `design` handover on #747), so this file proves two things at once: that
@@ -39,9 +43,13 @@ const ORCHESTRATOR_PATH = resolve(
 const PIECES = ['streak_at_risk', 'rank_at_risk', 'rank_drop'] as const
 
 let mod: any
+let communication: any
+let campaign: any
 
 before(async () => {
   mod = await import(pathToFileURL(MODULE_PATH).href)
+  communication = await import(pathToFileURL(resolve(import.meta.dirname, '../../supabase/functions/_shared/ranking-communication.ts')).href)
+  campaign = await import(pathToFileURL(resolve(import.meta.dirname, '../../supabase/functions/_shared/push-campaign.ts')).href)
 })
 
 /**
@@ -146,36 +154,9 @@ test("#747 spec §1.5: one language's ordinal rule applied to another is the fai
   assert.equal(mod.formatRankOrdinal(121, 'en'), '121st')
 })
 
-test('#747 spec §6 item 10: composed in `pt` with rank 3 the body carries `3º` — never `3o`, `3°` or a bare `3`', () => {
-  const copy = mod.resolveRankingPushCopy(
-    'rank_at_risk',
-    'pt',
-    mod.rankingCopyVars('rank_at_risk', 'pt', { rank: 3, points: 41 })
-  )
-  assert.ok(copy, 'the piece must resolve in pt')
-  assert.match(copy.body, /\b3º lugar\b/)
-  assert.doesNotMatch(copy.body, /3o |3° /)
-})
-
 // ===============================================================================================
 // THE LANGUAGES — five for push, four for e-mail, and one Portuguese
 // ===============================================================================================
-
-test('#747 spec §1.6: the cascade is this module\'s and NOT the daily module\'s — `fr` reads French', () => {
-  assert.deepEqual([...mod.RANKING_COPY_LANGS], ['pt', 'en', 'es', 'fr', 'it', 'de'])
-  assert.equal(mod.normalizeCopyLang('fr'), 'fr')
-  assert.equal(mod.normalizeCopyLang('fr-CA'), 'fr')
-  // `daily-push-i18n.ts`'s `getTranslation` says, in writing, "Anything else (e.g. fr) gets en".
-  // Inheriting that map would ship French pushes in English with no log and no failure.
-  const copy = mod.resolveRankingPushCopy(
-    'rank_drop',
-    mod.normalizeCopyLang('fr'),
-    mod.rankingCopyVars('rank_drop', 'fr', { rank: 4, points: 20 })
-  )
-  assert.ok(copy)
-  assert.equal(copy.title, 'Tu passes 4e au classement')
-  assert.notEqual(copy.title, 'You dropped to 4th place')
-})
 
 test('#747 spec §1.6: there is ONE Portuguese — `pt-PT`, `pt-BR` and `pt` are the same set', () => {
   assert.equal(mod.normalizeCopyLang('pt'), 'pt')
@@ -186,38 +167,10 @@ test('#747 spec §1.6: there is ONE Portuguese — `pt-PT`, `pt-BR` and `pt` are
   assert.equal(mod.normalizeCopyLang(null), 'en')
 })
 
-test('BR-IDIOMA-001 item 3, push-2026-11 C.6.1 (#1073): `de` and its regional tags read German; `zh` stays English', () => {
-  for (const raw of ['de', 'de-AT', 'de_CH', 'DE-de']) assert.equal(mod.normalizeCopyLang(raw), 'de', raw)
-  for (const raw of ['zh', 'ko', 'nl', '']) assert.equal(mod.normalizeCopyLang(raw), 'en', raw)
-  const copy = mod.resolveRankingPushCopy('rank_drop', 'de', mod.rankingCopyVars('rank_drop', 'de', { rank: 12, points: 20 }))
-  assert.deepEqual(copy, {
-    title: 'Du bist jetzt auf dem 12. Platz',
-    body: 'Jemand ist in der Rangliste dieser Woche an dir vorbeigezogen. Und die Woche ist noch nicht vorbei.',
-  })
-  const risk = mod.resolveRankingPushCopy('rank_at_risk', 'de', mod.rankingCopyVars('rank_at_risk', 'de', { rank: 3, points: 9 }))
-  assert.deepEqual(risk, {
-    title: 'Deine Stunden sind aufgebraucht',
-    body: 'Du bist auf dem 3. Platz, jemand ist nur wenige Punkte hinter dir. Ohne Stunden schweigt der Guide.',
-  })
-})
-
 test('push-2026-11 C.6.2 (#1073): the German ordinal is the number and a dot', () => {
   assert.equal(mod.formatRankOrdinal(3, 'de'), '3.')
   assert.equal(mod.formatRankOrdinal(12, 'de'), '12.')
   assert.equal(mod.formatRankOrdinal(1, 'de'), '1.')
-})
-
-test('BR-COMUNICACAO-008, push-2026-11 C.6.4 (#1073): the German push strings order no guide on, carry no ? ! and no story next to a count', () => {
-  for (const key of Object.keys(mod.RANKING_COPY_CATALOG).filter((k) => k.startsWith('ranking.push.'))) {
-    const value = mod.RANKING_COPY_CATALOG[key].de
-    assert.ok(value, `${key}: German is missing`)
-    const all = typeof value === 'string' ? [value] : [value.one, value.other]
-    for (const s of all) {
-      assert.doesNotMatch(s, /einschalten|aktivieren|anschalten|[?!]/i, `${key}: ${s}`)
-      if (s.includes('{{count}}')) assert.doesNotMatch(s, /Geschichte/, `${key}: ${s}`)
-      assert.ok(s.replace(/\{\{\s*[a-z]+\s*\}\}/g, '').length <= 110, `${key}: ${s}`)
-    }
-  }
 })
 
 test('BR-COMUNICACAO-017: the promotional e-mail sender publishes FOUR languages, and `fr` is not one of them', () => {
@@ -237,25 +190,15 @@ test('BR-COMUNICACAO-017: the promotional e-mail sender publishes FOUR languages
 // THE CATALOGUE — what is published, and what is still closed
 // ===============================================================================================
 
-test('#747: every key the mechanism can emit is declared, so the handover has a finite list', () => {
-  // 3 pieces × 2 push keys + 3 pieces × 3 e-mail keys.
-  assert.equal(mod.RANKING_COPY_KEYS.length, 15)
-  assert.equal(new Set(mod.RANKING_COPY_KEYS).size, 15)
+test('#747, #1316: every key the mechanism can emit is declared, and none is a push key any more', () => {
+  // 3 pieces × 3 e-mail keys. The push sentences are the campaigns of the CMS (epic #1312).
+  assert.equal(mod.RANKING_COPY_KEYS.length, 9)
+  assert.equal(new Set(mod.RANKING_COPY_KEYS).size, 9)
   for (const key of mod.RANKING_COPY_KEYS) {
-    assert.match(key, /^ranking\.(push|email)\.(streak_at_risk|rank_at_risk|rank_drop)\./)
+    assert.match(key, /^ranking\.email\.(streak_at_risk|rank_at_risk|rank_drop)\./)
   }
-})
-
-test('BR-COMUNICACAO-012 item 1.4: the three push pieces leave in all five languages', () => {
-  for (const piece of PIECES) {
-    for (const lang of mod.RANKING_COPY_LANGS) {
-      const vars = mod.rankingCopyVars(piece, lang, { rank: 4, points: 20, streakDays: 3 })
-      const copy = mod.resolveRankingPushCopy(piece, lang, vars)
-      assert.ok(copy, `${piece}/${lang} must have copy`)
-      assert.ok(copy.title.trim().length > 0)
-      assert.ok(copy.body.trim().length > 0)
-    }
-  }
+  assert.equal(Object.keys(mod.RANKING_COPY_CATALOG).some((k) => k.startsWith('ranking.push.')), false)
+  assert.equal('resolveRankingPushCopy' in mod, false)
 })
 
 test('BR-COMUNICACAO-017: the nine e-mail keys are FILLED, and the fail-closed contract survived being filled', () => {
@@ -285,66 +228,9 @@ test('BR-COMUNICACAO-017: the nine e-mail keys are FILLED, and the fail-closed c
   })
 })
 
-test('#747: a key filled in four languages and missing in the fifth only goes dark in the fifth', () => {
-  // The case the card asks to see proved: a hole in one language is not a hole in the piece.
-  const filled = { ...(mod.RANKING_COPY_CATALOG['ranking.push.rank_drop.title'] as Record<string, unknown>) }
-  delete filled.it
-  withCatalog({ 'ranking.push.rank_drop.title': filled }, () => {
-    for (const lang of ['pt', 'en', 'es', 'fr']) {
-      const vars = mod.rankingCopyVars('rank_drop', lang, { rank: 4, points: 20 })
-      assert.ok(
-        mod.resolveRankingPushCopy('rank_drop', lang, vars),
-        `${lang} still has its sentence and must still leave`
-      )
-    }
-    assert.equal(
-      mod.resolveRankingPushCopy('rank_drop', 'it', mod.rankingCopyVars('rank_drop', 'it', { rank: 4, points: 20 })),
-      null,
-      'only the language without text goes silent'
-    )
-  })
-})
-
-test('#747: half a piece is not a piece — a title without its body sends nothing', () => {
-  withCatalog({ 'ranking.push.rank_drop.body': undefined }, () => {
-    assert.equal(
-      mod.resolveRankingPushCopy('rank_drop', 'en', mod.rankingCopyVars('rank_drop', 'en', { rank: 4, points: 20 })),
-      null
-    )
-  })
-})
-
-test('#747: there is no fallback language — silence beats a sentence in the wrong language', () => {
-  withCatalog(
-    {
-      'ranking.push.rank_at_risk.title': { pt: 'Sua posição' },
-      'ranking.push.rank_at_risk.body': { pt: 'Você está em {{rank}}.' },
-    },
-    () => {
-      assert.equal(
-        mod.resolveRankingPushCopy('rank_at_risk', 'en', mod.rankingCopyVars('rank_at_risk', 'en', { rank: 4, points: 1 })),
-        null
-      )
-      assert.equal(
-        mod.resolveRankingPushCopy('rank_at_risk', 'it', mod.rankingCopyVars('rank_at_risk', 'it', { rank: 4, points: 1 })),
-        null
-      )
-    }
-  )
-})
-
 // ===============================================================================================
 // THE CEILINGS — structural, not editorial
 // ===============================================================================================
-
-test('BR-RANKING-002 item 2: a sentence carrying a literal number is refused, not published', () => {
-  withCatalog({ 'ranking.push.rank_drop.title': { en: 'You are 4 of 13' } }, () => {
-    assert.equal(
-      mod.resolveRankingPushCopy('rank_drop', 'en', mod.rankingCopyVars('rank_drop', 'en', { rank: 4, points: 20 })),
-      null
-    )
-  })
-})
 
 test('BR-RANKING-002 item 2: no published sentence carries a digit, a percentage or a denominator', () => {
   for (const { key, lang, value } of publishedSentences()) {
@@ -392,170 +278,80 @@ test('BR-COMUNICACAO-012 item 2 and BR-RANKING-006: no published sentence promis
   }
 })
 
-test('#747: a variable the mechanism does not supply fails closed instead of rendering blank', () => {
-  withCatalog({ 'ranking.push.rank_drop.title': { en: 'Hello {{nickname}}' } }, () => {
-    assert.equal(
-      mod.resolveRankingPushCopy('rank_drop', 'en', mod.rankingCopyVars('rank_drop', 'en', { rank: 4, points: 20 })),
-      null
-    )
-  })
-})
-
-test('#747: the variables are scoped per piece — neither can reach for the other one\'s', () => {
-  // The streak has no position to state (BR-RANKING-002: the piece speaks of the streak, not of
-  // the table), and the two rank pieces have no day count.
-  const streakVars = mod.rankingCopyVars('streak_at_risk', 'en', { rank: 4, points: 20, streakDays: 3 })
-  assert.deepEqual(streakVars, { count: 3 })
-  const dropVars = mod.rankingCopyVars('rank_drop', 'en', { rank: 4, points: 20.4, streakDays: 3 })
-  assert.deepEqual(dropVars, { rank: '4th', points: 20 })
-
-  withCatalog({ 'ranking.push.streak_at_risk.body': { en: 'You are {{rank}}.' } }, () => {
-    assert.equal(mod.resolveRankingPushCopy('streak_at_risk', 'en', streakVars), null)
-  })
-  withCatalog({ 'ranking.push.rank_drop.body': { en: 'It is at {{count}} days.' } }, () => {
-    assert.equal(mod.resolveRankingPushCopy('rank_drop', 'en', dropVars), null)
-  })
-})
-
-test('BR-COMUNICACAO-012 item 1.4.e: a sentence asking for hours finds no such variable and does not leave', () => {
-  withCatalog({ 'ranking.push.streak_at_risk.body': { en: 'Ends in {{hours}}.' } }, () => {
-    assert.equal(
-      mod.resolveRankingPushCopy(
-        'streak_at_risk',
-        'en',
-        mod.rankingCopyVars('streak_at_risk', 'en', { rank: null, points: null, streakDays: 5 })
-      ),
-      null
-    )
-  })
-})
-
 // ===============================================================================================
-// THE STREAK COUNT — BR-RANKING-008, and the precondition that makes it fail closed
+// THE PUSH — the campaigns of the CMS (epic #1312, #1316), with the variables of this module
 // ===============================================================================================
 
-test('BR-RANKING-008: without a measured streak length the piece does not leave — the count is never invented', () => {
-  // `core.account_streak` arrives from migration `20260917120000` of `db-tuggiApp`. Until it is
-  // applied the orchestrator's read fails, `streakDays` is `null`, and this is the whole
-  // behaviour of the piece: silence, not a made-up number and not a number-free variant.
-  for (const streakDays of [null, undefined, 0, Number.NaN]) {
-    assert.deepEqual(
-      mod.rankingCopyVars('streak_at_risk', 'pt', { rank: null, points: null, streakDays }),
-      {},
-      `streakDays=${String(streakDays)} must supply no variable`
-    )
-    assert.equal(
-      mod.resolveRankingPushCopy(
-        'streak_at_risk',
-        'pt',
-        mod.rankingCopyVars('streak_at_risk', 'pt', { rank: null, points: null, streakDays })
-      ),
-      null
-    )
+const CAMPAIGN_ID = '00000000-0000-4000-8000-0000000000ee'
+const pair = (title: string, body: string, one?: { title: string; body: string }) =>
+  one ? { other: { title, body }, one } : { other: { title, body } }
+
+/** A ranking campaign of the tests: variant `default`, texts by language. Fixtures, not copy. */
+function rankingBundle(kind: string, byLang: Record<string, unknown>, over: Record<string, unknown> = {}) {
+  return campaign.parsePushCampaignBundle(kind, {
+    campaign_id: CAMPAIGN_ID,
+    is_active: true,
+    module: kind,
+    variant_order: ['default'],
+    audience: {},
+    texts: { default: byLang },
+    ...over,
+  })
+}
+
+const DROP = () =>
+  rankingBundle('ranking_rank_drop', {
+    pt: pair('Você caiu para {{rank}} lugar', 'Alguém passou à sua frente.'),
+    fr: pair('Tu passes {{rank}} au classement', 'Quelqu’un est passé devant toi.'),
+    de: pair('Du bist jetzt auf dem {{rank}} Platz', 'Jemand ist vorbeigezogen.'),
+    en: pair('You dropped to {{rank}} place', 'Someone moved ahead of you.'),
+  })
+
+test('#747 spec §1.5, §6 item 10 (#1316): `{{rank}}` arrives as the ordinal of the language the text leaves in', () => {
+  const drop = DROP()
+  const pt = communication.rankingPushCopy('rank_drop', drop, 'pt-BR', { rank: 3, points: 41 })
+  assert.equal(pt.copy.title, 'Você caiu para 3º lugar')
+  assert.equal(communication.rankingPushCopy('rank_drop', drop, 'fr', { rank: 4, points: 20 }).copy.title, 'Tu passes 4e au classement')
+  assert.equal(communication.rankingPushCopy('rank_drop', drop, 'de-AT', { rank: 12, points: 20 }).copy.title, 'Du bist jetzt auf dem 12. Platz')
+  // `it` has no text: it leaves in English, with the English ordinal, never `4º` inside English.
+  const it = communication.rankingPushCopy('rank_drop', drop, 'it', { rank: 4, points: 20 })
+  assert.deepEqual([it.copy.title, it.copy.campaign], ['You dropped to 4th place', { campaignId: CAMPAIGN_ID, variant: 'default', language: 'en' }])
+})
+
+test('BR-RANKING-008 (#1316): the streak title takes `one` or `other` by `{{count}}`; without a measured streak it does not leave', () => {
+  const streak = rankingBundle('ranking_streak_at_risk', {
+    pt: pair('Sua sequência está em {{count}} dias', 'Falta uma história.', { title: 'Sua sequência está em {{count}} dia', body: 'Falta uma história.' }),
+  })
+  assert.equal(communication.rankingPushCopy('streak_at_risk', streak, 'pt', { rank: 2, points: 9, streakDays: 1 }).copy.title, 'Sua sequência está em 1 dia')
+  assert.equal(communication.rankingPushCopy('streak_at_risk', streak, 'pt', { rank: 2, points: 9, streakDays: 4 }).copy.title, 'Sua sequência está em 4 dias')
+  for (const streakDays of [null, undefined, 0]) {
+    assert.deepEqual(communication.rankingPushCopy('streak_at_risk', streak, 'pt', { rank: 2, points: 9, streakDays }), { ok: false, reason: 'missing_variable' })
   }
 })
 
-test('BR-RANKING-008: with a measured length the streak piece states the DAYS, and the plural is selected per language', () => {
-  const expectedOther: Record<string, string> = {
-    pt: 'Sua sequência está em 3 dias',
-    en: 'Your streak is at 3 days',
-    es: 'Tu racha está en 3 días',
-    fr: 'Ta série est à 3 jours',
-    it: 'La tua serie è a 3 giorni',
-    de: 'Deine Serie steht bei 3 Tagen',
-  }
-  const expectedOne: Record<string, string> = {
-    pt: 'Sua sequência está em 1 dia',
-    en: 'Your streak is at 1 day',
-    es: 'Tu racha está en 1 día',
-    fr: 'Ta série est à 1 jour',
-    it: 'La tua serie è a 1 giorno',
-    de: 'Deine Serie steht bei 1 Tag',
-  }
-  for (const lang of mod.RANKING_COPY_LANGS) {
-    const many = mod.resolveRankingPushCopy(
-      'streak_at_risk',
-      lang,
-      mod.rankingCopyVars('streak_at_risk', lang, { rank: null, points: null, streakDays: 3 })
-    )
-    assert.ok(many, `${lang} must resolve`)
-    assert.equal(many.title, expectedOther[lang])
-
-    // `one` never renders in production — the sender's floor is two days — and it exists because
-    // a missing plural form becomes an empty string, not a visible bug. Spec §1.3.
-    const single = mod.resolveRankingPushCopy(
-      'streak_at_risk',
-      lang,
-      mod.rankingCopyVars('streak_at_risk', lang, { rank: null, points: null, streakDays: 1 })
-    )
-    assert.ok(single, `${lang} must render the singular without an exception`)
-    assert.equal(single.title, expectedOne[lang])
-  }
+test('#747 (#1316): the variables stay scoped per piece — a text reaching for the other piece variable does not leave', () => {
+  const streakWithRank = rankingBundle('ranking_streak_at_risk', { en: pair('You are {{rank}}', 'x') })
+  assert.deepEqual(communication.rankingPushCopy('streak_at_risk', streakWithRank, 'en', { rank: 4, points: 20, streakDays: 3 }), { ok: false, reason: 'missing_variable' })
+  const dropWithCount = rankingBundle('ranking_rank_drop', { en: pair('At {{count}} days', 'x') })
+  assert.deepEqual(communication.rankingPushCopy('rank_drop', dropWithCount, 'en', { rank: 4, points: 20, streakDays: 3 }), { ok: false, reason: 'missing_variable' })
+  const hours = rankingBundle('ranking_rank_at_risk', { en: pair('Ends in {{hours}}', 'x') })
+  assert.deepEqual(communication.rankingPushCopy('rank_at_risk', hours, 'en', { rank: 4, points: 1 }), { ok: false, reason: 'missing_variable' })
+  const off = rankingBundle('ranking_rank_drop', { en: pair('You dropped to {{rank}} place', 'x') }, { is_active: false })
+  assert.deepEqual(communication.rankingPushCopy('rank_drop', off, 'en', { rank: 4, points: 20 }), { ok: false, reason: 'campaign_off' })
 })
 
-// ===============================================================================================
-// THE SENTENCES ARE `design`'s — citation of the spec, character for character
-// ===============================================================================================
-
-test("#747 spec §1.2: the drop title is `design`'s sentence in the five languages, with the ordinal in place", () => {
-  const expected: Record<string, string> = {
-    pt: 'Você caiu para 4º lugar',
-    en: 'You dropped to 4th place',
-    es: 'Bajaste al 4.º puesto',
-    fr: 'Tu passes 4e au classement',
-    it: 'Ora sei 4º in classifica',
-    de: 'Du bist jetzt auf dem 4. Platz',
-  }
-  for (const lang of mod.RANKING_COPY_LANGS) {
-    const copy = mod.resolveRankingPushCopy(
-      'rank_drop',
-      lang,
-      mod.rankingCopyVars('rank_drop', lang, { rank: 4, points: 20 })
-    )
-    assert.ok(copy)
-    assert.equal(copy.title, expected[lang])
-  }
-})
-
-test('DS-COPY-071: the drop body names the EXTERNAL cause, and DS-COPY-069 keeps the gendered verb out of `fr`/`it`', () => {
-  const ptBody = mod.resolveRankingCopy('ranking.push.rank_drop.body', 'pt', {})
-  assert.equal(
-    ptBody,
-    'Alguém passou à sua frente no placar desta semana. E a semana ainda não acabou.'
-  )
-  // The account dropped because another one scored; a piece that accuses somebody who did nothing
-  // wrong costs an iOS permission that never comes back.
-  assert.doesNotMatch(ptBody, /você perdeu/i)
-  // `être`/`essere` + participle inflects for the reader's gender, which we decided not to know.
-  const frTitle = mod.resolveRankingCopy('ranking.push.rank_drop.title', 'fr', { rank: '4e' })
-  const itTitle = mod.resolveRankingCopy('ranking.push.rank_drop.title', 'it', { rank: '4º' })
-  assert.doesNotMatch(frTitle, /descendu/i)
-  assert.doesNotMatch(itTitle, /sces[oa]/i)
-  assert.doesNotMatch(`${frTitle} ${itTitle}`, /\(e\)|\(a\)/)
-})
-
-test('BR-MONETIZACAO-055 and BR-COMUNICACAO-008: the balance piece states facts and orders no act the tier refuses', () => {
-  const body = mod.resolveRankingCopy('ranking.push.rank_at_risk.body', 'pt', { rank: '4º' })
-  assert.equal(
-    body,
-    'Você está em 4º lugar, com alguém a poucos pontos de distância. Sem horas, o guia para de narrar.'
-  )
-  // No imperative to buy and none to switch the guide on — in `free` that act is refused.
-  assert.doesNotMatch(body, /compre|assine|ligue o guia|renove/i)
+test('#747 (#1316): the orchestrator withholds the piece when the campaign has no text or is off, instead of sending it bare', () => {
+  const source = readFileSync(ORCHESTRATOR_PATH, 'utf8')
+  assert.match(source, /rankingPushCopy\(decision\.piece, campaign\.bundle, user\.language,/)
+  assert.match(source, /campaignOf\(RANKING_PUSH_TYPE\[decision\.piece\]\)/)
+  assert.match(source, /rankingCopy && decision \?/)
+  assert.match(source, /campaign: campaignSendField\(rankingCopy\.campaign\)/)
+  assert.equal(/title:\s*['"`][A-Za-zÀ-ÿ]/.test(source.split('rankingCopy')[1] ?? ''), false)
 })
 
 // ===============================================================================================
 // THE ORCHESTRATOR — the source ruler, because the function imports a remote URL
 // ===============================================================================================
-
-test('#747: the orchestrator withholds the piece when the copy is missing, instead of sending it bare', () => {
-  const source = readFileSync(ORCHESTRATOR_PATH, 'utf8')
-  assert.match(source, /resolveRankingPushCopy\(/)
-  // The send is conditional on the resolved copy, and the fallback is the daily retrospective —
-  // never a push with an empty or hard-coded body.
-  assert.match(source, /rankingCopy && decision \?/)
-  assert.equal(/title:\s*['"`][A-Za-zÀ-ÿ]/.test(source.split('rankingCopy')[1] ?? ''), false)
-})
 
 test('BR-RANKING-008: the orchestrator reads the streak length from `core.account_streak` and from nowhere else', () => {
   const source = readFileSync(ORCHESTRATOR_PATH, 'utf8')

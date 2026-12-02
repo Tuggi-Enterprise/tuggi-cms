@@ -42,11 +42,11 @@ import {
 import { fetchDashboardRoute, type RpcError } from '@/lib/api/dashboard-fetch'
 import { CHART_COLORS } from '@/lib/constants/chart-colors'
 import { UNKNOWN_VALUE } from '@/lib/format/unknown'
-import { calendarDate } from '@/lib/notifications/weekly-push'
 import {
   PUSH_PEOPLE_PAGE_SIZE,
   PUSH_REPORT_DEFAULT_PERIOD,
   PUSH_REPORT_PERIODS,
+  calendarDate,
   formatMinutesToOpen,
   hasPersonMeasure,
   presetRange,
@@ -60,6 +60,7 @@ import {
   type PushReportPeriod,
   type PushReportSend,
 } from '@/lib/notifications/push-report'
+import { REPORT_ICON, REPORT_PAGE, REPORT_TITLE } from '@/components/ui/page-shell'
 
 const CARD =
   'overflow-hidden rounded-3xl border border-gray-200 bg-white/70 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/70'
@@ -131,7 +132,8 @@ function TypeLabel({ type, t }: { type: string; t: Translate }) {
 
 function PushReportPage() {
   const t = useTranslations('Pages.Dashboard.push')
-  const tWeekly = useTranslations('Pages.WeeklyPush')
+  // Variant names have one owner, the campaign page (#1318).
+  const tCampaigns = useTranslations('Pages.PushCampaigns')
   const tHistory = useTranslations('Pages.Notifications.history')
   const locale = useLocale()
   const router = useRouter()
@@ -147,7 +149,8 @@ function PushReportPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const [range, setRange] = useState(initial)
-  const [type, setType] = useState<string | null>(null)
+  // `?type=` pre-selects a chip: the campaign page links here with its `data.type` (#1318).
+  const [type, setType] = useState<string | null>(() => params.get('type'))
   const [sort, setSort] = useState<SortState<SortKey> | null>(null)
 
   const [report, setReport] = useState<PushReport | null>(null)
@@ -278,7 +281,7 @@ function PushReportPage() {
     (send.variants ?? [])
       .map((v) => v.variant)
       .filter((v): v is string => !!v)
-      .map((v) => (tWeekly.has(`texts.variant.${v}`) ? tWeekly(`texts.variant.${v}`) : v))
+      .map((v) => (tCampaigns.has(`variants.${v}`) ? tCampaigns(`variants.${v}`) : v))
       .join(', ')
 
   const pick = (send: PushReportSend) => {
@@ -294,10 +297,10 @@ function PushReportPage() {
   const WEEK_COLUMNS = 8
 
   return (
-    <div className="cms-width p-6 space-y-4 min-h-screen bg-gray-50 dark:bg-gray-950">
+    <div className={REPORT_PAGE}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="flex items-center text-lg font-semibold text-gray-900 dark:text-white">
-          <Bell className="mr-2 h-5 w-5 text-tuggi-purple" />
+        <h1 className={REPORT_TITLE}>
+          <Bell className={REPORT_ICON} aria-hidden="true" />
           {t('title')}
         </h1>
         <div className="flex flex-wrap items-center gap-2">

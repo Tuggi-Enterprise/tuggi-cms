@@ -13,9 +13,12 @@
  * fixtures), `IdentityReportsBand` reads and decides.
  */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
+import { CELL as DENSE_CELL, DenseTableScroller, HEAD_SOLO } from '@/components/ui/dense-table'
+import { ERROR_PANEL, PANEL, SECONDARY_ACTION } from '@/components/ui/page-shell'
+import { cn } from '@/lib/utils'
 import { AppUserLink } from '@/components/dashboard/AppUserLink'
 import { formatDate } from '@/components/admin/partner-proposals/format'
 import type { IdentityReportRow, ReportDecision, ReportOutcome } from '@/lib/public-identity/moderation'
@@ -37,7 +40,8 @@ export interface IdentityReportsQueueProps {
   onRetry: () => void
 }
 
-const CELL = 'px-3 py-2 align-top'
+/** The dense table cell, on top: a cell with a confirmation grows, and its neighbours stay at its top. */
+const CELL = cn(DENSE_CELL, 'align-top')
 
 export function IdentityReportsQueue({ reports, total, status, busyId, notice, onDecide, onRetry }: IdentityReportsQueueProps) {
   const t = useTranslations('Pages.PublicNames.reports')
@@ -46,7 +50,7 @@ export function IdentityReportsQueue({ reports, total, status, busyId, notice, o
   return (
     <section
       aria-labelledby="identity-reports-title"
-      className="mb-6 rounded-3xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900"
+      className={cn(PANEL, 'mb-6 p-4 lg:p-6')}
     >
       <div className="flex flex-wrap items-baseline gap-x-3">
         <h2 id="identity-reports-title" className="text-sm font-semibold text-gray-900 dark:text-white">
@@ -73,12 +77,12 @@ export function IdentityReportsQueue({ reports, total, status, busyId, notice, o
 
       {status === 'loading' && <p className="mt-3 text-sm text-gray-700 dark:text-gray-300">{t('loading')}</p>}
       {status === 'failed' && (
-        <p role="alert" className="mt-3 text-sm text-red-800 dark:text-red-300">
-          {t('failed')}{' '}
-          <button type="button" onClick={onRetry} className="font-semibold text-primary-800 underline-offset-4 hover:underline">
+        <div role="alert" className={cn(ERROR_PANEL, 'mt-3')}>
+          <p className="text-sm text-red-800 dark:text-red-300">{t('failed')}</p>
+          <button type="button" onClick={onRetry} className={cn(SECONDARY_ACTION, 'mt-4')}>
             {t('retry')}
           </button>
-        </p>
+        </div>
       )}
       {status === 'ready' && reports.length === 0 && (
         <p className="mt-3 text-sm text-gray-700 dark:text-gray-300">{t('empty')}</p>
@@ -88,16 +92,17 @@ export function IdentityReportsQueue({ reports, total, status, busyId, notice, o
       )}
 
       {status === 'ready' && reports.length > 0 && (
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full min-w-[960px] text-left text-sm text-gray-900 dark:text-gray-100">
-            <thead className="text-[11px] uppercase tracking-wide text-gray-600 dark:text-gray-400">
+        <div className="mt-3">
+          <DenseTableScroller>
+          <table className="w-full min-w-[960px] border-collapse">
+            <thead>
               <tr>
-                <th scope="col" className={CELL}>{t('columns.value')}</th>
-                <th scope="col" className={CELL}>{t('columns.field')}</th>
-                <th scope="col" className={CELL}>{t('columns.account')}</th>
-                <th scope="col" className={CELL}>{t('columns.surface')}</th>
-                <th scope="col" className={CELL}>{t('columns.reports')}</th>
-                <th scope="col" className={CELL}>{t('columns.decision')}</th>
+                <th scope="col" className={HEAD_SOLO}>{t('columns.value')}</th>
+                <th scope="col" className={HEAD_SOLO}>{t('columns.field')}</th>
+                <th scope="col" className={HEAD_SOLO}>{t('columns.account')}</th>
+                <th scope="col" className={HEAD_SOLO}>{t('columns.surface')}</th>
+                <th scope="col" className={HEAD_SOLO}>{t('columns.reports')}</th>
+                <th scope="col" className={HEAD_SOLO}>{t('columns.decision')}</th>
               </tr>
             </thead>
             <tbody>
@@ -106,7 +111,7 @@ export function IdentityReportsQueue({ reports, total, status, busyId, notice, o
                 const open = confirming === report.reportId
                 const hintId = `identity-report-hint-${report.reportId}`
                 return (
-                  <tr key={report.reportId} className="border-t border-gray-200 dark:border-gray-800">
+                  <tr key={report.reportId} className="border-t border-gray-100 dark:border-gray-800">
                     <td className={CELL}>
                       <p className="max-w-[22rem] whitespace-pre-line break-words font-semibold">{report.reportedValue}</p>
                     </td>
@@ -166,29 +171,40 @@ export function IdentityReportsQueue({ reports, total, status, busyId, notice, o
               })}
             </tbody>
           </table>
+          </DenseTableScroller>
         </div>
       )}
     </section>
   )
 }
 
-/** The band: reads the queue, decides, and reads again (a removal closes every report of the field). */
-export function IdentityReportsBand() {
+/**
+ * The band: reads the queue, decides, and reads again (a removal closes every report of the field).
+ * `onTotal` hands the open reports to the summary bar of the page, the total of a queue.
+ */
+export function IdentityReportsBand({ onTotal }: { onTotal?: (total: number) => void } = {}) {
   const t = useTranslations('Pages.PublicNames.reports')
   const [reports, setReports] = useState<IdentityReportRow[]>([])
   const [total, setTotal] = useState(0)
   const [status, setStatus] = useState<'loading' | 'failed' | 'ready'>('loading')
   const [busyId, setBusyId] = useState<number | null>(null)
   const [notice, setNotice] = useState<QueueNotice | null>(null)
+  // Held in a ref so a new callback from the page does not read the queue again.
+  const onTotalRef = useRef(onTotal)
+  useEffect(() => {
+    onTotalRef.current = onTotal
+  })
 
   const load = useCallback(async () => {
     try {
       const res = await fetch('/api/admin/public-identity/reports', { cache: 'no-store' })
       if (!res.ok) throw new Error(String(res.status))
       const body = (await res.json()) as { reports?: IdentityReportRow[]; total?: number }
+      const open = body.total ?? body.reports?.length ?? 0
       setReports(body.reports ?? [])
-      setTotal(body.total ?? body.reports?.length ?? 0)
+      setTotal(open)
       setStatus('ready')
+      onTotalRef.current?.(open)
     } catch {
       setStatus('failed')
     }

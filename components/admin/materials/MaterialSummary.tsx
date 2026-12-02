@@ -18,18 +18,18 @@
  *
  * ── WHY TWO COMPONENTS AND NOT ONE ─────────────────────────────────────────────────────────
  *
- * The screen now sits in the same grid as `/admin/clients`, `/places` and `/events`: an 18% rail
- * and 82% of content. The FIGURES are what a rail is for — a stack of one-line answers, read
- * without moving the eye off the board — and the TOWN TABLE is not: it has a column per kind and
- * would be unreadable at 18%. So they render in the two places the grid actually has, from ONE
- * `MaterialQueueSummary`. Splitting the object would have been the defect; splitting the
- * rendering is the layout.
+ * The FIGURES are a row of one-line answers right under the summary bar (the page has no rail
+ * since #1320: nothing here filters), and the TOWN TABLE has a column per kind and reads as a
+ * table. So they render in two places, from ONE `MaterialQueueSummary`. Splitting the object
+ * would have been the defect; splitting the rendering is the layout.
  */
 
 import { useTranslations } from 'next-intl'
 import { AlertTriangle, Boxes, MapPin, Package, Truck } from 'lucide-react'
 import { MATERIAL_KINDS } from '@/lib/partner-form/fields'
 import type { MaterialQueueSummary } from '@/lib/materials/order-queue'
+import { PANEL, SIDEBAR_HEADING } from '@/components/ui/page-shell'
+import { cn } from '@/lib/utils'
 
 interface FiguresProps {
   summary: MaterialQueueSummary
@@ -37,25 +37,19 @@ interface FiguresProps {
   truncated: boolean
 }
 
-/** The rail panel: the five answers, one per line. */
+/** The row under the summary bar: the five answers side by side, stacked two by two on a phone. */
 export function MaterialFigures({ summary, truncated }: FiguresProps) {
   const t = useTranslations('Materials')
   const k = useTranslations('Clients.profile.material.kinds')
   const floor = (value: number) => (truncated ? t('atLeast', { count: value }) : String(value))
 
   return (
-    <section
-      aria-labelledby="materials-summary"
-      className="rounded-3xl border border-gray-200 bg-white/70 p-5 shadow-2xl shadow-black/5 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/70"
-    >
-      <h2
-        id="materials-summary"
-        className="mb-4 text-[10px] font-bold uppercase tracking-widest text-gray-400"
-      >
+    <section aria-labelledby="materials-summary" className={cn(PANEL, 'mb-6 p-5')}>
+      <h2 id="materials-summary" className={SIDEBAR_HEADING}>
         {t('summary.title')}
       </h2>
 
-      <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 lg:grid-cols-5">
         <Figure
           icon={<Package className="h-4 w-4 text-amber-500" aria-hidden="true" />}
           label={t('summary.pendingOrders')}
@@ -179,7 +173,7 @@ function Figure({
     <div>
       <div className="flex items-center gap-2">
         {icon}
-        <span className="text-[10px] font-bold uppercase tracking-widest text-gray-400">{label}</span>
+        <span className="text-[10px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400">{label}</span>
       </div>
       <div className="mt-1 text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">
         {value}
