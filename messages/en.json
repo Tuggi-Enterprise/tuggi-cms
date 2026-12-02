@@ -2640,6 +2640,7 @@
       "photo_checking": "Checking…",
       "photo_unchecked": "Not checked by the filter",
       "photo_clean": "No filter alert",
+      "ai_assisted": "Text written with AI help",
       "photo_flagged": "Flagged by the filter: {categories}",
       "decision": "Decision",
       "approve": "Approve this version",

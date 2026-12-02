@@ -10,6 +10,9 @@
  * difference from the version on the air. Approving goes through `core.approve_route_revision`
  * only; refusing needs the reason the author reads. The photo filter only signals.
  *
+ * A stop whose description the author accepted from the AI help of the app carries the tag "Texto
+ * com ajuda da IA" (#1394, BR-ROTA-009 item 2), for the curator only.
+ *
  * An author who publishes for a partner carries the badge "Parceiro" in the queue and in the header,
  * with the link to the record (#1261, `docs/design/spec-tuggi-do-parceiro-onda-2-2026-11.md` §2.2).
  *
@@ -218,6 +221,7 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
                       <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">{s.kind === 'annotation' ? t('annotation') : t('story')}</span>
                       <span className="font-semibold text-gray-900 dark:text-white">{s.title ?? t('no_text')}</span>
                       {!diff.first && change !== 'same' && <span className={`rounded px-1.5 text-[10px] font-bold ${CHANGE_CLASS[change]}`}>{t(`changes.${change}`)}</span>}
+                      {s.description_ai_assisted && <span className={`rounded px-1.5 text-[10px] font-bold ${CHANGE_CLASS.same}`}>{t('ai_assisted')}</span>}
                     </p>
                     {s.description && <p className="mt-1 whitespace-pre-line text-sm text-gray-700 dark:text-gray-300">{s.description}</p>}
                     <PlaceDetailsList details={s.place_details} stop={i + 1} />

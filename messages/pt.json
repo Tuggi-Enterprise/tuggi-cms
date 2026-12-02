@@ -2988,6 +2988,7 @@
       "photo_checking": "Conferindo…",
       "photo_unchecked": "Não conferida pelo filtro",
       "photo_clean": "Sem alerta do filtro",
+      "ai_assisted": "Texto com ajuda da IA",
       "photo_flagged": "Marcada pelo filtro: {categories}",
       "decision": "Decisão",
       "approve": "Aprovar esta versão",

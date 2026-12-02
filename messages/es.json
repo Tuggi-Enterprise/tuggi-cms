@@ -2628,6 +2628,7 @@
       "photo_checking": "Revisando…",
       "photo_unchecked": "No revisada por el filtro",
       "photo_clean": "Sin alerta del filtro",
+      "ai_assisted": "Texto con ayuda de la IA",
       "photo_flagged": "Marcada por el filtro: {categories}",
       "decision": "Decisión",
       "approve": "Aprobar esta versión",

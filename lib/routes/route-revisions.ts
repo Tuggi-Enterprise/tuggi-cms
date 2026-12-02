@@ -86,6 +86,12 @@ export interface RevisionStop {
    * no empty list. `{}` on a story stop and on a version sent before 20261129210000.
    */
   place_details: PlaceDetails
+  /**
+   * The author accepted a description drafted with the AI help of the app (#1394, BR-ROTA-009 item
+   * 2). Internal: the curator sees the tag, the tourist never. `true` only when the stop says so;
+   * absent (a story stop, a version sent before #1394) reads as false.
+   */
+  description_ai_assisted?: boolean
 }
 
 /**
@@ -185,6 +191,7 @@ export function normalizeStops(raw: unknown): RevisionStop[] {
       at: str(s.at),
       photo_keys: Array.isArray(s.photo_keys) ? (s.photo_keys as unknown[]).filter((k): k is string => typeof k === 'string') : [],
       place_details: normalizePlaceDetails(s.place_details),
+      description_ai_assisted: s.kind === 'annotation' && s.description_ai_assisted === true,
     })
   }
   return out
