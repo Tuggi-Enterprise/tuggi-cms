@@ -185,6 +185,14 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitConfig> = {
     windowSeconds: 3600,
   },
 
+  // One Gemini call per draft of a diary stop description (#1394). The database counts the real
+  // budget (5 per annotation, 30 a day, `drive.claim_description_assist_as`); this only stops a
+  // burst before it reaches the RPC.
+  'assist-annotation-description': {
+    maxRequests: 30,
+    windowSeconds: 3600,
+  },
+
   // One Vision call per profile photo (#1130). A person trying a few photos in a row stays far
   // below; a 429 only asks to try later.
   'register-profile-photo': {
