@@ -2144,9 +2144,9 @@ export async function loadCommissionWindows(
  * when the read failed.
  *
  * `null` and not an empty map, like the windows: without the stretches a purchase made while a
- * document change is in review would be paid now, to a receiver nobody decided yet. One exception:
- * `PGRST202` is the function not in the database yet (the migration of #1426 not applied), and then
- * there is no change and no stretch to apply; the screen keeps the lines it had before.
+ * document change is in review would be paid now, to a receiver nobody decided yet. No exception for
+ * `PGRST202`: the migration `20261203260000` is applied, and a missing or renamed function must fail
+ * closed, never pay a held stretch.
  */
 export async function loadCommissionRecipients(
   partnerIds: readonly string[]
@@ -2157,10 +2157,6 @@ export async function loadCommissionRecipients(
     const { data, error } = await getSupabaseService()
       .schema('partner')
       .rpc('get_commission_recipients', { p_client_ids: batch })
-    if (error?.code === 'PGRST202') {
-      console.warn('[finance] get_commission_recipients not in the database yet')
-      return new Map()
-    }
     if (error) return null
     for (const row of (data ?? []) as {
       client_id: string
