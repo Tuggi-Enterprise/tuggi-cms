@@ -5,8 +5,8 @@
  *
  * The database writes the document, the party and the rate only when it is null, never the
  * commission mark; this route declares nothing and writes only the audit row. `document_in_use` and
- * `not_in_review` are answers, not failures: 200 with the outcome. The refusal reason (1 to 500) goes
- * to the person's panel; the cancellation's is optional. Neither is logged: free text about a person.
+ * `not_in_review` are answers, not failures: 200 with the outcome. The refusal reason (1 to 500) stays
+ * in the CMS, the panel never reads it (contract §9.14); the cancellation's is optional. Neither is logged: free text about a person.
  */
 
 import { NextResponse } from 'next/server'
