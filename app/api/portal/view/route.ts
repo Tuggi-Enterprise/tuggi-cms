@@ -3,9 +3,10 @@
  * `POST /api/portal/view`, called only by the portal's Worker.
  *
  * Body: `{ "action": "open", "access": string }` spends the access minted by
- * `/api/admin/partnerships/portal-view/{id}` and answers `{ session, expires_at, submission_id }`;
+ * `/api/admin/partnerships/portal-view/{id}` (or `.../partner/{clientId}`, #1424) and answers
+ * `{ session, expires_at, submission_id, client_id }`, one of the two ids and the other `null`;
  * `{ "action": "read", "session": string, "fn": string, "args"?: object }` answers `{ data }` for one
- * read of the viewed submission.
+ * read of what the session views (contract §11 and §11.1).
  *
  * Public to the CMS session on purpose: the caller is the Worker, never a browser. Barriers:
  * `withRateLimit`; `PLACES_CMS_SECRET` (`isPlacesWorker`); and the signed access or session, which
@@ -33,7 +34,7 @@ export const POST = withRateLimit(PER_MINUTE, MINUTE)(
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null
     if (body?.action === 'open') {
       const opened = await openPortalView(req, body.access)
-      return reply(opened, (d) => ({ session: d.session, expires_at: d.expiresAt, submission_id: d.submissionId }))
+      return reply(opened, (d) => ({ session: d.session, expires_at: d.expiresAt, submission_id: d.submissionId, client_id: d.clientId }))
     }
     if (body?.action === 'read') {
       return reply(await readPortalView(body.session, body.fn, body.args), (data) => ({ data }))

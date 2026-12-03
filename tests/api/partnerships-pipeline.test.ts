@@ -632,8 +632,9 @@ test('#390 · #910 · BR-B2B-026 item 4: the Contrato block opens the record\'s 
 
 // DS-LAYOUT-006 pt. 4 is about the CMS tool that resolves a pendency: it opens in the same tab.
 // The portal is another product, so #996 opens it in a new tab on purpose ("Ver como o lojista" and
-// the /status link of the Portal block). Those two hrefs are the whole exception (#894).
-const NEW_TAB_TO_THE_PORTAL = [/^\{`\/api\/admin\/partnerships\/portal-view\/\$\{/, /^\{portal\.statusUrl\}$/]
+// the /status link of the Portal block); #1424 adds the same view for a person, by its record.
+// Those hrefs are the whole exception (#894).
+const NEW_TAB_TO_THE_PORTAL = [/^\{`\/api\/admin\/partnerships\/portal-view\/(partner\/)?\$\{/, /^\{portal\.statusUrl\}$/]
 
 test('#359 crit. 36 · DS-LAYOUT-006 pt. 4: no shortcut opens a new tab, only the links to the portal', () => {
   for (const file of [

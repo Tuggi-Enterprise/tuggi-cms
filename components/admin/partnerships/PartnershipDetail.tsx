@@ -10,7 +10,8 @@
  *   9  O local — while a place is not published, or there is none
  *   10 Publicação — once a place is published
  *   11 Contrato — regularity, the contract or the portal term, and the way to the Contrato tab
- *   11b Portal — the access account, live since, plan and the partner's `/status` (#991); "Ver como o lojista", read-only, in a new tab (#996)
+ *   11b Portal — the access account, live since, plan and the partner's `/status` (#991); "Ver como o lojista", read-only, in a new tab (#996);
+ *       for an approved person without a submission, only that link, to the person's panel (#1424)
  *   12 the submission after the decision, collapsed
  *   13 Histórico — the submission's history and the pipeline's dated facts, merged by date
  *
@@ -54,6 +55,7 @@ import { IN_PROGRESS_STATES, stateMessageKey } from '@/lib/partnerships/pipeline
 import { deriveTriageStatus, type TriageGate } from '@/lib/partnerships/triage'
 import { returnParams } from '@/lib/navigation/return-to'
 import { placeToolHref } from '@/lib/partnerships/place-tool'
+import { isAppPartnerType } from '@/lib/partnerships/partner-kind'
 import type { PartnershipDetail as Detail, PartnershipPlace } from '@/lib/services/partnership-service'
 import { PendencyList } from './PendencyList'
 import { trailPublishedLines } from './trail-text'
@@ -354,7 +356,11 @@ export function PartnershipDetail({
 
           <ContractBlock detail={detail} clientId={detail.client.id} onOpenTab={onOpenTab} />
 
-          {detail.portal ? <PortalBlock portal={detail.portal} /> : null}
+          {detail.portal ? (
+            <PortalBlock portal={detail.portal} />
+          ) : isAppPartnerType(detail.client.clientType) && detail.client.status === 'approved' ? (
+            <PersonPortalBlock clientId={detail.client.id} />
+          ) : null}
         </>
       ) : null}
 
@@ -488,6 +494,23 @@ function PortalBlock({ portal }: { portal: NonNullable<Detail['portal']> }) {
           <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
         </a>
       </div>
+    </RecordSection>
+  )
+}
+
+/**
+ * #1424: a creator, influencer, driver or tour guide has no portal submission, so the block of #996
+ * has nothing to point at; the person's panel is opened by the record. The route answers 404 for a
+ * record without an account, which the approval of the app request never leaves.
+ */
+function PersonPortalBlock({ clientId }: { clientId: string }) {
+  const t = useTranslations('Partnerships')
+  return (
+    <RecordSection icon={<Globe className="h-4 w-4 text-tuggi-blue" />} title={t('detail.blockPortal')}>
+      <a href={`/api/admin/partnerships/portal-view/partner/${clientId}`} target="_blank" rel="noopener" className={`gap-1 ${LINK_BUTTON}`}>
+        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+        {t('detail.portalViewAs')}
+      </a>
     </RecordSection>
   )
 }

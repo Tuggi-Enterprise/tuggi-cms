@@ -13,6 +13,7 @@
 
 import { before, beforeEach, test, mock } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHmac } from 'node:crypto'
 import { NextRequest } from 'next/server'
 
 const VIEW_SECRET = 'view-secret-996-'.repeat(3)
@@ -20,10 +21,15 @@ const WORKER_SECRET = 'places-secret-996'
 const SUBMISSION = '99699699-0996-4996-8996-996996996996'
 const OTHER = '99699699-0996-4996-8996-000000000001'
 const ADMIN_ID = 'a0a0a0a0-0996-4996-8996-a0a0a0a0a0a0'
+const PERSON = 'c1424c14-1424-4142-8142-142414241424'
+const PERSON_OWNER = 'b1424b14-1424-4142-8142-b14241424b14'
 
 interface Scenario {
   caller: { role: string; is_active: boolean } | null
   submission: { id: string; status: string } | null
+  /** #1424: the `partner.clients` row the person route reads. */
+  record: { id: string; status: string; client_type: string; owner_user_id: string | null } | null
+  reads: string[]
   auditDown: boolean
   audits: Record<string, unknown>[]
   rpcCalls: { fn: string; args: Record<string, unknown> }[]
@@ -47,14 +53,20 @@ function gateClient() {
 }
 
 function serviceClient() {
-  const chain: any = {
-    select: () => chain,
-    eq: () => chain,
-    maybeSingle: async () => ({ data: scenario.submission, error: null }),
+  const chainOf = (table: string): any => {
+    const chain: any = {
+      select: () => chain,
+      eq: () => chain,
+      maybeSingle: async () => {
+        scenario.reads.push(table)
+        return { data: table === 'clients' ? scenario.record : scenario.submission, error: null }
+      },
+    }
+    return chain
   }
   return {
     schema: () => ({
-      from: () => chain,
+      from: (table: string) => chainOf(table),
       rpc: async (fn: string, args: Record<string, unknown>) => {
         scenario.rpcCalls.push({ fn, args })
         return scenario.rpcAnswer
@@ -81,6 +93,7 @@ function auditClient() {
 
 let ISSUE: (req: NextRequest, ctx?: unknown) => Promise<Response>
 let VIEW: (req: NextRequest) => Promise<Response>
+let ISSUE_PERSON: (req: NextRequest, ctx?: unknown) => Promise<Response>
 let token: typeof import('@/lib/partnerships/portal-view-token')
 
 before(async () => {
@@ -99,6 +112,7 @@ before(async () => {
   })
   ISSUE = (await import('@/app/api/admin/partnerships/portal-view/[submissionId]/route')).GET as typeof ISSUE
   VIEW = (await import('@/app/api/portal/view/route')).POST as typeof VIEW
+  ISSUE_PERSON = (await import('@/app/api/admin/partnerships/portal-view/partner/[clientId]/route')).GET as typeof ISSUE_PERSON
   token = await import('@/lib/partnerships/portal-view-token')
 })
 
@@ -107,6 +121,8 @@ beforeEach(() => {
   scenario = {
     caller: { role: 'admin', is_active: true },
     submission: { id: SUBMISSION, status: 'live' },
+    record: { id: PERSON, status: 'approved', client_type: 'creator', owner_user_id: PERSON_OWNER },
+    reads: [],
     auditDown: false,
     audits: [],
     rpcCalls: [],
@@ -206,8 +222,9 @@ test('#996: the access opens a 30-minute session once, and its opening row carri
   const access = await issuedAccess()
   const first = await view({ action: 'open', access })
   assert.equal(first.status, 200)
-  const body = (await first.json()) as { session: string; expires_at: number; submission_id: string }
+  const body = (await first.json()) as { session: string; expires_at: number; submission_id: string; client_id: unknown }
   assert.equal(body.submission_id, SUBMISSION)
+  assert.equal(body.client_id, null, '#1424: the place view says it is not a person view')
   assert.ok(body.expires_at - now() <= 30 * 60 && body.expires_at - now() > 29 * 60)
 
   const opening = scenario.audits.find((a) => a.action === 'OPEN_PORTAL_VIEW')
@@ -341,4 +358,221 @@ test('#996: until partner.portal_view_call exists the read answers unavailable, 
   const res = await view({ action: 'read', session, fn: 'portal_get_submission', args: { p_submission_id: SUBMISSION } })
   assert.equal(res.status, 502)
   assert.deepEqual(await res.json(), { error: 'unavailable' })
+})
+
+// ── #1424: the view of a person without a place, by its record (contract §11.1) ─────────
+
+function issuePerson(id = PERSON) {
+  const req = new NextRequest(`http://localhost/api/admin/partnerships/portal-view/partner/${id}`, {
+    headers: { 'x-forwarded-for': `10.2.0.${++ip % 250}` },
+  })
+  return ISSUE_PERSON(req, { params: Promise.resolve({ clientId: id }) })
+}
+
+const payloadOf = (t: string) => JSON.parse(Buffer.from(t.split('.')[0], 'base64url').toString('utf8')) as Record<string, unknown>
+
+async function personSession(): Promise<string> {
+  const res = await issuePerson()
+  assert.equal(res.status, 303)
+  const access = new URL(res.headers.get('location') ?? '').searchParams.get('t') ?? ''
+  const opened = await view({ action: 'open', access })
+  assert.equal(opened.status, 200)
+  return ((await opened.json()) as { session: string }).session
+}
+
+const PERSON_READS: [string, Record<string, unknown> | undefined][] = [
+  ['portal_list_submissions', undefined],
+  ['portal_my_partner_v1', {}],
+  ['portal_my_partner_data_v1', {}],
+  ['portal_my_contract_v1', {}],
+  ['portal_my_accepted_terms_v1', {}],
+  ['portal_my_measures_v1', { p_month: '2026-11-01' }],
+  ['portal_my_measures_v1', { p_month: null }],
+  ['portal_my_measures_v1', {}],
+  ['portal_my_creations_v1', {}],
+  ['portal_my_guide_profile_v1', {}],
+]
+
+test('#1424: an admin gets a 303 for an approved person, the access names the record ("c", never "s"), and the audit row is of the CLIENT', async () => {
+  for (const type of ['creator', 'influencer', 'driver', 'tour_guide']) {
+    scenario.record = { id: PERSON, status: 'approved', client_type: type, owner_user_id: PERSON_OWNER }
+    scenario.audits = []
+    const res = await issuePerson()
+    assert.equal(res.status, 303, type)
+    assert.equal(res.headers.get('cache-control'), 'no-store')
+    assert.equal(res.headers.get('referrer-policy'), 'no-referrer')
+    const location = new URL(res.headers.get('location') ?? '')
+    assert.equal(location.origin, 'https://partner.tuggi.app')
+    assert.equal(location.pathname, '/api/portal/view')
+    const claims = payloadOf(location.searchParams.get('t') ?? '')
+    assert.equal(claims.c, PERSON)
+    assert.equal('s' in claims, false, 'one subject only')
+    assert.equal(scenario.audits.length, 1)
+    assert.equal(scenario.audits[0].action, 'ISSUE_PORTAL_VIEW_ACCESS')
+    assert.equal(scenario.audits[0].entity, 'CLIENT')
+    assert.equal(scenario.audits[0].entity_id, PERSON)
+    assert.equal(scenario.audits[0].user_id, ADMIN_ID)
+  }
+  assert.ok(scenario.reads.every((table) => table === 'clients'), 'the person route never looks for a submission')
+})
+
+test('#1424: 404 for a record that is not approved, not a person, or has no account, and no access nor row exist', async () => {
+  const refused = [
+    { id: PERSON, status: 'pending', client_type: 'creator', owner_user_id: PERSON_OWNER },
+    { id: PERSON, status: 'rejected', client_type: 'driver', owner_user_id: PERSON_OWNER },
+    { id: PERSON, status: 'approved', client_type: 'restaurant', owner_user_id: PERSON_OWNER },
+    { id: PERSON, status: 'approved', client_type: 'creator', owner_user_id: null },
+    null,
+  ]
+  for (const record of refused) {
+    scenario.record = record
+    const res = await issuePerson()
+    assert.equal(res.status, 404, JSON.stringify(record))
+    assert.deepEqual(await res.json(), { error: 'not_found' })
+    assert.equal(res.headers.get('location'), null)
+  }
+  assert.equal((await issuePerson('not-a-uuid')).status, 400)
+  assert.equal(scenario.audits.length, 0)
+})
+
+test('#1424: only an admin opens the view of a person', async () => {
+  for (const caller of [{ role: 'editor', is_active: true }, { role: 'client', is_active: true }, { role: 'admin', is_active: false }, null]) {
+    scenario.caller = caller
+    const res = await issuePerson()
+    assert.equal(res.status, 403, JSON.stringify(caller))
+    assert.equal(res.headers.get('location'), null)
+  }
+  assert.equal(scenario.audits.length, 0)
+})
+
+test('#1424: the access of a person opens once a session of the record: submission_id null, client_id the record, opening row of the CLIENT', async () => {
+  const res = await issuePerson()
+  const access = new URL(res.headers.get('location') ?? '').searchParams.get('t') ?? ''
+  const first = await view({ action: 'open', access })
+  assert.equal(first.status, 200)
+  const body = (await first.json()) as { session: string; expires_at: number; submission_id: unknown; client_id: unknown }
+  assert.equal(body.submission_id, null)
+  assert.equal(body.client_id, PERSON)
+  assert.ok(body.expires_at - now() <= 30 * 60 && body.expires_at - now() > 29 * 60)
+  assert.equal(payloadOf(body.session).c, PERSON)
+  assert.equal('s' in payloadOf(body.session), false)
+  const opening = scenario.audits.find((a) => a.action === 'OPEN_PORTAL_VIEW')
+  assert.ok(opening)
+  assert.equal(opening.entity, 'CLIENT')
+  assert.equal(opening.entity_id, PERSON)
+  assert.equal((await view({ action: 'open', access })).status, 401, 'single use, like the place access')
+})
+
+test('#1424: an access of a person with the record swapped, turned into a submission, given both subjects or a forged signature is refused', async () => {
+  const res = await issuePerson()
+  const access = new URL(res.headers.get('location') ?? '').searchParams.get('t') ?? ''
+  const [payload, signature] = access.split('.')
+  const claims = payloadOf(access)
+  const forge = (c: Record<string, unknown>) => `${Buffer.from(JSON.stringify(c)).toString('base64url')}.${signature}`
+  const { c, ...withoutSubject } = claims
+  const resigned = (c2: Record<string, unknown>) => {
+    // Signed with the right secret: the shape alone must refuse two subjects, or none.
+    const body = Buffer.from(JSON.stringify(c2)).toString('base64url')
+    return `${body}.${createHmac('sha256', VIEW_SECRET).update(body, 'utf8').digest('base64url')}`
+  }
+  for (const forged of [
+    forge({ ...claims, c: OTHER }),
+    forge({ ...withoutSubject, s: c }),
+    forge({ ...claims, s: SUBMISSION }),
+    `${payload}.${signature.slice(0, -2)}AA`,
+    resigned({ ...claims, s: SUBMISSION }),
+    resigned(withoutSubject),
+    resigned({ ...claims, c: 'not-a-uuid' }),
+  ]) {
+    assert.equal((await view({ action: 'open', access: forged })).status, 401, forged.slice(0, 30))
+  }
+  assert.equal(scenario.audits.filter((a) => a.action === 'OPEN_PORTAL_VIEW').length, 0)
+})
+
+test('#1424 BR-B2B-066 item 5.b: a session of a person reads PARTNER_READS through partner.portal_view_partner_call, and the answer goes as it came', async () => {
+  const session = await personSession()
+  const masked = { document_type: 'cpf', document_masked: '***.456.789-**' }
+  scenario.rpcAnswer = { data: masked, error: null }
+  for (const [fn, args] of PERSON_READS) {
+    scenario.rpcCalls.length = 0
+    const res = await view({ action: 'read', session, fn, args })
+    assert.equal(res.status, 200, `${fn} ${JSON.stringify(args)}`)
+    assert.deepEqual(await res.json(), { data: masked })
+    assert.deepEqual(scenario.rpcCalls, [{ fn: 'portal_view_partner_call', args: { p_client_id: PERSON, p_fn: fn, p_args: args ?? {} } }])
+  }
+  // No filter on the person's list: the database already answers [] and the CMS does not second-guess it.
+  scenario.rpcAnswer = { data: [{ submission_id: OTHER }], error: null }
+  const list = await view({ action: 'read', session, fn: 'portal_list_submissions' })
+  assert.deepEqual(await list.json(), { data: [{ submission_id: OTHER }] })
+})
+
+test('#1424 BR-B2B-066 item 12.e: a session of a person refuses what is off its list, an extra argument and a bad month, before the database', async () => {
+  const session = await personSession()
+  const refused: [string, unknown][] = [
+    ['portal_my_history_v1', {}],
+    ['portal_my_partner_brand_v1', {}],
+    ['portal_update_my_partner_data_v1', {}],
+    ['portal_my_partner_v1', { p_client_id: OTHER }],
+    ['portal_my_partner_data_v1', { p_extra: 1 }],
+    ['portal_my_measures_v1', { p_month: '2026-11' }],
+    ['portal_my_measures_v1', { p_month: '2026-02-30' }],
+    ['portal_my_measures_v1', { p_month: 202611 }],
+    ['portal_my_measures_v1', { p_month: '2026-11-01', p_extra: null }],
+    ['portal_my_contract_v1', []],
+    ['portal_my_contract_v1', 'x'],
+    ['__proto__', {}],
+  ]
+  for (const [fn, args] of refused) {
+    const res = await view({ action: 'read', session, fn, args })
+    assert.equal(res.status, 403, `${fn} ${JSON.stringify(args)}`)
+    assert.deepEqual(await res.json(), { error: 'read_only' })
+  }
+  assert.equal(scenario.rpcCalls.length, 0)
+})
+
+test('#1424: a session of a person never reads the list of a place, and a session of a place never reads the list of a person', async () => {
+  const personal = await personSession()
+  for (const [fn, args] of [
+    ['portal_get_submission', { p_submission_id: SUBMISSION }],
+    ['portal_get_contract', { p_submission_id: SUBMISSION }],
+    ['portal_quote', { p_billing_period: 1 }],
+  ] as const) {
+    assert.equal((await view({ action: 'read', session: personal, fn, args })).status, 403, fn)
+  }
+  const place = await openedSession()
+  for (const [fn] of PERSON_READS.filter(([name]) => name !== 'portal_list_submissions')) {
+    assert.equal((await view({ action: 'read', session: place, fn, args: {} })).status, 403, fn)
+  }
+  assert.equal(scenario.rpcCalls.length, 0)
+  // The one name on both lists goes to its own subject's function.
+  await view({ action: 'read', session: place, fn: 'portal_list_submissions' })
+  await view({ action: 'read', session: personal, fn: 'portal_list_submissions' })
+  assert.deepEqual(
+    scenario.rpcCalls.map((c) => c.fn),
+    ['portal_view_call', 'portal_view_partner_call']
+  )
+})
+
+test('#1424: until partner.portal_view_partner_call exists the read of a person answers unavailable, and a 401 from the database is not a login prompt', async () => {
+  const session = await personSession()
+  for (const code of ['PGRST202', 'PGRST301']) {
+    scenario.rpcAnswer = { data: null, error: { code } }
+    const res = await view({ action: 'read', session, fn: 'portal_my_partner_v1' })
+    assert.equal(res.status, 502, code)
+    assert.deepEqual(await res.json(), { error: 'unavailable' })
+  }
+})
+
+test('#1424: PARTNER_READS is exactly the list of the contract, §11.1 item 4', () => {
+  assert.deepEqual([...token.PORTAL_VIEW_PARTNER_READS].sort(), [...new Set(PERSON_READS.map(([fn]) => fn))].sort())
+  assert.equal(token.PORTAL_VIEW_PARTNER_READS.length, 8)
+})
+
+test('#1424: the place token of #996, without "c", still signs and verifies as a submission', () => {
+  const signed = token.signPortalView(VIEW_SECRET, { kind: 'session', submissionId: SUBMISSION, adminId: ADMIN_ID, nowSeconds: now() })
+  assert.equal('c' in payloadOf(signed.token), false)
+  const checked = token.verifyPortalView(VIEW_SECRET, signed.token, 'session', now())
+  assert.ok(checked.ok)
+  assert.equal(checked.ok && checked.claims.submissionId, SUBMISSION)
+  assert.equal(checked.ok && checked.claims.clientId, null)
 })
