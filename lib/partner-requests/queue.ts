@@ -16,12 +16,23 @@
  * request of the build in the field (v1) keeps "onde publica" and the region, and the queue shows it
  * as it came (item 4.a.ii): every v2 field is `null` there.
  *
+ * Since #1423 the document may be of another country (contract §4.1 and §10): a person's
+ * (`national_id`, `drivers_license`, `passport`) or a company's (`company_number`, with the
+ * representative's document of any country). The number is the database's normalized one and is
+ * shown whole, like the CPF: admin screen only (BR-B2B-066 item 5.b), never a log.
+ *
  * Pure: the routes, the screen and the tests read it alike.
  */
 
 import { isAppPartnerType, type AppPartnerType } from '@/lib/partnerships/partner-kind'
 
-export type PartnerDocumentType = 'cpf' | 'cnpj'
+/** The documents of a person of another country, also the ones of a company's representative. */
+export const FOREIGN_PERSON_DOCUMENT_TYPES = ['national_id', 'drivers_license', 'passport'] as const
+export type ForeignPersonDocumentType = (typeof FOREIGN_PERSON_DOCUMENT_TYPES)[number]
+
+/** The six documents a request may carry (contract §10.1). */
+export const PARTNER_DOCUMENT_TYPES = ['cpf', 'cnpj', ...FOREIGN_PERSON_DOCUMENT_TYPES, 'company_number'] as const
+export type PartnerDocumentType = (typeof PARTNER_DOCUMENT_TYPES)[number]
 
 /** The six channels of the content block, in the order the database stores them (contract §2.1.1). */
 export const CONTENT_NETWORKS = ['instagram', 'tiktok', 'youtube', 'facebook', 'site', 'other'] as const
@@ -66,6 +77,8 @@ export const isContentNetwork = isIn(CONTENT_NETWORKS)
 export const isSocialNetwork = isIn(SOCIAL_NETWORKS)
 export const isFollowerBand = isIn(FOLLOWER_BANDS)
 export const isContentTopic = isIn(CONTENT_TOPICS)
+export const isPartnerDocumentType = isIn(PARTNER_DOCUMENT_TYPES)
+export const isForeignPersonDocumentType = isIn(FOREIGN_PERSON_DOCUMENT_TYPES)
 
 /** One row of `drive.list_partner_requests_as()`. Personal data: admin screens only (5.b). */
 export interface PartnerRequestRow {
@@ -75,13 +88,25 @@ export interface PartnerRequestRow {
   displayName: string | null
   partnerType: AppPartnerType
   documentType: PartnerDocumentType
-  /** The CPF or the CNPJ, digits (and letters, for the alphanumeric CNPJ) only. */
+  /**
+   * The CPF or the CNPJ, digits (and letters, for the alphanumeric CNPJ) only; of another country,
+   * letters and digits in capitals (#1423).
+   */
   document: string
+  /**
+   * ISO 3166-1 alpha-2 of the country that issued (person) or registered (company) the document of
+   * another country; `null` with CPF and CNPJ (#1423).
+   */
+  documentCountry: string | null
   fullName: string
-  /** Company name, CNPJ only. */
+  /** Company name: CNPJ and `company_number` only. */
   legalName: string | null
-  /** CPF of who accepted for the company, CNPJ only. */
+  /** CPF of who accepted for the company, CNPJ only (`null` on the company of another country). */
   representativeCpf: string | null
+  /** The representative's document of the company of another country, of any country (#1423). */
+  representativeDocumentType: ForeignPersonDocumentType | null
+  representativeDocument: string | null
+  representativeDocumentCountry: string | null
   whatsapp: string
   contactEmail: string
   /** The Instagram @ or a link; `null` for the driver. */
@@ -119,6 +144,11 @@ export interface PartnerRequestRow {
    * build keeps as the spoken ones (contract §2, migration of #1422 D4).
    */
   spokenLanguages: string[] | null
+}
+
+/** The request is a company's: CNPJ, or the registration number of another country (#1423). */
+export function isCompanyRequest(row: Pick<PartnerRequestRow, 'documentType'>): boolean {
+  return row.documentType === 'cnpj' || row.documentType === 'company_number'
 }
 
 /** The request of the new builds (v2): it has the country, and never "onde publica". */
@@ -174,7 +204,7 @@ export function parsePartnerRequestRows(data: unknown): PartnerRequestRow[] | nu
     const acceptedAt = text(r.accepted_at)
     if (!Number.isSafeInteger(requestId) || requestId <= 0) continue
     if (!isAppPartnerType(r.partner_type)) continue
-    if (documentType !== 'cpf' && documentType !== 'cnpj') continue
+    if (!isPartnerDocumentType(documentType)) continue
     if (!document || !userId || !acceptedAt) continue
     rows.push({
       requestId,
@@ -184,9 +214,13 @@ export function parsePartnerRequestRows(data: unknown): PartnerRequestRow[] | nu
       partnerType: r.partner_type,
       documentType,
       document,
+      documentCountry: text(r.document_country)?.toUpperCase() ?? null,
       fullName: text(r.full_name) ?? '',
       legalName: text(r.legal_name),
       representativeCpf: text(r.representative_cpf),
+      representativeDocumentType: isForeignPersonDocumentType(r.representative_document_type) ? r.representative_document_type : null,
+      representativeDocument: text(r.representative_document),
+      representativeDocumentCountry: text(r.representative_document_country)?.toUpperCase() ?? null,
       whatsapp: text(r.whatsapp) ?? '',
       contactEmail: text(r.contact_email) ?? '',
       publishesAt: text(r.publishes_at),
@@ -208,7 +242,10 @@ export function parsePartnerRequestRows(data: unknown): PartnerRequestRow[] | nu
   return rows
 }
 
-/** `12345678909` → `123.456.789-09`; `12ABC34501DE35` → `12.ABC.345/01DE-35`. Anything else as it came. */
+/**
+ * `12345678909` → `123.456.789-09`; `12ABC34501DE35` → `12.ABC.345/01DE-35`. Anything else as it
+ * came, the document of another country included: it has no mask, the curator reads it whole.
+ */
 export function formatDocument(type: PartnerDocumentType, document: string): string {
   const value = document.replace(/[^0-9A-Za-z]/g, '').toUpperCase()
   if (type === 'cpf' && /^\d{11}$/.test(value)) {

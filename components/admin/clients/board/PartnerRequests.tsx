@@ -3,7 +3,8 @@
 /**
  * The queue of requests of partners without a place from the app, above the partners board
  * (#1139, BR-B2B-066 items 2 and 5, BR-USUARIO-052 items 4.a and 4.d; the content block since #1297;
- * since #1422 the nationality, the WhatsApp of any country and the languages the person speaks).
+ * since #1422 the nationality, the WhatsApp of any country and the languages the person speaks;
+ * since #1423 the document of another country, its country and the representative's document).
  *
  * Only requests with the acceptance reach it (the database filters). The repeated document is
  * NOT refused (5.a): it arrives marked, and the curator sees the mark before deciding. The record
@@ -27,6 +28,7 @@ import {
   channelHref,
   countryName,
   formatDocument,
+  isCompanyRequest,
   isContentRequest,
   isContentTopic,
   isSocialNetwork,
@@ -127,7 +129,9 @@ export function PartnerRequestsQueue({ requests, status, busyId, notice, onAppro
                 const wa = whatsappHref(request.whatsapp)
                 const spoken = spokenLanguagesOf(request)
                 const link = publishesHref(request.publishesAt)
-                const cnpj = request.documentType === 'cnpj'
+                const company = isCompanyRequest(request)
+                const foreignCompany = request.documentType === 'company_number'
+                const issuedIn = request.documentCountry
                 return (
                   <RequestRows
                     key={request.requestId}
@@ -147,8 +151,18 @@ export function PartnerRequestsQueue({ requests, status, busyId, notice, onAppro
                       <>
                         <td className={CELL}>{t(`types.${request.partnerType}`)}</td>
                         <td className={CELL}>
-                          <p className="font-semibold">{cnpj ? (request.legalName ?? request.fullName) : request.fullName}</p>
-                          {cnpj && (
+                          <p className="font-semibold">{company ? (request.legalName ?? request.fullName) : request.fullName}</p>
+                          {foreignCompany && (
+                            <p className="max-w-[16rem] text-xs text-gray-700 dark:text-gray-300">
+                              {t('representativeForeign', {
+                                name: request.fullName,
+                                type: request.representativeDocumentType ? t(`documentTypes.${request.representativeDocumentType}`) : '—',
+                                number: request.representativeDocument ?? '—',
+                                country: request.representativeDocumentCountry ? countryName(request.representativeDocumentCountry) : '—',
+                              })}
+                            </p>
+                          )}
+                          {request.documentType === 'cnpj' && (
                             <p className="text-xs text-gray-700 dark:text-gray-300">
                               {t('representative', {
                                 name: request.fullName,
@@ -174,6 +188,12 @@ export function PartnerRequestsQueue({ requests, status, busyId, notice, onAppro
                           <p className="whitespace-nowrap font-mono text-xs">
                             {t(`documentTypes.${request.documentType}`)} {formatDocument(request.documentType, request.document)}
                           </p>
+                          {/* #1423: always, even when equal to the nationality; the country is part of the document. */}
+                          {issuedIn && (
+                            <p className="text-xs text-gray-700 dark:text-gray-300">
+                              {t(foreignCompany ? 'companyCountry' : 'documentCountry', { country: countryName(issuedIn) })}
+                            </p>
+                          )}
                           {request.documentInUse && (
                             <p className="mt-1 inline-block rounded-lg bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900 dark:bg-amber-900 dark:text-amber-100">
                               {t('documentInUse')}

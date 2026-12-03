@@ -153,3 +153,55 @@ export const NATIONALITY_RPC_ROWS = [
 ]
 
 export const NATIONALITY_REQUESTS: PartnerRequestRow[] = parsePartnerRequestRows(NATIONALITY_RPC_ROWS) ?? []
+
+/**
+ * #1423 — the four columns the queue returns after the migration of #1423: a Belgian company whose
+ * representative is French (passport), a Belgian person with the identity document of Belgium, and
+ * a Portuguese person whose driver's license is another partner's (`document_in_use`).
+ */
+export const FOREIGN_RPC_ROWS = [
+  {
+    ...NATIONALITY_RPC_ROWS[0],
+    request_id: 41,
+    user_id: '88888888-8888-4888-8888-888888888888',
+    nickname: 'dubois.media',
+    partner_type: 'creator',
+    document_type: 'company_number',
+    document: 'BE0123456789',
+    document_country: 'be',
+    full_name: 'Anne Dubois',
+    legal_name: 'Dubois Média SRL',
+    representative_cpf: null,
+    representative_document_type: 'passport',
+    representative_document: 'AB1234567',
+    representative_document_country: 'fr',
+    nationality: 'fr',
+  },
+  {
+    ...NATIONALITY_RPC_ROWS[0],
+    request_id: 42,
+    user_id: '99999999-9999-4999-8999-999999999999',
+    nickname: 'lena.gent',
+    document_type: 'national_id',
+    document: '591123456789',
+    document_country: 'BE',
+    full_name: 'Lena Maes',
+    representative_document_type: null,
+    representative_document: null,
+    representative_document_country: null,
+  },
+  {
+    ...NATIONALITY_RPC_ROWS[0],
+    request_id: 43,
+    user_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    nickname: 'rui.porto',
+    document_type: 'drivers_license',
+    document: 'P1234567',
+    document_country: 'PT',
+    full_name: 'Rui Teixeira',
+    nationality: 'pt',
+    document_in_use: true,
+  },
+]
+
+export const FOREIGN_REQUESTS: PartnerRequestRow[] = parsePartnerRequestRows(FOREIGN_RPC_ROWS) ?? []
