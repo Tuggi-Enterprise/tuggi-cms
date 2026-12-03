@@ -149,7 +149,7 @@ test('BR-USUARIO-052 4.a.i (#1297): the queue shows the channels, the bands, the
   assert.ok(html.includes('href="https://www.instagram.com/carla.viaja"'))
   assert.ok(html.includes('>@carla.viaja<'))
   for (const band of ['10 a 100 mil', '1 a 10 mil', 'até 1 mil', 'mais de 1 milhão']) assert.ok(html.includes(band), band)
-  assert.ok(html.includes('Idiomas: português, inglês'))
+  assert.ok(html.includes('Idiomas que fala: português, inglês'))
   assert.ok(html.includes('Temas: viagem, gastronomia, viagem econômica'))
   assert.ok(!html.includes('Também cria conteúdo'), 'the creator always creates content; the line is for driver and guide')
 })
@@ -165,12 +165,12 @@ test('#1297: the guide without the block says it does not create content', () =>
   const html = render([withoutBlock])
   assert.ok(html.includes('Argentina · Mendoza'))
   assert.ok(html.includes('Não cria conteúdo'))
-  assert.ok(!html.includes('Idiomas:') && !html.includes('Temas:'))
+  assert.ok(!html.includes('Idiomas que fala:') && !html.includes('Temas:'))
 })
 
 test('BR-USUARIO-052 4.a.ii (#1297): the v1 request is shown as it came, with "onde publica" and the region', () => {
   const html = render(parsePartnerRequestRows(RPC_ROWS) ?? [])
   assert.ok(html.includes('@ana.souza') && html.includes('Paraty'))
   assert.ok(html.includes('href="https://www.instagram.com/viaja.rio"'))
-  assert.ok(!html.includes(' · Paraty') && !html.includes('Idiomas:') && !html.includes('Não cria conteúdo'))
+  assert.ok(!html.includes(' · Paraty') && !html.includes('Idiomas que fala:') && !html.includes('Não cria conteúdo'))
 })

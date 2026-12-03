@@ -108,6 +108,17 @@ export interface PartnerRequestRow {
   contentLanguages: string[] | null
   /** Keys of `CONTENT_TOPICS`; a key the list does not know yet is kept as it came. */
   contentTopics: string[] | null
+  /**
+   * ISO 3166-1 alpha-2 (#1422, BR-B2B-066 item 2.c). `null` when the build did not ask it, or while
+   * the queue does not return the column yet.
+   */
+  nationality: string | null
+  /**
+   * ISO 639-1, the languages the person speaks, any type (#1422, BR-B2B-066 item 2.b). `null` when
+   * the queue does not return the column; then the curator reads `contentLanguages`, which an old
+   * build keeps as the spoken ones (contract §2, migration of #1422 D4).
+   */
+  spokenLanguages: string[] | null
 }
 
 /** The request of the new builds (v2): it has the country, and never "onde publica". */
@@ -190,6 +201,8 @@ export function parsePartnerRequestRows(data: unknown): PartnerRequestRow[] | nu
       channels: channelsOf(r.channels),
       contentLanguages: textList(r.content_languages),
       contentTopics: textList(r.content_topics),
+      nationality: text(r.nationality)?.toUpperCase() ?? null,
+      spokenLanguages: textList(r.spoken_languages),
     })
   }
   return rows
@@ -223,6 +236,20 @@ const E164_DIGITS = /^[1-9]\d{7,14}$/
 function whatsappDigits(whatsapp: string): string | null {
   const digits = whatsapp.replace(/\D/g, '')
   return E164_DIGITS.test(digits) ? digits : null
+}
+
+/**
+ * The stored number as the curator reads it, always international: `+` and the E.164 digits, the
+ * Brazilian one too. `null` when the digits are not E.164 (the screen shows them as they came).
+ */
+export function whatsappDisplay(whatsapp: string): string | null {
+  const digits = whatsappDigits(whatsapp)
+  return digits ? `+${digits}` : null
+}
+
+/** The languages the person speaks: the column of #1422, or the content ones while it is absent. */
+export function spokenLanguagesOf(row: Pick<PartnerRequestRow, 'spokenLanguages' | 'contentLanguages'>): string[] {
+  return row.spokenLanguages ?? row.contentLanguages ?? []
 }
 
 /** The `wa.me` link of the stored number, or `null`. */

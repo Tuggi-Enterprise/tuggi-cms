@@ -5470,7 +5470,7 @@
       "requests": {
         "title": "Pedidos de parceiro pelo app",
         "count": "{count, plural, one {# pedido esperando decisão} other {# pedidos esperando decisão}}",
-        "body": "Criador, influencer e motorista que já aceitaram o termo. Confira o documento e decida. Aprovar cria o cadastro de parceiro com o código e a comissão padrão do documento, que você edita depois na aba Fiscal & Pagamentos.",
+        "body": "Criador, influencer, motorista e guia de turismo que já aceitaram o termo. Confira o documento e decida. Aprovar cria o cadastro de parceiro com o código e a comissão padrão do documento, que você edita depois na aba Fiscal & Pagamentos.",
         "loading": "Carregando os pedidos…",
         "failed": "Não deu para ler os pedidos. Recarregue a página.",
         "empty": "Nenhum pedido esperando decisão.",
@@ -5493,6 +5493,7 @@
           "cpf": "CPF",
           "cnpj": "CNPJ"
         },
+        "nationality": "Nacionalidade: {country}",
         "representative": "Representante: {name}, CPF {cpf}",
         "account": "Conta @{nickname}",
         "documentInUse": "Documento já está em outro parceiro",
@@ -5511,7 +5512,7 @@
           "createsContent": "Também cria conteúdo",
           "noContent": "Não cria conteúdo",
           "handle": "@{handle}",
-          "languages": "Idiomas: {list}",
+          "languages": "Idiomas que fala: {list}",
           "topicsLine": "Temas: {list}",
           "networks": {
             "instagram": "Instagram",

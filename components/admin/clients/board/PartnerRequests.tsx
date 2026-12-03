@@ -2,7 +2,8 @@
 
 /**
  * The queue of requests of partners without a place from the app, above the partners board
- * (#1139, BR-B2B-066 items 2 and 5, BR-USUARIO-052 items 4.a and 4.d; the content block since #1297).
+ * (#1139, BR-B2B-066 items 2 and 5, BR-USUARIO-052 items 4.a and 4.d; the content block since #1297;
+ * since #1422 the nationality, the WhatsApp of any country and the languages the person speaks).
  *
  * Only requests with the acceptance reach it (the database filters). The repeated document is
  * NOT refused (5.a): it arrives marked, and the curator sees the mark before deciding. The record
@@ -32,6 +33,8 @@ import {
   languageName,
   publishesHref,
   refusalReasonOf,
+  spokenLanguagesOf,
+  whatsappDisplay,
   whatsappHref,
   type ApprovalOutcome,
   type PartnerRequestRow,
@@ -122,6 +125,7 @@ export function PartnerRequestsQueue({ requests, status, busyId, notice, onAppro
               {requests.map((request) => {
                 const busy = busyId === request.requestId
                 const wa = whatsappHref(request.whatsapp)
+                const spoken = spokenLanguagesOf(request)
                 const link = publishesHref(request.publishesAt)
                 const cnpj = request.documentType === 'cnpj'
                 return (
@@ -155,8 +159,18 @@ export function PartnerRequestsQueue({ requests, status, busyId, notice, onAppro
                           {request.nickname && (
                             <p className="text-xs text-gray-700 dark:text-gray-300">{t('account', { nickname: request.nickname })}</p>
                           )}
+                          {spoken.length > 0 && (
+                            <p className="max-w-[16rem] text-xs text-gray-700 dark:text-gray-300">
+                              {t('content.languages', { list: spoken.map(languageName).join(', ') })}
+                            </p>
+                          )}
                         </td>
                         <td className={CELL}>
+                          {request.nationality && (
+                            <p className="text-xs text-gray-700 dark:text-gray-300">
+                              {t('nationality', { country: countryName(request.nationality) })}
+                            </p>
+                          )}
                           <p className="whitespace-nowrap font-mono text-xs">
                             {t(`documentTypes.${request.documentType}`)} {formatDocument(request.documentType, request.document)}
                           </p>
@@ -182,8 +196,8 @@ export function PartnerRequestsQueue({ requests, status, busyId, notice, onAppro
                         </td>
                         <td className={CELL}>
                           {wa ? (
-                            <a href={wa} target="_blank" rel="noopener noreferrer" className="block text-primary-800 underline-offset-4 hover:underline dark:text-tuggi-blue">
-                              {request.whatsapp}
+                            <a href={wa} target="_blank" rel="noopener noreferrer" className={`block whitespace-nowrap ${LINK}`}>
+                              {whatsappDisplay(request.whatsapp)}
                             </a>
                           ) : (
                             <p>{request.whatsapp || '—'}</p>
@@ -227,14 +241,14 @@ export function PartnerRequestsQueue({ requests, status, busyId, notice, onAppro
 
 /**
  * The request of the new builds (#1297, BR-USUARIO-052 item 4.a.i): country and region, then the
- * content block. The 4 networks link to the profile with the band beside it (declared, nobody
+ * content block. The languages left it for the person cell in #1422: they are the ones the person
+ * speaks, for every type. The 4 networks link to the profile with the band beside it (declared, nobody
  * checks it, only the curator sees it); `site` opens apart without the opener; `other` is free text
  * and stays text.
  */
 function ContentCell({ request }: { request: PartnerRequestRow }) {
   const t = useTranslations('Clients.board.requests.content')
   const channels = request.channels ?? []
-  const languages = request.contentLanguages ?? []
   const topics = request.contentTopics ?? []
   const contentOptional = request.partnerType === 'driver' || request.partnerType === 'tour_guide'
   return (
@@ -267,9 +281,6 @@ function ContentCell({ request }: { request: PartnerRequestRow }) {
                 )
               })}
             </ul>
-          )}
-          {languages.length > 0 && (
-            <p className="text-xs text-gray-700 dark:text-gray-300">{t('languages', { list: languages.map(languageName).join(', ') })}</p>
           )}
           {topics.length > 0 && (
             <p className="text-xs text-gray-700 dark:text-gray-300">

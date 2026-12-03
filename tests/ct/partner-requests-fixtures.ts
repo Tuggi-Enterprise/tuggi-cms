@@ -128,3 +128,28 @@ export const V2_RPC_ROWS = [
 ]
 
 export const V2_REQUESTS: PartnerRequestRow[] = parsePartnerRequestRows(V2_RPC_ROWS) ?? []
+
+/**
+ * #1422 — the two columns the queue returns after the migration of #1422: a driver from Belgium
+ * without the content block (nationality, WhatsApp +32, the languages they speak), and the request
+ * of an old build read after the migration (no nationality, the content languages kept as spoken).
+ */
+export const NATIONALITY_RPC_ROWS = [
+  {
+    ...V2_RPC_ROWS[1],
+    request_id: 31,
+    user_id: '77777777-7777-4777-8777-777777777777',
+    nickname: 'lucas.bxl',
+    partner_type: 'driver',
+    full_name: 'Lucas Peeters',
+    document: '11144477735',
+    whatsapp: '32470123456',
+    country: 'BE',
+    region: 'Bruxelles',
+    nationality: 'be',
+    spoken_languages: ['fr', 'nl', 'en'],
+  },
+  { ...V2_RPC_ROWS[0], request_id: 32, nationality: null, spoken_languages: ['pt', 'en'] },
+]
+
+export const NATIONALITY_REQUESTS: PartnerRequestRow[] = parsePartnerRequestRows(NATIONALITY_RPC_ROWS) ?? []
