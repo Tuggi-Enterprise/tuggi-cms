@@ -328,7 +328,9 @@ export function rpcFailure(e: RpcError): Result {
     case 'TGP32':
     case 'TGP33':
       // #872: already accepted / paid plan by link not yet / no terms for the partner type (and,
-      // #1138, no approved terms without a place v2 for an app request yet).
+      // #1138, no approved terms without a place v2 for an app request yet; #1423, DETAIL
+      // `document_type`: a request of another country and terms without the en text). The DETAIL
+      // never leaves: the page shows the same screen for both.
       return { status: 409, body: { error: 'conflict', detail: e.code.toLowerCase() } };
     case '42501':
       return { status: 403, body: { error: 'forbidden', ...(d ? { detail: d } : {}) } };
@@ -336,6 +338,7 @@ export function rpcFailure(e: RpcError): Result {
       // The function is not in the database yet (migration not applied).
       return { status: 503, body: { error: 'unavailable' } };
     default:
+      // Includes `TGT01 body_html_en` (#1423): the pt and en terms do not pair; a read error, no detail.
       return { status: 502, body: { error: 'unavailable' } };
   }
 }
@@ -365,8 +368,29 @@ const LINK_GET_KEYS = ['state', 'accepted_at', 'expires_at', 'plan_choice', 'tra
 /**
  * #1138: what the page may read of `partner_request_link_get` (`parceiro-sem-local.md` §3.2). The
  * documents, the phone and the e-mail go to the Worker, which masks them before the browser.
+ * #1423 (§10.3): the document of another country, its representative's document, the country names
+ * in pt (the Portal computes none) and whether the terms come in pt and en.
  */
-const APP_REQUEST_GET_KEYS = ['state', 'accepted_at', 'expires_at', 'partner_type', 'document_type', 'document', 'full_name', 'legal_name', 'representative_cpf', 'whatsapp', 'contact_email'];
+const APP_REQUEST_GET_KEYS = [
+  'state',
+  'accepted_at',
+  'expires_at',
+  'partner_type',
+  'document_type',
+  'document',
+  'document_country',
+  'document_country_name',
+  'full_name',
+  'legal_name',
+  'representative_cpf',
+  'representative_document_type',
+  'representative_document',
+  'representative_document_country',
+  'representative_document_country_name',
+  'whatsapp',
+  'contact_email',
+  'bilingual',
+];
 
 const firstRow = (data: unknown): Record<string, unknown> | null => obj(Array.isArray(data) ? data[0] : data);
 

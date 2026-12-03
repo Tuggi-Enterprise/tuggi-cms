@@ -547,3 +547,45 @@ test('#1185 (BR-B2B-066 item 10.c): the /perfil-guia link is gone, so its four a
   assert.equal(f.calls.length, 0)
   for (const rpc of ['guide_profile_link_get', 'guide_profile_link_update']) assert.ok(!mod.DRAFT_RPCS.includes(rpc), rpc)
 })
+
+// ---- #1423 — documento de outro país e termo v6 (parceiro-sem-local.md §3.2, §3.5 e §10) ---------
+
+test('#1423 (BR-B2B-066 item 5.b): app_request_get hands the Worker the document of another country, its representative and the pt country names, and still nothing of the request id, the user or the hash', async () => {
+  const company = {
+    state: 'open',
+    expires_at: '2026-12-10T12:00:00Z',
+    partner_type: 'creator',
+    document_type: 'company_number',
+    document: 'BE0123456789',
+    document_country: 'BE',
+    document_country_name: 'Bélgica',
+    full_name: 'Anne Dubois',
+    legal_name: 'Dubois Média SRL',
+    representative_cpf: null,
+    representative_document_type: 'passport',
+    representative_document: 'AB1234567',
+    representative_document_country: 'FR',
+    representative_document_country_name: 'França',
+    whatsapp: '32470123456',
+    contact_email: 'anne@example.com',
+    bilingual: true,
+  }
+  const f = fake({ partner_request_link_get: { data: { ...company, request_id: 41, user_id: USER, link_token_sha256: TOKEN, nationality: 'BE' } } })
+  assert.deepEqual(await mod.handle(f.deps, APP_ACTIONS[0], ''), { status: 200, body: company })
+  // CPF and CNPJ: the new keys come null and `bilingual` false, and the page reads them as they came.
+  const cpf = { state: 'open', expires_at: '2026-12-10T12:00:00Z', partner_type: 'driver', document_type: 'cpf', document: '52998224725', document_country: null, document_country_name: null, full_name: 'Ana Souza', legal_name: null, representative_cpf: null, representative_document_type: null, representative_document: null, representative_document_country: null, representative_document_country_name: null, whatsapp: '5524999998888', contact_email: 'ana@example.com', bilingual: false }
+  assert.deepEqual(await mod.handle(fake({ partner_request_link_get: { data: cpf } }).deps, APP_ACTIONS[0], ''), { status: 200, body: cpf })
+})
+
+test('#1423 (BR-B2B-066 item 5.d): TGP33 with DETAIL document_type answers the same conflict tgp33, and TGT01 body_html_en a read error, neither with the DETAIL', async () => {
+  for (const [a, fn] of [[APP_ACTIONS[1], 'partner_request_link_terms'], [APP_ACCEPT, 'partner_request_link_accept']] as const) {
+    const noEn = await mod.handle(fake({ [fn]: { error: { code: 'TGP33', details: 'document_type', message: 'x' } } }).deps, a, '')
+    assert.deepEqual(noEn, { status: 409, body: { error: 'conflict', detail: 'tgp33' } }, fn)
+    const unpaired = await mod.handle(fake({ [fn]: { error: { code: 'TGT01', details: 'body_html_en', message: 'clause 7 has no pair' } } }).deps, a, '')
+    assert.deepEqual(unpaired, { status: 502, body: { error: 'unavailable' } }, fn)
+  }
+  // The pt and en pair is one body_html, and the sha256 is the one the database computed over it.
+  const pair = '<div class="terms-pair"><div lang="pt-BR"><h1>TERMO</h1></div><div lang="en"><h1>TERMS</h1></div></div>'
+  const ok = await mod.handle(fake({ partner_request_link_terms: { data: [{ terms_version: 'parceiros-sem-local-2026-11-v6', body_html: pair, sha256: 'd'.repeat(64), body_html_en: '<h1>TERMS</h1>' }] } }).deps, APP_ACTIONS[1], '')
+  assert.deepEqual(ok, { status: 200, body: { terms_version: 'parceiros-sem-local-2026-11-v6', body_html: pair, sha256: 'd'.repeat(64) } })
+})
