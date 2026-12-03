@@ -61,7 +61,7 @@ export const RPC_ROWS = [
     full_name: 'José Pereira',
     legal_name: null,
     representative_cpf: null,
-    whatsapp: '22999997777',
+    whatsapp: '5522999997777',
     contact_email: 'ze@example.com',
     publishes_at: null,
     region: 'Búzios',

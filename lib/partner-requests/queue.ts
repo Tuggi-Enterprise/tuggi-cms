@@ -207,10 +207,28 @@ export function formatDocument(type: PartnerDocumentType, document: string): str
   return document
 }
 
-/** The `wa.me` link of the stored number (the database keeps the country code), or `null`. */
-export function whatsappHref(whatsapp: string): string | null {
+/**
+ * E.164 without the plus: the country code (never 0) and 8 to 15 digits in all (BR-COMUNICACAO-024
+ * item 2, any country since #1422).
+ */
+const E164_DIGITS = /^[1-9]\d{7,14}$/
+
+/**
+ * The digits of the stored number, or `null` when they are not E.164. The queue returns what the
+ * database stores: digits with the country code, no plus (`partner_requests_whatsapp_ck`, contract
+ * `parceiro-sem-local.md` §4.1). Nothing is put in front of them. A Belgian or a US mobile has 11
+ * digits with the code, the length of a Brazilian number without it, and reading it as Brazilian
+ * again would open another person's conversation (migration of #1422, decision D2).
+ */
+function whatsappDigits(whatsapp: string): string | null {
   const digits = whatsapp.replace(/\D/g, '')
-  return digits.length >= 10 && digits.length <= 15 ? `https://wa.me/${digits}` : null
+  return E164_DIGITS.test(digits) ? digits : null
+}
+
+/** The `wa.me` link of the stored number, or `null`. */
+export function whatsappHref(whatsapp: string): string | null {
+  const digits = whatsappDigits(whatsapp)
+  return digits ? `https://wa.me/${digits}` : null
 }
 
 /** The value as a link only when it is http(s); anything else (an @, `javascript:`) is not a link. */
