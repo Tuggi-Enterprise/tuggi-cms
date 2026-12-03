@@ -342,8 +342,8 @@ test('a partner with no window keeps every purchase, as before #1133', () => {
 
 test('the route reads the windows and fails closed when they do not answer', () => {
   const route = readFileSync(resolve(root, 'app/api/finance/app-credit/route.ts'), 'utf8')
-  assert.ok(/commissionByPartner\(paid, rates, windows\)/.test(route))
-  assert.ok(/if \(windows === null\)/.test(route), 'without the windows the purchases before the mark would be paid')
+  assert.ok(/commissionByPartner\(paid, rates, windows, recipients\)/.test(route))
+  assert.ok(/if \(windows === null \|\| recipients === null\)/.test(route), 'without the windows the purchases before the mark would be paid')
   const service = readFileSync(resolve(root, 'lib/services/finance-service.ts'), 'utf8')
   assert.ok(/rpc\('get_commission_starts'/.test(service), 'the window is the database answer, not recomputed here')
 })

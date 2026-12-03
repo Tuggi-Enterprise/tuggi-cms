@@ -352,6 +352,37 @@ export interface PartnerCommission {
   baseCents: number
   commissionCents: number
   transactions: number
+  /**
+   * #1426: who receives this line, the document and the party of the stretch the purchases fell in
+   * (`partner.get_commission_recipients`). `null` for a partner the map does not name.
+   */
+  recipient: CommissionRecipient | null
+  /** The stretch `[validFrom, validTo)` of the line; `null` = open. Both `null` without a change. */
+  validFrom: string | null
+  validTo: string | null
+}
+
+/** The receiver of a stretch: the record's document then. The whole number is for this admin screen only. */
+export interface CommissionRecipient {
+  documentType: string | null
+  document: string | null
+  documentCountry: string | null
+  partyName: string | null
+}
+
+/**
+ * One stretch of time of a partner record with its receiver, as `partner.get_commission_recipients`
+ * answers it (#1426, BR-B2B-066 item 6.e.iv, BR-MONETIZACAO-027 item 2; contract
+ * `parceiro-sem-local.md` §9.14.6). The database decides the stretches; this module only applies them.
+ */
+export interface CommissionSegment {
+  /** ISO instant, inclusive; `null` = from the beginning. */
+  validFrom: string | null
+  /** ISO instant, exclusive; `null` = open. */
+  validTo: string | null
+  /** A document change in review: the purchase of this stretch does not count yet, nor is it lost. */
+  held: boolean
+  recipient: CommissionRecipient | null
 }
 
 /**
@@ -383,6 +414,21 @@ function insideWindow(event: RcEvent, windows: ReadonlyMap<string, CommissionWin
 }
 
 /**
+ * The stretch of the purchase: `validFrom <= t < validTo`. `-1` when none holds it or the date does
+ * not read: then nobody can prove who receives it, and it waits like a held one.
+ */
+function segmentIndexOf(event: RcEvent, segments: readonly CommissionSegment[]): number {
+  const at = Date.parse(event.purchasedAt)
+  if (!Number.isFinite(at)) return -1
+  return segments.findIndex((segment) => {
+    const from = segment.validFrom === null ? Number.NEGATIVE_INFINITY : Date.parse(segment.validFrom)
+    const to = segment.validTo === null ? Number.POSITIVE_INFINITY : Date.parse(segment.validTo)
+    // An unreadable bound is NaN, and NaN holds nothing.
+    return at >= from && at < to
+  })
+}
+
+/**
  * A comissão de cada parceiro, sobre a receita que o QR dele produziu.
  *
  * The partner is the event's `partnerId`, i.e. `drive.profiles.partner_id` set by
@@ -399,43 +445,83 @@ function insideWindow(event: RcEvent, windows: ReadonlyMap<string, CommissionWin
  * `windows` (#1139, BR-B2B-066 item 6): the creator, influencer and driver of the app request
  * count only the purchases made at or after `commission_starts_at`. The purchase before it stays
  * registered (BR-MONETIZACAO-027) and out of the commission.
+ *
+ * `recipients` (#1426, BR-B2B-066 item 6.e.iv): the stretches of each record with the receiver of
+ * each. The mark above still comes first. A purchase in a `held` stretch (a document change in
+ * review) does not count now and is not lost: when the review ends the stretch goes away and the
+ * purchase enters with the receiver of the outcome. Its partner is named in `held`. Every other
+ * purchase goes to the line of its stretch, so a period across an approved change gives two lines of
+ * the same record, each with its receiver. The rate is the record's in both (6.e.v).
  */
 export function commissionByPartner(
   events: readonly RcEvent[],
   rates: ReadonlyMap<string, number>,
-  windows: ReadonlyMap<string, CommissionWindow> = new Map()
-): { lines: PartnerCommission[]; withoutRate: string[] } {
+  windows: ReadonlyMap<string, CommissionWindow> = new Map(),
+  recipients: ReadonlyMap<string, readonly CommissionSegment[]> = new Map()
+): { lines: PartnerCommission[]; withoutRate: string[]; held: string[] } {
   const lines = new Map<string, PartnerCommission>()
   const withoutRate = new Set<string>()
-  const counted = events.filter((event) => insideWindow(event, windows))
+  const held = new Set<string>()
 
-  for (const spend of spendByUser(counted)) {
-    if (!spend.partnerId) continue
-    const rate = rates.get(spend.partnerId)
-    if (rate === undefined || !Number.isFinite(rate)) {
-      withoutRate.add(spend.partnerId)
-      continue
+  // The purchases of each partner and stretch, apart: the per-person sum and its rounding stay
+  // inside one receiver.
+  const groups = new Map<string, { segment: CommissionSegment | null; index: number; events: RcEvent[] }>()
+  for (const event of events) {
+    if (!insideWindow(event, windows)) continue
+    if (!event.partnerId) continue
+    const segments = recipients.get(event.partnerId)
+    let index = -1
+    let segment: CommissionSegment | null = null
+    if (segments) {
+      index = segmentIndexOf(event, segments)
+      if (index < 0 || segments[index].held) {
+        held.add(event.partnerId)
+        continue
+      }
+      segment = segments[index]
     }
+    const key = `${event.partnerId}|${index}`
+    const group = groups.get(key) ?? { segment, index, events: [] }
+    group.events.push(event)
+    groups.set(key, group)
+  }
 
-    const key = `${spend.partnerId}|${spend.currency}`
-    const line = lines.get(key) ?? {
-      partnerId: spend.partnerId,
-      currency: spend.currency,
-      baseCents: 0,
-      commissionCents: 0,
-      transactions: 0,
+  for (const group of groups.values()) {
+    for (const spend of spendByUser(group.events)) {
+      if (!spend.partnerId) continue
+      const rate = rates.get(spend.partnerId)
+      if (rate === undefined || !Number.isFinite(rate)) {
+        withoutRate.add(spend.partnerId)
+        continue
+      }
+
+      const key = `${spend.partnerId}|${spend.currency}|${group.index}`
+      const line = lines.get(key) ?? {
+        partnerId: spend.partnerId,
+        currency: spend.currency,
+        baseCents: 0,
+        commissionCents: 0,
+        transactions: 0,
+        recipient: group.segment?.recipient ?? null,
+        validFrom: group.segment?.validFrom ?? null,
+        validTo: group.segment?.validTo ?? null,
+      }
+      line.baseCents += spend.netCents
+      line.commissionCents += Math.round(spend.netCents * rate)
+      line.transactions += spend.transactions
+      lines.set(key, line)
     }
-    line.baseCents += spend.netCents
-    line.commissionCents += Math.round(spend.netCents * rate)
-    line.transactions += spend.transactions
-    lines.set(key, line)
   }
 
   return {
     lines: Array.from(lines.values()).sort(
-      (a, b) => b.commissionCents - a.commissionCents || a.partnerId.localeCompare(b.partnerId)
+      (a, b) =>
+        b.commissionCents - a.commissionCents ||
+        a.partnerId.localeCompare(b.partnerId) ||
+        (a.validFrom ?? '').localeCompare(b.validFrom ?? '')
     ),
     withoutRate: Array.from(withoutRate).sort(),
+    held: Array.from(held).sort(),
   }
 }
 

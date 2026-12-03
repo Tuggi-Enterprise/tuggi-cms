@@ -37,7 +37,13 @@ import {
 } from '@/lib/finance/cost-taxonomy'
 import type { PartnerMixRow, PassPrice } from '@/lib/finance/overview'
 import type { BillingStart } from '@/lib/finance/billing'
-import { parseRcEvent, withProfilePartners, type CommissionWindow, type RcEvent } from '@/lib/finance/app-revenue'
+import {
+  parseRcEvent,
+  withProfilePartners,
+  type CommissionSegment,
+  type CommissionWindow,
+  type RcEvent,
+} from '@/lib/finance/app-revenue'
 import {
   PENDING_KINDS,
   receivedByClient,
@@ -2130,6 +2136,65 @@ export async function loadCommissionWindows(
     }
   }
   return windows
+}
+
+/**
+ * The stretches of each partner record with the receiver of each (`partner.get_commission_recipients`,
+ * #1426, BR-B2B-066 item 6.e.iv; contract `parceiro-sem-local.md` §9.14.6), oldest first, or `null`
+ * when the read failed.
+ *
+ * `null` and not an empty map, like the windows: without the stretches a purchase made while a
+ * document change is in review would be paid now, to a receiver nobody decided yet. One exception:
+ * `PGRST202` is the function not in the database yet (the migration of #1426 not applied), and then
+ * there is no change and no stretch to apply; the screen keeps the lines it had before.
+ */
+export async function loadCommissionRecipients(
+  partnerIds: readonly string[]
+): Promise<Map<string, CommissionSegment[]> | null> {
+  const recipients = new Map<string, CommissionSegment[]>()
+  const ids = Array.from(new Set(partnerIds)).filter((id) => UUID_RE.test(id))
+  for (const batch of chunk(ids)) {
+    const { data, error } = await getSupabaseService()
+      .schema('partner')
+      .rpc('get_commission_recipients', { p_client_ids: batch })
+    if (error?.code === 'PGRST202') {
+      console.warn('[finance] get_commission_recipients not in the database yet')
+      return new Map()
+    }
+    if (error) return null
+    for (const row of (data ?? []) as {
+      client_id: string
+      valid_from: string | null
+      valid_to: string | null
+      held: boolean | null
+      document_type: string | null
+      document: string | null
+      document_country: string | null
+      party_name: string | null
+    }[]) {
+      if (!row.client_id) continue
+      const held = row.held === true
+      const segments = recipients.get(row.client_id) ?? []
+      segments.push({
+        validFrom: row.valid_from ?? null,
+        validTo: row.valid_to ?? null,
+        held,
+        recipient: held
+          ? null
+          : {
+              documentType: row.document_type ?? null,
+              document: row.document ?? null,
+              documentCountry: row.document_country ?? null,
+              partyName: row.party_name ?? null,
+            },
+      })
+      recipients.set(row.client_id, segments)
+    }
+  }
+  for (const segments of recipients.values()) {
+    segments.sort((a, b) => (a.validFrom === null ? -1 : b.validFrom === null ? 1 : a.validFrom.localeCompare(b.validFrom)))
+  }
+  return recipients
 }
 
 /**

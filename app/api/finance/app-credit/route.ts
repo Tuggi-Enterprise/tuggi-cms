@@ -32,6 +32,7 @@ import { logAuditEvent } from '@/lib/services/audit-service'
 import {
   createPassPrice,
   loadCommissionRates,
+  loadCommissionRecipients,
   loadCommissionWindows,
   loadExcludedAccounts,
   loadPassPrices,
@@ -96,10 +97,12 @@ export const GET = withRateLimit(60, 60_000)(
     // BR-B2B-066 item 6 (#1139): the creator, influencer and driver of the app request count only
     // the purchases made after the approval. Without the windows the commission would pay the
     // purchases before it, so a failed read fails the strip like the three reads above.
-    const windows = await loadCommissionWindows(
-      paid.map((event) => event.partnerId).filter((id): id is string => typeof id === 'string')
-    )
-    if (windows === null) {
+    // #1426 (BR-B2B-066 item 6.e.iv): the stretches of each record with its receiver, same ids, same
+    // batch. A purchase in a document change in review does not count yet; failing the read fails
+    // the strip, or it would be paid to a receiver nobody decided.
+    const partnerIds = paid.map((event) => event.partnerId).filter((id): id is string => typeof id === 'string')
+    const [windows, recipients] = await Promise.all([loadCommissionWindows(partnerIds), loadCommissionRecipients(partnerIds)])
+    if (windows === null || recipients === null) {
       return NextResponse.json({ error: 'finance_unavailable' }, { status: 503 })
     }
 
@@ -118,7 +121,7 @@ export const GET = withRateLimit(60, 60_000)(
       // Quanto cada pessoa já pagou. As contas de teste saem daqui, que é onde o CMS alcança.
       topSpenders: spendByUser(paid).slice(0, SPENDER_LIMIT),
       // A comissão que cada parceiro tem a receber, sobre o LÍQUIDO — é o que o contrato promete.
-      commission: commissionByPartner(paid, rates, windows),
+      commission: commissionByPartner(paid, rates, windows, recipients),
       excludedAppUsers: excluded.size,
       /** Verdadeiro sempre que há conta marcada: o agregado do banco ainda a inclui. */
       aggregateIncludesExcluded: excluded.size > 0,
