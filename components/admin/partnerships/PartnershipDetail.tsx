@@ -13,7 +13,8 @@
  *   11b Portal — the access account, live since, plan and the partner's `/status` (#991); "Ver como o lojista", read-only, in a new tab (#996);
  *       for an approved person without a submission, only that link, to the person's panel (#1424)
  *   12 the submission after the decision, collapsed
- *   13 Histórico — the submission's history and the pipeline's dated facts, merged by date
+ *   13 Histórico — the submission's history and the pipeline's dated facts, merged by date; since
+ *      #1426 also the document changes of a partner person (`DocumentHistory`)
  *
  * "In validation" is the predicate that already gives the record header the submission's acts:
  * a submission exists and it is undecided, or there is no client yet. Anything else is the
@@ -58,6 +59,7 @@ import { placeToolHref } from '@/lib/partnerships/place-tool'
 import { isAppPartnerType } from '@/lib/partnerships/partner-kind'
 import type { PartnershipDetail as Detail, PartnershipPlace } from '@/lib/services/partnership-service'
 import { PendencyList } from './PendencyList'
+import { documentHistoryEntries, useDocumentHistory } from './DocumentHistory'
 import { trailPublishedLines } from './trail-text'
 import { PublishPanel, UnpublishPanel } from './PublishPanel'
 import { CommunicationPanel, RefusalPanel, RefusalSummary, type RefusalOutcome } from './TriageRefusalPanel'
@@ -251,8 +253,14 @@ export function PartnershipDetail({
   const places = detail?.places ?? []
   const showPlace = places.length === 0 || places.some((place) => !place.readiness.published)
   const showPublication = places.some((place) => place.readiness.published)
+  // #1426 (BR-B2B-066 item 6.e.vi): the document changes of a partner person, masked, CMS only.
+  const documentHistory = useDocumentHistory(clientId ?? null, Boolean(detail && isAppPartnerType(detail.client.clientType)))
   const history = detail
-    ? mergeHistory(submissionHistory, pipelineHistory(detail, locale, t, submissionWasApproved(review)))
+    ? mergeHistory(
+        submissionHistory,
+        pipelineHistory(detail, locale, t, submissionWasApproved(review)),
+        clientId ? documentHistoryEntries(documentHistory.items, clientId, locale) : []
+      )
     : submissionHistory
 
   return (

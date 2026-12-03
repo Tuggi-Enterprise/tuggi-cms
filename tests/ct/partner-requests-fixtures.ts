@@ -205,3 +205,50 @@ export const FOREIGN_RPC_ROWS = [
 ]
 
 export const FOREIGN_REQUESTS: PartnerRequestRow[] = parsePartnerRequestRows(FOREIGN_RPC_ROWS) ?? []
+
+/**
+ * #1426 — two document changes in review as `GET /api/admin/document-changes` answers them: a
+ * creator from CPF to CNPJ, and a driver whose new CPF is already another partner's.
+ */
+export const DOCUMENT_CHANGES = [
+  {
+    changeId: 7,
+    clientId: '33333333-3333-4333-8333-333333333333',
+    clientType: 'creator',
+    ownerUserId: '11111111-1111-4111-8111-111111111111',
+    displayName: 'ana.souza',
+    requestedAt: '2026-12-05T10:00:00.000+00:00',
+    termsVersion: 'parceiros-sem-local-2026-12-v6',
+    current: { type: 'cpf', number: '52998224725', country: null },
+    currentPartyName: 'Ana Souza',
+    currentLegalRepresentativeName: null,
+    next: { type: 'cnpj', number: '11222333000181', country: null },
+    fullName: 'Ana Souza',
+    legalName: 'Ana Souza Conteúdo ME',
+    representativeCpf: '52998224725',
+    representativeDocumentType: null,
+    representativeDocument: null,
+    representativeDocumentCountry: null,
+    documentInUse: false,
+  },
+  {
+    changeId: 8,
+    clientId: '44444444-4444-4444-8444-444444444444',
+    clientType: 'driver',
+    ownerUserId: '22222222-2222-4222-8222-222222222222',
+    displayName: 'rui.transfer',
+    requestedAt: '2026-12-06T14:20:00.000+00:00',
+    termsVersion: 'parceiros-sem-local-2026-12-v6',
+    current: { type: 'cpf', number: '11144477735', country: null },
+    currentPartyName: 'Rui Teixeira',
+    currentLegalRepresentativeName: null,
+    next: { type: 'cpf', number: '39053344705', country: null },
+    fullName: 'Rui Teixeira',
+    legalName: null,
+    representativeCpf: null,
+    representativeDocumentType: null,
+    representativeDocument: null,
+    representativeDocumentCountry: null,
+    documentInUse: true,
+  },
+]

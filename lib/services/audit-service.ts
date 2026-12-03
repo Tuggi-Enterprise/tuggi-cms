@@ -177,6 +177,12 @@ export type AuditAction =
   // Approving creates the partner record with its rate and its commission mark.
   | 'APPROVE_PARTNER_REQUEST'
   | 'REFUSE_PARTNER_REQUEST'
+  // #1426, BR-B2B-066 item 6.e: the decision on a partner person's document change, and the whole
+  // number of a document of the history, shown on the curator's click (6.e.vi).
+  | 'APPROVE_DOCUMENT_CHANGE'
+  | 'REFUSE_DOCUMENT_CHANGE'
+  | 'CANCEL_DOCUMENT_CHANGE'
+  | 'REVEAL_PARTNER_DOCUMENT'
   // #1144, BR-USUARIO-051 items 1, 5 and 6, BR-USUARIO-050 item 7: the moderation of public names.
   // No reported value, name or term in the description: ids and the field are enough.
   | 'DECIDE_PUBLIC_IDENTITY_REPORT'

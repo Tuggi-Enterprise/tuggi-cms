@@ -14,7 +14,7 @@ export function PartnerRequestsBandHarness() {
     <NextIntlClientProvider
       locale="pt"
       timeZone="America/Sao_Paulo"
-      messages={{ Clients: { board: { requests: ptMessages.Clients.board.requests } } }}
+      messages={{ Clients: { board: { requests: ptMessages.Clients.board.requests, documentChanges: ptMessages.Clients.board.documentChanges } } }}
     >
       <div className="cms-width min-h-screen bg-gray-50 p-4 lg:p-8">
         <PartnerRequestsBand />

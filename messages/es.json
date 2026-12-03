@@ -4767,6 +4767,26 @@
         "courtesyReason": "Motivo de la cortesía",
         "frozenValueNote": "Existe un contrato firmado el {date} por {value}. Este campo es el valor para el PRÓXIMO contrato o anexo — editarlo no cambia lo que ya se firmó.",
         "isPlatformOwnerHelp": "Marca si el cliente es Tuggi mismo (split contable)"
+      },
+      "documentHistory": {
+        "title": "Historial del documento",
+        "lead": "Solo lo ve el equipo. En el portal, el socio ve solo el documento actual, enmascarado.",
+        "empty": "Sin cambios de documento.",
+        "change": "De {from} a {to}",
+        "accepted": "Aceptado el {date}, términos {version}",
+        "decided": "{state} el {date}",
+        "reason": "Motivo: {reason}",
+        "states": {
+          "pending": "En revisión",
+          "approved": "Aprobado",
+          "refused": "Rechazado",
+          "cancelled": "Cancelado"
+        },
+        "show": "Mostrar",
+        "hide": "Ocultar",
+        "revealFailed": "No se pudieron mostrar los números. Inténtalo de nuevo.",
+        "decideInQueue": "Decidir en la cola",
+        "failed": "No se pudo leer el historial del documento."
       }
     },
     "team": {

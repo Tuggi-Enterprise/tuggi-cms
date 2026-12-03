@@ -5279,6 +5279,26 @@
         "courtesyReason": "Motivo da cortesia",
         "frozenValueNote": "Existe contrato assinado em {date} com {value}. Este campo é o valor para o próximo contrato ou aditivo — editá-lo não muda o que já foi assinado.",
         "isPlatformOwnerHelp": "Marque se o cliente é a própria Tuggi (split contábil)"
+      },
+      "documentHistory": {
+        "title": "Histórico do documento",
+        "lead": "Só a equipe vê. No painel, o parceiro vê apenas o documento atual, mascarado.",
+        "empty": "Nenhuma troca de documento.",
+        "change": "De {from} para {to}",
+        "accepted": "Aceite em {date}, termo {version}",
+        "decided": "{state} em {date}",
+        "reason": "Motivo: {reason}",
+        "states": {
+          "pending": "Em conferência",
+          "approved": "Aprovada",
+          "refused": "Recusada",
+          "cancelled": "Cancelada"
+        },
+        "show": "Mostrar",
+        "hide": "Ocultar",
+        "revealFailed": "Não deu para mostrar os números. Tente de novo.",
+        "decideInQueue": "Decidir na fila",
+        "failed": "Não deu para ler o histórico do documento."
       }
     },
     "team": {
@@ -5487,7 +5507,8 @@
           "creator": "Criador",
           "influencer": "Influencer",
           "driver": "Motorista",
-          "tour_guide": "Guia de turismo"
+          "tour_guide": "Guia de turismo",
+          "transfer": "Transfer"
         },
         "documentTypes": {
           "cpf": "CPF",
@@ -5556,6 +5577,48 @@
           "record_shared": "Não aprovado: outra conta também usa o cadastro que este pedido completaria. Desvincule as outras contas e aprove de novo, ou recuse com motivo.",
           "not_in_review": "Este pedido já foi decidido. A lista foi atualizada.",
           "not_found": "Este pedido não existe mais. A lista foi atualizada.",
+          "invalid_reason": "Escreva um motivo de 1 a 500 caracteres.",
+          "failed": "Não deu para registrar a decisão. Nada mudou. Tente de novo."
+        }
+      },
+      "documentChanges": {
+        "title": "Trocas de documento",
+        "count": "{count, plural, one {# troca esperando conferência} other {# trocas esperando conferência}}",
+        "body": "Parceiros que trocaram o documento em Seus dados e já aceitaram o termo com o documento novo. A comissão deles fica parada até você decidir. Aprovar troca o documento do cadastro; recusar mantém o anterior. Nos dois casos, as compras do período entram e a comissão volta a correr.",
+        "loading": "Carregando as trocas…",
+        "failed": "Não deu para ler as trocas. Recarregue a página.",
+        "empty": "Nenhuma troca esperando conferência.",
+        "columns": {
+          "partner": "Parceiro",
+          "current": "Documento atual",
+          "next": "Documento novo",
+          "acceptance": "Aceite",
+          "commission": "Comissão",
+          "decision": "Decisão"
+        },
+        "toCompany": "Passa de pessoa para empresa",
+        "toPerson": "Passa de empresa para pessoa",
+        "accepted": "Aceito em {date}, termo {version}",
+        "paused": "Parada desde {date}",
+        "documentInUse": "Documento já está em outro parceiro",
+        "documentInUseHint": "Confira quem é antes de decidir. A aprovação não grava um documento que já é de outro cadastro. Se recusar, não diga à pessoa que o documento é de outro parceiro.",
+        "approve": "Aprovar",
+        "refuse": "Recusar",
+        "reasonLabel": "Motivo da recusa. A pessoa lê este texto no painel. Não diga se o documento é de outro parceiro.",
+        "reasonPlaceholder": "Não conseguimos confirmar que o documento é seu.",
+        "refuseConfirm": "Recusar com este motivo",
+        "back": "Voltar",
+        "cancelChange": "Cancelar a pedido da pessoa",
+        "cancelConfirmBody": "Use só quando a pessoa pedir. O documento atual continua, e as compras do período entram para ele.",
+        "cancelConfirm": "Cancelar a troca",
+        "cancelBack": "Manter em conferência",
+        "outcomes": {
+          "approved": "Troca aprovada. O documento novo vale a partir de agora, e a comissão voltou a correr com as compras do período.",
+          "refused": "Troca recusada. O documento anterior continua, e a pessoa vê o motivo no painel.",
+          "cancelled": "Troca cancelada. O documento anterior continua.",
+          "document_in_use": "Não aprovada: o documento já é de outro parceiro. Recuse com motivo ou resolva o outro cadastro antes.",
+          "not_pending": "Esta troca já foi decidida. A lista foi atualizada.",
+          "not_found": "Esta troca não existe mais. A lista foi atualizada.",
           "invalid_reason": "Escreva um motivo de 1 a 500 caracteres.",
           "failed": "Não deu para registrar a decisão. Nada mudou. Tente de novo."
         }

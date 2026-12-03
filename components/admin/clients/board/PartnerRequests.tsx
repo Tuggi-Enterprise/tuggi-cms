@@ -14,12 +14,18 @@
  * and refusing are the RPCs of the contract, through the admin routes; the rate the approval
  * writes is read back from the database and never declared here (BR-MONETIZACAO-039 item 6.c).
  *
+ * Since #1426 the same band has a second table, the document changes of partner people waiting
+ * for review (BR-B2B-066 item 6.e, contract §9.14.6): the document now and the new one, the
+ * `document_in_use` mark (approving is disabled with it: the database would not write it), and the
+ * three decisions. A table with no row does not render; both empty, the `empty` of the band.
+ *
  * Two components, one module: `PartnerRequestsQueue` only draws (the bench mounts it with
  * fixtures), `PartnerRequestsBand` reads and decides.
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
+import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { formatDate } from '@/components/admin/partner-proposals/format'
 import {
@@ -42,6 +48,17 @@ import {
   type PartnerRequestRow,
   type RefusalOutcome,
 } from '@/lib/partner-requests/queue'
+import {
+  DOCUMENT_CHANGE_REASON_MAX,
+  documentChangeReasonOf,
+  isCompanyDocument,
+  partyShift,
+  type ChangeParty,
+  type DocumentChangeDecision,
+  type DocumentChangeOutcome,
+  type DocumentChangeRow,
+  type PartnerDocument,
+} from '@/lib/partner-requests/document-changes'
 
 export interface QueueNotice {
   tone: 'ok' | 'error'
@@ -56,12 +73,29 @@ export interface PartnerRequestsQueueProps {
   notice: QueueNotice | null
   onApprove: (requestId: number) => void
   onRefuse: (requestId: number, reason: string) => void
+  /** #1426: the document changes in review. Absent = none (the bench of the requests). */
+  changes?: DocumentChangeRow[]
+  changesStatus?: 'loading' | 'failed' | 'ready'
+  /** The change whose decision is in flight. */
+  changeBusyId?: number | null
+  onDecideChange?: (changeId: number, decision: DocumentChangeDecision, reason: string | null) => void
 }
 
 const CELL = 'px-3 py-2 align-top'
 const LINK = 'text-primary-800 underline-offset-4 hover:underline dark:text-tuggi-blue'
 
-export function PartnerRequestsQueue({ requests, status, busyId, notice, onApprove, onRefuse }: PartnerRequestsQueueProps) {
+export function PartnerRequestsQueue({
+  requests,
+  status,
+  busyId,
+  notice,
+  onApprove,
+  onRefuse,
+  changes = [],
+  changesStatus = 'ready',
+  changeBusyId = null,
+  onDecideChange = () => {},
+}: PartnerRequestsQueueProps) {
   const t = useTranslations('Clients.board.requests')
   const [refusing, setRefusing] = useState<number | null>(null)
   const [reason, setReason] = useState('')
@@ -105,7 +139,7 @@ export function PartnerRequestsQueue({ requests, status, busyId, notice, onAppro
           {t('failed')}
         </p>
       )}
-      {status === 'ready' && requests.length === 0 && (
+      {status === 'ready' && requests.length === 0 && !(changesStatus === 'ready' && changes.length > 0) && (
         <p className="mt-3 text-sm text-gray-700 dark:text-gray-300">{t('empty')}</p>
       )}
 
@@ -255,7 +289,264 @@ export function PartnerRequestsQueue({ requests, status, busyId, notice, onAppro
           </table>
         </div>
       )}
+
+      {(changesStatus === 'failed' || (changesStatus === 'ready' && changes.length > 0)) && (
+        <DocumentChangesTable changes={changes} failed={changesStatus === 'failed'} busyId={changeBusyId} onDecide={onDecideChange} />
+      )}
     </section>
+  )
+}
+
+/** The type of a record as the queue names it; a type the list does not know is shown as it came. */
+const RECORD_TYPES = ['creator', 'influencer', 'driver', 'tour_guide', 'transfer']
+
+/**
+ * #1426: the second table of the band (spec §3.1). Oldest acceptance first, as the database orders.
+ */
+function DocumentChangesTable({
+  changes,
+  failed,
+  busyId,
+  onDecide,
+}: {
+  changes: DocumentChangeRow[]
+  failed: boolean
+  busyId: number | null
+  onDecide: (changeId: number, decision: DocumentChangeDecision, reason: string | null) => void
+}) {
+  const t = useTranslations('Clients.board.documentChanges')
+  const [open, setOpen] = useState<{ changeId: number; mode: 'refuse' | 'cancel' } | null>(null)
+  const [reason, setReason] = useState('')
+
+  const openPanel = (changeId: number, mode: 'refuse' | 'cancel') => {
+    setOpen({ changeId, mode })
+    setReason('')
+  }
+
+  return (
+    <div className="mt-6">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{t('title')}</h3>
+        {!failed && <span className="text-xs text-gray-700 dark:text-gray-300">{t('count', { count: changes.length })}</span>}
+      </div>
+      {failed ? (
+        <p role="alert" className="mt-2 text-sm text-red-800 dark:text-red-300">
+          {t('failed')}
+        </p>
+      ) : (
+        <>
+          <p className="mt-1 text-xs text-gray-800 dark:text-gray-300">{t('body')}</p>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[960px] text-left text-sm text-gray-900 dark:text-gray-100">
+              <thead className="text-[11px] uppercase tracking-wide text-gray-600 dark:text-gray-400">
+                <tr>
+                  <th scope="col" className={CELL}>{t('columns.partner')}</th>
+                  <th scope="col" className={CELL}>{t('columns.current')}</th>
+                  <th scope="col" className={CELL}>{t('columns.next')}</th>
+                  <th scope="col" className={CELL}>{t('columns.acceptance')}</th>
+                  <th scope="col" className={CELL}>{t('columns.commission')}</th>
+                  <th scope="col" className={CELL}>{t('columns.decision')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {changes.map((change) => (
+                  <DocumentChangeRows
+                    key={change.changeId}
+                    change={change}
+                    busy={busyId === change.changeId}
+                    mode={open?.changeId === change.changeId ? open.mode : null}
+                    reason={reason}
+                    onReason={setReason}
+                    onApprove={() => onDecide(change.changeId, 'approve', null)}
+                    onOpen={(mode) => openPanel(change.changeId, mode)}
+                    onClose={() => setOpen(null)}
+                    onConfirm={(mode) => {
+                      const valid = documentChangeReasonOf(mode === 'refuse' ? reason : null, mode === 'refuse')
+                      if (valid) onDecide(change.changeId, mode, valid.reason)
+                    }}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+/** The document cell: `{type} {number}` in mono and the country of a document of another country. */
+function DocumentLines({ document }: { document: PartnerDocument | null }) {
+  const t = useTranslations('Clients.board.requests')
+  if (!document) return <p>—</p>
+  return (
+    <>
+      <p className="whitespace-nowrap font-mono text-xs">
+        {t(`documentTypes.${document.type}`)} {formatDocument(document.type, document.number)}
+      </p>
+      {document.country && (
+        <p className="text-xs text-gray-700 dark:text-gray-300">
+          {t(document.type === 'company_number' ? 'companyCountry' : 'documentCountry', { country: countryName(document.country) })}
+        </p>
+      )}
+    </>
+  )
+}
+
+/** The legal name and the representative of a new company document, as the person cell of the requests shows them. */
+function PartyLines({ party, type }: { party: ChangeParty; type: PartnerDocument['type'] }) {
+  const t = useTranslations('Clients.board.requests')
+  if (!isCompanyDocument(type)) return party.fullName ? <p className="text-xs text-gray-700 dark:text-gray-300">{party.fullName}</p> : null
+  return (
+    <>
+      {party.legalName && <p className="text-xs font-semibold">{party.legalName}</p>}
+      {type === 'cnpj' ? (
+        <p className="text-xs text-gray-700 dark:text-gray-300">
+          {t('representative', {
+            name: party.fullName ?? '—',
+            cpf: party.representativeCpf ? formatDocument('cpf', party.representativeCpf) : '—',
+          })}
+        </p>
+      ) : (
+        <p className="max-w-[16rem] text-xs text-gray-700 dark:text-gray-300">
+          {t('representativeForeign', {
+            name: party.fullName ?? '—',
+            type: party.representativeDocumentType ? t(`documentTypes.${party.representativeDocumentType}`) : '—',
+            number: party.representativeDocument ?? '—',
+            country: party.representativeDocumentCountry ? countryName(party.representativeDocumentCountry) : '—',
+          })}
+        </p>
+      )}
+    </>
+  )
+}
+
+export interface DocumentChangeRowsProps {
+  change: DocumentChangeRow
+  busy: boolean
+  /** The open line under the row: the refusal reason, the cancellation confirmation, or none. */
+  mode: 'refuse' | 'cancel' | null
+  reason: string
+  onReason: (value: string) => void
+  onApprove: () => void
+  onOpen: (mode: 'refuse' | 'cancel') => void
+  onClose: () => void
+  onConfirm: (mode: 'refuse' | 'cancel') => void
+}
+
+/**
+ * One change and its open line (spec §3.2). Approving is disabled with `document_in_use` (6.e.iii):
+ * the database would answer the same and write nothing, so the screen does not offer the try.
+ */
+export function DocumentChangeRows({ change, busy, mode, reason, onReason, onApprove, onOpen, onClose, onConfirm }: DocumentChangeRowsProps) {
+  const t = useTranslations('Clients.board.documentChanges')
+  const tr = useTranslations('Clients.board.requests')
+  const locale = useLocale()
+  const panelId = `document-change-${change.changeId}`
+  const hintId = `document-change-hint-${change.changeId}`
+  const shift = partyShift(change.current, change.next)
+  const typeLabel = RECORD_TYPES.includes(change.clientType) ? tr(`types.${change.clientType}`) : change.clientType
+  const recordHref = `/${locale}/admin/clients?${new URLSearchParams({ clientId: change.clientId, tab: 'partnership' }).toString()}`
+  return (
+    <>
+      <tr className="border-t border-gray-200 dark:border-gray-800">
+        <td className={CELL}>
+          <Link href={recordHref} className={`font-semibold ${LINK}`}>
+            {change.currentPartyName ?? change.displayName ?? change.clientId}
+          </Link>
+          <p className="text-xs text-gray-700 dark:text-gray-300">{typeLabel}</p>
+          {change.displayName && <p className="text-xs text-gray-700 dark:text-gray-300">{tr('account', { nickname: change.displayName })}</p>}
+        </td>
+        <td className={CELL}>
+          <DocumentLines document={change.current} />
+        </td>
+        <td className={CELL}>
+          <DocumentLines document={change.next} />
+          <PartyLines party={change} type={change.next.type} />
+          {shift && <p className="mt-1 text-xs font-semibold text-gray-800 dark:text-gray-200">{t(shift)}</p>}
+          {change.documentInUse && (
+            <>
+              <p className="mt-1 inline-block rounded-lg bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900 dark:bg-amber-900 dark:text-amber-100">
+                {t('documentInUse')}
+              </p>
+              <p id={hintId} className="mt-1 max-w-[16rem] text-xs text-gray-700 dark:text-gray-300">
+                {t('documentInUseHint')}
+              </p>
+            </>
+          )}
+        </td>
+        <td className={CELL}>
+          <p className="max-w-[12rem] text-xs">{t('accepted', { date: formatDate(change.requestedAt), version: change.termsVersion ?? '—' })}</p>
+        </td>
+        <td className={CELL}>
+          <p className="whitespace-nowrap text-xs">{t('paused', { date: formatDate(change.requestedAt) })}</p>
+        </td>
+        <td className={CELL}>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="cta"
+              size="sm"
+              disabled={busy || change.documentInUse}
+              aria-describedby={change.documentInUse ? hintId : undefined}
+              onClick={onApprove}
+            >
+              {t('approve')}
+            </Button>
+            <Button type="button" variant="outline" size="sm" disabled={busy} aria-expanded={mode === 'refuse'} aria-controls={panelId} onClick={() => onOpen('refuse')}>
+              {t('refuse')}
+            </Button>
+            <Button type="button" variant="ghost" size="sm" disabled={busy} aria-expanded={mode === 'cancel'} aria-controls={panelId} onClick={() => onOpen('cancel')}>
+              {t('cancelChange')}
+            </Button>
+          </div>
+        </td>
+      </tr>
+      {mode === 'refuse' && (
+        <tr>
+          <td id={panelId} colSpan={6} className="px-3 pb-3">
+            <label htmlFor={`${panelId}-reason`} className="block text-xs font-semibold text-gray-800 dark:text-gray-200">
+              {t('reasonLabel')}
+            </label>
+            <textarea
+              id={`${panelId}-reason`}
+              value={reason}
+              placeholder={t('reasonPlaceholder')}
+              maxLength={DOCUMENT_CHANGE_REASON_MAX}
+              onChange={(event) => onReason(event.target.value)}
+              rows={2}
+              className="mt-1 w-full rounded-xl border border-gray-300 bg-gray-50 p-2 text-sm dark:border-gray-700 dark:bg-gray-800"
+            />
+            <div className="mt-2 flex items-center gap-2">
+              <Button type="button" variant="destructive" size="sm" disabled={busy || documentChangeReasonOf(reason, true) === null} onClick={() => onConfirm('refuse')}>
+                {t('refuseConfirm')}
+              </Button>
+              <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+                {t('back')}
+              </Button>
+              <span className="text-xs text-gray-700 dark:text-gray-300">
+                {tr('reasonCount', { count: reason.trim().length, max: DOCUMENT_CHANGE_REASON_MAX })}
+              </span>
+            </div>
+          </td>
+        </tr>
+      )}
+      {mode === 'cancel' && (
+        <tr>
+          <td id={panelId} colSpan={6} className="px-3 pb-3">
+            <p className="text-sm text-gray-800 dark:text-gray-200">{t('cancelConfirmBody')}</p>
+            <div className="mt-2 flex items-center gap-2">
+              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => onConfirm('cancel')}>
+                {t('cancelConfirm')}
+              </Button>
+              <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+                {t('cancelBack')}
+              </Button>
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
   )
 }
 
@@ -398,6 +689,7 @@ function percentOf(rate: number): string {
  */
 export function PartnerRequestsBand({ onDecided }: { onDecided?: () => void }) {
   const t = useTranslations('Clients.board.requests')
+  const tc = useTranslations('Clients.board.documentChanges')
   const [requests, setRequests] = useState<PartnerRequestRow[]>([])
   const [status, setStatus] = useState<'loading' | 'failed' | 'ready'>('loading')
   const [busyId, setBusyId] = useState<number | null>(null)
@@ -415,9 +707,62 @@ export function PartnerRequestsBand({ onDecided }: { onDecided?: () => void }) {
     }
   }, [])
 
+  // #1426: the document changes, read apart: one failed read never hides the other table.
+  const [changes, setChanges] = useState<DocumentChangeRow[]>([])
+  const [changesStatus, setChangesStatus] = useState<'loading' | 'failed' | 'ready'>('loading')
+  const [changeBusyId, setChangeBusyId] = useState<number | null>(null)
+
+  const loadChanges = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/document-changes', { cache: 'no-store' })
+      if (!res.ok) throw new Error(String(res.status))
+      const body = (await res.json()) as { changes?: DocumentChangeRow[] }
+      setChanges(body.changes ?? [])
+      setChangesStatus('ready')
+    } catch {
+      setChangesStatus('failed')
+    }
+  }, [])
+
   useEffect(() => {
     void load()
-  }, [load])
+    void loadChanges()
+  }, [load, loadChanges])
+
+  const decideChange = useCallback(
+    async (changeId: number, decision: DocumentChangeDecision, reason: string | null) => {
+      setChangeBusyId(changeId)
+      setNotice(null)
+      try {
+        const res = await fetch(`/api/admin/document-changes/${changeId}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(decision === 'approve' ? { decision } : { decision, reason }),
+        })
+        const body = (await res.json().catch(() => ({}))) as { outcome?: DocumentChangeOutcome; error?: string }
+        if (!res.ok || !body.outcome) {
+          const key = body.error === 'not_found' || body.error === 'invalid_reason' ? body.error : 'failed'
+          setNotice({ tone: 'error', text: tc(`outcomes.${key}`) })
+          if (key === 'not_found') await loadChanges()
+          return
+        }
+        const kind = body.outcome.kind
+        if (kind === 'approved' || kind === 'refused' || kind === 'canceled') {
+          setNotice({ tone: 'ok', text: tc(`outcomes.${kind === 'canceled' ? 'cancelled' : kind}`) })
+          if (kind === 'approved') onDecided?.()
+        } else {
+          setNotice({ tone: 'error', text: tc(`outcomes.${kind === 'not_in_review' ? 'not_pending' : kind}`) })
+        }
+        // `document_in_use` keeps the change in review; every other answer left the queue.
+        if (kind !== 'document_in_use') await loadChanges()
+      } catch {
+        setNotice({ tone: 'error', text: tc('outcomes.failed') })
+      } finally {
+        setChangeBusyId(null)
+      }
+    },
+    [loadChanges, onDecided, tc]
+  )
 
   const decide = useCallback(
     async (requestId: number, path: 'approve' | 'refuse', reason?: string) => {
@@ -473,6 +818,10 @@ export function PartnerRequestsBand({ onDecided }: { onDecided?: () => void }) {
       notice={notice}
       onApprove={(id) => void decide(id, 'approve')}
       onRefuse={(id, reason) => void decide(id, 'refuse', reason)}
+      changes={changes}
+      changesStatus={changesStatus}
+      changeBusyId={changeBusyId}
+      onDecideChange={(id, decision, reason) => void decideChange(id, decision, reason)}
     />
   )
 }

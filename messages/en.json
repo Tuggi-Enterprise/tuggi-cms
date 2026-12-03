@@ -4784,6 +4784,26 @@
         "courtesyReason": "Reason for the courtesy",
         "frozenValueNote": "There is a contract signed on {date} for {value}. This field is the value for the NEXT contract or amendment — editing it does not change what was already signed.",
         "isPlatformOwnerHelp": "Check if the client is Tuggi itself (accounting split)"
+      },
+      "documentHistory": {
+        "title": "Document history",
+        "lead": "Only the team sees this. In the portal, the partner sees only the current document, masked.",
+        "empty": "No document changes.",
+        "change": "From {from} to {to}",
+        "accepted": "Accepted on {date}, terms {version}",
+        "decided": "{state} on {date}",
+        "reason": "Reason: {reason}",
+        "states": {
+          "pending": "Under review",
+          "approved": "Approved",
+          "refused": "Refused",
+          "cancelled": "Cancelled"
+        },
+        "show": "Show",
+        "hide": "Hide",
+        "revealFailed": "Could not show the numbers. Try again.",
+        "decideInQueue": "Decide in the queue",
+        "failed": "Could not read the document history."
       }
     },
     "team": {
