@@ -5604,7 +5604,7 @@
         "documentInUseHint": "Confira quem é antes de decidir. A aprovação não grava um documento que já é de outro cadastro. Se recusar, não diga à pessoa que o documento é de outro parceiro.",
         "approve": "Aprovar",
         "refuse": "Recusar",
-        "reasonLabel": "Motivo da recusa. A pessoa lê este texto no painel. Não diga se o documento é de outro parceiro.",
+        "reasonLabel": "Motivo da recusa. Fica só aqui no CMS, a pessoa não vê. Não registre dado de outro parceiro.",
         "reasonPlaceholder": "Não conseguimos confirmar que o documento é seu.",
         "refuseConfirm": "Recusar com este motivo",
         "back": "Voltar",
