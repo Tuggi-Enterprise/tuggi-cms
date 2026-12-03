@@ -2,8 +2,9 @@
 
 /**
  * The public name of an account on its record (#1144, BR-USUARIO-051 items 5 and 6), admin only,
- * next to "Can publish itineraries" (`RoutePublishingToggle`). The two blocks are independent:
- * this one locks the edit of display name, @ and bio; the other blocks route publishing.
+ * next to "Publishes itineraries" (`RoutePublishingStatus`). The two blocks are independent:
+ * this one locks the edit of display name, @ and bio; route publishing is blocked on the partner
+ * sheet (#1420, BR-ROTA-006 item 1).
  *
  * Reset goes through `drive.reset_public_identity_as`: a generated name, or an empty bio, that does
  * not count toward the person's limit and works on a locked account. A removed @ is blocked forever,

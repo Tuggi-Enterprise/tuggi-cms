@@ -41,6 +41,7 @@ import { PartnershipTab } from '@/components/admin/clients/tabs/PartnershipTab'
 import { CouponsTab } from '@/components/admin/clients/tabs/CouponsTab'
 import { BrandTab } from '@/components/admin/clients/tabs/BrandTab'
 import { ContractTab } from '@/components/admin/clients/tabs/ContractTab'
+import { RoutePublishingToggle } from '@/components/admin/RoutePublishingToggle'
 import { useValidationRecord } from '@/components/admin/clients/shared/PortalSubmission'
 import { DecisionSummary, ValidationDecision } from '@/components/admin/partner-proposals/ValidationDecision'
 import { formatDateTime } from '@/components/admin/partner-proposals/format'
@@ -596,6 +597,8 @@ export function ClientEditorModal({
               // is set once in the life of a client, and absent until the client exists.
               <div className="space-y-8 max-w-5xl mx-auto">
                 <TeamTab client={client} edited={edited} updateField={updateField} canEdit clientId={clientId} />
+                {/* #1420, BR-ROTA-006 item 1: the record holds the permission, above the accounts it reaches. */}
+                {clientId ? <RoutePublishingToggle clientId={clientId} /> : null}
                 <AppUsersTab
                   client={client}
                   edited={edited}

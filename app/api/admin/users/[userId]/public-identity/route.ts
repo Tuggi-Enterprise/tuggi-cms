@@ -4,7 +4,7 @@
  * `GET`   the display name, the @, the bio, when the moderation last reset each one, and the lock.
  * `PATCH` `{ locked: boolean }` locks or unlocks the edit of the three fields
  *         (`drive.set_public_identity_lock_as`, `p_actor` = the curator). Independent of
- *         `can_publish_routes`, which is the switch next to it (BR-ROTA-006).
+ *         `can_publish_routes`, which is switched on the partner sheet (#1420, BR-ROTA-006 item 1).
  *
  * Admin only, `service_role` on the server: the columns and the lock table have no grant to
  * `authenticated`. `no-store` on the read.

@@ -1864,10 +1864,12 @@
         "link_error_client_not_found": "Este cliente ya no existe. Busca de nuevo y elige otro.",
         "link_error_user_not_found": "Este turista no tiene perfil en la app, así que no se puede vincular un cliente."
       },
-      "can_publish_label": "Puede publicar itinerarios en la app",
-      "can_publish_hint": "Muestra el botón \"Guardar como itinerario\" en la pantalla del viaje.",
-      "can_publish_saved": "Guardado",
-      "can_publish_error": "No se pudo guardar. Inténtalo de nuevo.",
+      "can_publish_label": "Publica itinerarios en la app",
+      "can_publish_yes": "Sí",
+      "can_publish_no": "No",
+      "can_publish_from_partner": "El permiso es del socio y se cambia en su ficha:",
+      "can_publish_open_partner": "abrir la ficha del socio",
+      "can_publish_no_partner": "Solo una cuenta de socio publica itinerarios.",
       "drawer": {
         "title": "Ficha del turista",
         "loading": "Cargando…",
@@ -5047,6 +5049,14 @@
         "gastronomic": "Gastronómico",
         "bilingual": "Bilingüe"
       }
+    },
+    "routePublishing": {
+      "section": "Itinerarios",
+      "label": "Puede publicar itinerarios en la app",
+      "hint": "Vale para la cuenta dueña y para las cuentas vinculadas a este socio. Desactivarlo bloquea nuevas publicaciones.",
+      "saved": "Guardado",
+      "error": "No se pudo guardar. Inténtalo de nuevo.",
+      "notApplied": "La base de datos mantuvo el valor anterior. La casilla muestra lo guardado."
     }
   },
   "AppCampaigns": {

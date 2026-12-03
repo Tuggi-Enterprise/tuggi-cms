@@ -1873,10 +1873,12 @@
         "link_error_client_not_found": "Este cliente não existe mais. Busque de novo e escolha outro.",
         "link_error_user_not_found": "Este turista não tem perfil no app, então não dá para vincular um cliente."
       },
-      "can_publish_label": "Pode publicar roteiros no app",
-      "can_publish_hint": "Mostra o botão \"Salvar como roteiro\" na tela da viagem.",
-      "can_publish_saved": "Salvo",
-      "can_publish_error": "Não deu para salvar. Tente de novo.",
+      "can_publish_label": "Publica roteiros no app",
+      "can_publish_yes": "Sim",
+      "can_publish_no": "Não",
+      "can_publish_from_partner": "A permissão é do parceiro e muda na ficha dele:",
+      "can_publish_open_partner": "abrir a ficha do parceiro",
+      "can_publish_no_partner": "Só conta de parceiro publica roteiro.",
       "drawer": {
         "title": "Ficha do turista",
         "loading": "Carregando…",
@@ -5761,6 +5763,14 @@
         "gastronomic": "Gastronômico",
         "bilingual": "Bilíngue"
       }
+    },
+    "routePublishing": {
+      "section": "Roteiros",
+      "label": "Pode publicar roteiros no app",
+      "hint": "Vale para a conta dona e para as contas ligadas a este parceiro. Desligar bloqueia novas publicações.",
+      "saved": "Salvo",
+      "error": "Não deu para salvar. Tente de novo.",
+      "notApplied": "O banco manteve o valor anterior. A caixa mostra o que está gravado."
     }
   },
   "AppCampaigns": {

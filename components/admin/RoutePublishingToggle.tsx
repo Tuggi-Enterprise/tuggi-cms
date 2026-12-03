@@ -1,29 +1,33 @@
 'use client'
 
 /**
- * "Can publish itineraries in the app" : `drive.profiles.can_publish_routes` (#945, spec 8.3).
+ * "Can publish itineraries in the app" on the partner sheet (#1420, BR-ROTA-006 item 1):
+ * `partner.clients.can_publish_routes`, which the database copies to every account of the record.
  *
- * Admin only, above the `CreditPanel`. Saves on click through
- * `PATCH /api/admin/users/:id/route-publishing`, and turns it on AND off: off is how the CMS blocks
- * an abusive user (App Store 1.2, BR-ROTA-006). While the migration is not applied the door answers
- * `available: false` and nothing is drawn.
+ * Admin only, in the Pessoas tab next to the app accounts it reaches. Saves on click through
+ * `PATCH /api/admin/clients/:id/route-publishing` and shows the value the database kept, not the
+ * one asked: when a trigger keeps the other value the route answers 409 `not_applied` and the box
+ * goes back to what is stored. Off is how the CMS blocks an abusive author (App Store 1.2). While
+ * the column does not exist the door answers `available: false` and nothing is drawn.
  */
 
 import { useEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
+import { Route } from 'lucide-react'
+import { SECTION_CARD, SECTION_TITLE } from '@/components/ui/page-shell'
 
-export function RoutePublishingToggle({ userId }: { userId: string }) {
-  const t = useTranslations('Pages.AppUsers')
+export function RoutePublishingToggle({ clientId }: { clientId: string }) {
+  const t = useTranslations('Clients.routePublishing')
   const [available, setAvailable] = useState(false)
   const [enabled, setEnabled] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failure, setFailure] = useState<'error' | 'notApplied' | null>(null)
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    fetch(`/api/admin/users/${userId}/route-publishing`)
+    fetch(`/api/admin/clients/${clientId}/route-publishing`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled || !data) return
@@ -35,7 +39,7 @@ export function RoutePublishingToggle({ userId }: { userId: string }) {
       cancelled = true
       if (savedTimer.current) clearTimeout(savedTimer.current)
     }
-  }, [userId])
+  }, [clientId])
 
   if (!available) return null
 
@@ -43,49 +47,65 @@ export function RoutePublishingToggle({ userId }: { userId: string }) {
     const previous = enabled
     setEnabled(next)
     setSaving(true)
-    setFailed(false)
+    setFailure(null)
     setSaved(false)
     try {
-      const res = await fetch(`/api/admin/users/${userId}/route-publishing`, {
+      const res = await fetch(`/api/admin/clients/${clientId}/route-publishing`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled: next }),
       })
-      if (!res.ok) throw new Error(String(res.status))
-      const data = await res.json()
+      const data = await res.json().catch(() => null)
+      if (res.status === 409 && data?.error?.code === 'not_applied') {
+        setEnabled(data.can_publish_routes === true)
+        setFailure('notApplied')
+        return
+      }
+      if (!res.ok || !data) throw new Error(String(res.status))
       setEnabled(data.can_publish_routes === true)
       setSaved(true)
       if (savedTimer.current) clearTimeout(savedTimer.current)
       savedTimer.current = setTimeout(() => setSaved(false), 2000)
     } catch {
       setEnabled(previous)
-      setFailed(true)
+      setFailure('error')
     } finally {
       setSaving(false)
     }
   }
 
+  const inputId = `can-publish-${clientId}`
+  const hintId = `can-publish-hint-${clientId}`
+
   return (
-    <div className="rounded-xl border border-gray-200 dark:border-gray-800 p-4">
+    <section className={SECTION_CARD}>
+      <h3 className={SECTION_TITLE}>
+        <Route className="h-4 w-4 text-tuggi-blue" aria-hidden="true" />
+        {t('section')}
+      </h3>
       <div className="flex items-start gap-3">
         <input
-          id={`can-publish-${userId}`}
+          id={inputId}
           type="checkbox"
           checked={enabled}
           disabled={saving}
           onChange={(event) => { void toggle(event.target.checked) }}
-          aria-describedby={`can-publish-hint-${userId}`}
+          aria-describedby={hintId}
           className="mt-0.5 h-4 w-4 rounded border-gray-400 text-tuggi-blue focus:ring-tuggi-blue disabled:opacity-50"
         />
         <div className="min-w-0">
-          <label htmlFor={`can-publish-${userId}`} className="text-sm font-semibold text-gray-900 dark:text-white">
-            {t('can_publish_label')}
+          <label htmlFor={inputId} className="text-sm font-semibold text-gray-900 dark:text-white">
+            {t('label')}
           </label>
-          {saved && <span className="ml-2 text-xs font-semibold text-green-700" role="status">{t('can_publish_saved')}</span>}
-          <p id={`can-publish-hint-${userId}`} className="text-xs text-gray-500">{t('can_publish_hint')}</p>
-          {failed && <p className="text-xs text-red-700 mt-1" role="alert">{t('can_publish_error')}</p>}
+          {saved && <span className="ml-2 text-xs font-semibold text-green-700 dark:text-green-400" role="status">{t('saved')}</span>}
+          <p id={hintId} className="text-xs text-gray-500 dark:text-gray-400">{t('hint')}</p>
+          {failure && (
+            <p className="text-xs text-red-700 dark:text-red-400 mt-1" role="alert">
+              {t(failure === 'notApplied' ? 'notApplied' : 'error')}
+            </p>
+          )}
         </div>
       </div>
-    </div>
+    </section>
   )
 }

@@ -1875,10 +1875,12 @@
         "link_error_client_not_found": "This client no longer exists. Search again and pick another one.",
         "link_error_user_not_found": "This tourist has no app profile, so a client can't be linked."
       },
-      "can_publish_label": "Can publish itineraries in the app",
-      "can_publish_hint": "Shows the \"Save as itinerary\" button on the trip screen.",
-      "can_publish_saved": "Saved",
-      "can_publish_error": "Couldn't save. Try again.",
+      "can_publish_label": "Publishes itineraries in the app",
+      "can_publish_yes": "Yes",
+      "can_publish_no": "No",
+      "can_publish_from_partner": "The permission belongs to the partner and changes on its record:",
+      "can_publish_open_partner": "open the partner record",
+      "can_publish_no_partner": "Only a partner account publishes itineraries.",
       "drawer": {
         "title": "Tourist record",
         "loading": "Loading…",
@@ -5064,6 +5066,14 @@
         "gastronomic": "Food",
         "bilingual": "Bilingual"
       }
+    },
+    "routePublishing": {
+      "section": "Itineraries",
+      "label": "Can publish itineraries in the app",
+      "hint": "Applies to the owner account and to the accounts linked to this partner. Turning it off blocks new publications.",
+      "saved": "Saved",
+      "error": "Couldn't save. Try again.",
+      "notApplied": "The database kept the previous value. The box shows what is stored."
     }
   },
   "AppCampaigns": {

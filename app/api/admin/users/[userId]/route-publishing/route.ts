@@ -1,88 +1,75 @@
 /**
- * Whether an app user may publish a trip as a route : `drive.profiles.can_publish_routes` (#945).
+ * Whether an app account publishes routes, read only (#1420, BR-ROTA-006 item 1).
  *
- * `GET`   `{ available, can_publish_routes }`. `available: false` while migration 20261019110000 is
- *         not applied: the column does not exist and the checkbox is not drawn (never an error).
- * `PATCH` `{ enabled: boolean }` turns it on **and off**. Off is the block of an abusive user that
- *         App Store guideline 1.2 requires of an app with user content (BR-ROTA-006).
+ * The permission lives on the partner record (`partner.clients.can_publish_routes`) and is turned on
+ * and off on the partner sheet (`/api/admin/clients/:clientId/route-publishing`). The profile column
+ * this reads is the copy the database writes for every account of a record; nothing writes it here,
+ * and a direct write would be refused with `TGP41`.
  *
- * Admin only, and `service_role` on the server: the column has no grant to `authenticated`, so the
- * user cannot turn it on, and the CMS JWT cannot write `drive.profiles` either. Same shape as the
- * credit door next to it (`../credit/route.ts`); `withAuth` is the whole gate of `/api/*`.
+ * `GET` `{ available, can_publish_routes, partner: { id, name } | null }`. `partner` is the record
+ *       that gives the account the permission: the place it is linked to (`drive.profiles.client_id`),
+ *       else the record it owns (`partner.clients.owner_user_id`), the same order as the badge of the
+ *       review queue (`authorPartners`). `null` means the account has no record, and only a partner
+ *       publishes. `available: false` while the profile column does not exist: nothing is drawn.
+ *
+ * Admin only, and `service_role` on the server: `partner` and this column have no grant for the CMS
+ * session. `withAuth` is the whole gate of `/api/*`.
  */
 
 import { NextResponse } from 'next/server'
 import { withAuth } from '@/lib/auth-middleware'
 import { getSupabaseService } from '@/lib/core/supabase-client'
-import { logAuditEvent } from '@/lib/services/audit-service'
 import { isMissingColumn } from '@/lib/routes/route-publication'
 
 type Params = { userId: string }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-function badRequest(code: string): NextResponse {
-  return NextResponse.json({ error: { code } }, { status: 400 })
-}
+type ClientRow = { id: string; name: string | null; owner_user_id: string | null }
 
 export const GET = withAuth<Params>({ roles: ['admin'] }, async (_req, ctx) => {
   const { userId } = (await ctx.params) as Params
-  if (!userId || !UUID_RE.test(userId)) return badRequest('invalid_user_id')
+  if (!userId || !UUID_RE.test(userId)) {
+    return NextResponse.json({ error: { code: 'invalid_user_id' } }, { status: 400 })
+  }
 
-  const { data, error } = await getSupabaseService()
+  const service = getSupabaseService()
+  const profile = await service
     .schema('drive')
     .from('profiles')
-    .select('can_publish_routes')
+    .select('can_publish_routes, client_id')
     .eq('id', userId)
     .maybeSingle()
 
-  if (isMissingColumn(error)) return NextResponse.json({ available: false, can_publish_routes: false })
-  if (error) {
-    console.error('[route-publishing] read refused:', error.code)
+  if (isMissingColumn(profile.error)) {
+    return NextResponse.json({ available: false, can_publish_routes: false, partner: null })
+  }
+  if (profile.error) {
+    console.error('[route-publishing] profile read refused:', profile.error.code)
     return NextResponse.json({ error: { code: 'read_failed' } }, { status: 500 })
   }
-  if (!data) return NextResponse.json({ error: { code: 'user_not_found' } }, { status: 404 })
+  if (!profile.data) return NextResponse.json({ error: { code: 'user_not_found' } }, { status: 404 })
 
-  return NextResponse.json({ available: true, can_publish_routes: data.can_publish_routes === true })
-})
+  const linkedId = typeof profile.data.client_id === 'string' && UUID_RE.test(profile.data.client_id)
+    ? profile.data.client_id
+    : null
+  const filters = [`owner_user_id.eq.${userId}`, ...(linkedId ? [`id.eq.${linkedId}`] : [])]
+  const clients = await service
+    .schema('partner')
+    .from('clients')
+    .select('id, name, owner_user_id')
+    .or(filters.join(','))
 
-export const PATCH = withAuth<Params>({ roles: ['admin'] }, async (req, ctx, auth) => {
-  const { userId } = (await ctx.params) as Params
-  if (!userId || !UUID_RE.test(userId)) return badRequest('invalid_user_id')
-
-  let body: Record<string, unknown>
-  try {
-    body = await req.json()
-  } catch {
-    return badRequest('invalid_body')
+  if (clients.error) {
+    console.error('[route-publishing] partner records read refused:', clients.error.code)
+    return NextResponse.json({ error: { code: 'read_failed' } }, { status: 500 })
   }
-  if (typeof body.enabled !== 'boolean') return badRequest('invalid_enabled')
-  const enabled = body.enabled
+  const rows = (clients.data ?? []) as ClientRow[]
+  const record = rows.find((c) => c.id === linkedId) ?? rows.find((c) => c.owner_user_id === userId) ?? null
 
-  const { data, error } = await getSupabaseService()
-    .schema('drive')
-    .from('profiles')
-    .update({ can_publish_routes: enabled })
-    .eq('id', userId)
-    .select('can_publish_routes')
-    .maybeSingle()
-
-  if (isMissingColumn(error)) return NextResponse.json({ error: { code: 'unavailable' } }, { status: 409 })
-  if (error) {
-    console.error('[route-publishing] write refused:', error.code)
-    return NextResponse.json({ error: { code: 'write_failed' } }, { status: 500 })
-  }
-  if (!data) return NextResponse.json({ error: { code: 'user_not_found' } }, { status: 404 })
-
-  await logAuditEvent({
-    request: req,
-    action: 'SET_ROUTE_PUBLISHING',
-    entity: 'USER',
-    entityId: userId,
-    userId: auth.user.id,
-    userEmail: auth.cmsUser.email,
-    description: `Route publishing turned ${enabled ? 'on' : 'off'} for app user ${userId}.`,
+  return NextResponse.json({
+    available: true,
+    can_publish_routes: profile.data.can_publish_routes === true,
+    partner: record ? { id: record.id, name: record.name } : null,
   })
-
-  return NextResponse.json({ available: true, can_publish_routes: data.can_publish_routes === true })
 })

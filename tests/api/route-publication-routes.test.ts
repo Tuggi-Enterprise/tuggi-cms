@@ -1,10 +1,10 @@
 /**
- * The CMS doors of #945 (epic #942): what the editor writes about a route's publication, how the
- * admin moderates it, and the per-user switch that lets an app user publish.
+ * The CMS doors of #945 (epic #942): what the editor writes about a route's publication and how the
+ * admin moderates it. The switch that lets an account publish moved to the partner record in #1420
+ * (`client-route-publishing-1420.test.ts`).
  *
  * Pinned here because none of it is visible from the screen: which RPC parameters travel (and
- * which do not before the migration), that removal is a status and never a DELETE, and that the
- * switch is admin only and goes both ways.
+ * which do not before the migration), and that removal is a status and never a DELETE.
  *
  * Run with: npm run test:api
  */
@@ -100,7 +100,6 @@ function client(kind: Call['client']) {
 
 let routeById: typeof import('@/app/api/routes/[id]/route')
 let moderation: typeof import('@/app/api/routes/[id]/moderation/route')
-let publishing: typeof import('@/app/api/admin/users/[userId]/route-publishing/route')
 
 before(async () => {
   mock.module('next/headers', {
@@ -120,7 +119,6 @@ before(async () => {
   })
   routeById = await import('@/app/api/routes/[id]/route')
   moderation = await import('@/app/api/routes/[id]/moderation/route')
-  publishing = await import('@/app/api/admin/users/[userId]/route-publishing/route')
 })
 
 beforeEach(() => { scenario = fresh() })
@@ -134,7 +132,6 @@ function request(method: string, body?: unknown): NextRequest {
 }
 
 const routeCtx = { params: Promise.resolve({ id: ROUTE_ID }) }
-const userCtx = { params: Promise.resolve({ userId: USER_ID }) }
 
 function upsertArgs(): Record<string, unknown> | undefined {
   return scenario.calls.find((c) => c.target === 'upsert_custom_route')?.args as Record<string, unknown> | undefined
@@ -265,42 +262,4 @@ test('BR-ROTA-006: moderation is admin only, and an unknown action is refused', 
   scenario.role = 'admin'
   const bad = await moderation.POST(request('POST', { action: 'delete' }), routeCtx)
   assert.equal(bad.status, 400)
-})
-
-// ---------------------------------------------------------------------------
-// /api/admin/users/[userId]/route-publishing
-// ---------------------------------------------------------------------------
-
-test('BR-ROTA-006: the publishing switch turns on and off, with service_role, and is audited', async () => {
-  const on = await publishing.PATCH(request('PATCH', { enabled: true }), userCtx)
-  assert.equal(on.status, 200)
-  assert.equal((await on.json()).can_publish_routes, true)
-
-  const off = await publishing.PATCH(request('PATCH', { enabled: false }), userCtx)
-  assert.equal(off.status, 200)
-  assert.equal((await off.json()).can_publish_routes, false)
-
-  const writes = scenario.calls.filter((c) => c.target === 'profiles' && c.op === 'update')
-  assert.deepEqual(writes.map((w) => w.args), [{ can_publish_routes: true }, { can_publish_routes: false }])
-  assert.ok(writes.every((w) => w.client === 'service' && w.schema === 'drive'))
-  assert.deepEqual(scenario.audit, ['SET_ROUTE_PUBLISHING', 'SET_ROUTE_PUBLISHING'])
-})
-
-test('BR-ROTA-006: only an admin reaches the switch', async () => {
-  scenario.role = 'client'
-  const res = await publishing.PATCH(request('PATCH', { enabled: true }), userCtx)
-  assert.equal(res.status, 403)
-  assert.ok(!scenario.calls.some((c) => c.target === 'profiles'))
-})
-
-test('#945: enabled must be a boolean', async () => {
-  const res = await publishing.PATCH(request('PATCH', { enabled: 'yes' }), userCtx)
-  assert.equal(res.status, 400)
-})
-
-test('#945: before the migration the column is absent and the switch is hidden, not an error', async () => {
-  scenario.profile = { data: null, error: { code: '42703', message: 'column profiles.can_publish_routes does not exist' } }
-  const res = await publishing.GET(request('GET'), userCtx)
-  assert.equal(res.status, 200)
-  assert.deepEqual(await res.json(), { available: false, can_publish_routes: false })
 })
