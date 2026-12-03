@@ -573,12 +573,18 @@ export function SubmissionBlocks({
   const meetingPointText = [meetingPoint.address, meetingPoint.city].filter(Boolean).join(', ')
   const subtypes = parseJson<string[]>(answers.subtypes, [])
   const whatsappDigits = (answers.whatsapp ?? '').replace(/\D/g, '')
+  // #1424: the portal saves E.164 with the `+` (any country). Only an older answer without it, of
+  // up to 11 digits, is a Brazilian number missing the 55; a foreign one is never re-read as BR.
+  const whatsappIntl =
+    (answers.whatsapp ?? '').trim().startsWith('+') || whatsappDigits.length > 11
+      ? whatsappDigits
+      : `55${whatsappDigits}`
   const whatsappLink = whatsappDigits ? (
     <span className="flex flex-wrap items-center gap-3">
       <span className="font-mono">{answers.whatsapp}</span>
       <a
         className="text-xs font-bold text-primary-800 underline dark:text-tuggi-blue"
-        href={`https://wa.me/${whatsappDigits.length <= 11 ? `55${whatsappDigits}` : whatsappDigits}`}
+        href={`https://wa.me/${whatsappIntl}`}
         target="_blank"
         rel="noreferrer"
       >
