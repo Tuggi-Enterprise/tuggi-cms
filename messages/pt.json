@@ -5491,10 +5491,17 @@
         },
         "documentTypes": {
           "cpf": "CPF",
-          "cnpj": "CNPJ"
+          "cnpj": "CNPJ",
+          "national_id": "Documento de identidade",
+          "drivers_license": "Carteira de motorista",
+          "passport": "Passaporte",
+          "company_number": "Registro ou nº fiscal"
         },
         "nationality": "Nacionalidade: {country}",
         "representative": "Representante: {name}, CPF {cpf}",
+        "representativeForeign": "Representante: {name}, {type} {number} ({country})",
+        "documentCountry": "País do documento: {country}",
+        "companyCountry": "País da empresa: {country}",
         "account": "Conta @{nickname}",
         "documentInUse": "Documento já está em outro parceiro",
         "documentInUseHint": "Confira quem é antes de decidir. A aprovação não cria um segundo cadastro com o mesmo documento.",
