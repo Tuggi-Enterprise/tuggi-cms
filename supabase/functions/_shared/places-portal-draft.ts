@@ -55,6 +55,9 @@ export const DRAFT_RPCS = [
   'partner_request_link_get',
   'partner_request_link_terms',
   'partner_request_link_accept',
+  // #1426: the partner person changes its document with a new acceptance (`parceiro-sem-local.md`
+  // §9.14.4). The user and the session come from the verified JWT, like the `claim`.
+  'portal_document_change_accept',
 ] as const;
 export type DraftRpc = (typeof DRAFT_RPCS)[number];
 
@@ -154,6 +157,41 @@ export function parseAccept(v: unknown): AcceptParams | null {
   if (typeof k.sticker !== 'boolean' || typeof k.display !== 'boolean' || typeof k.social !== 'boolean') return null;
   if (typeof a.marketing_consent !== 'boolean') return null;
   return { ...ref, sticker: k.sticker, display: k.display, social: k.social, marketing: a.marketing_consent };
+}
+
+/** #1426 (`parceiro-sem-local.md` §9.14.3): the only keys of `p_document`, each text or `null`. */
+export const DOCUMENT_CHANGE_KEYS = [
+  'document_type',
+  'document',
+  'document_country',
+  'full_name',
+  'legal_name',
+  'representative_cpf',
+  'representative_document_type',
+  'representative_document',
+  'representative_document_country',
+] as const;
+/** Above every bound of §9.14.3 (legal name 150): a longer value is not a document, it is noise. */
+const DOCUMENT_VALUE_MAX = 200;
+const DOCUMENT_KEY = /^[a-z_]{1,64}$/;
+
+/**
+ * #1426: the new document, shape only (an object with the keys of §9.14.3, each text or `null`).
+ * The database validates the number, the type the record may take and every field, and answers
+ * `TGP22 <field>`; here only what it would refuse anyway stops before the service role. A key out of
+ * the list is named back only when it looks like a key.
+ */
+export function parseDocumentChange(v: unknown): { document: Record<string, string | null> } | { field: string } {
+  const d = obj(v);
+  if (!d || Object.keys(d).length === 0) return { field: 'document' };
+  const out: Record<string, string | null> = {};
+  for (const [k, x] of Object.entries(d)) {
+    if (!(DOCUMENT_CHANGE_KEYS as readonly string[]).includes(k)) return { field: DOCUMENT_KEY.test(k) ? k : 'document' };
+    if (x !== null && (typeof x !== 'string' || x.length > DOCUMENT_VALUE_MAX)) return { field: k };
+    out[k] = x;
+  }
+  if (typeof out.document_type !== 'string' || !out.document_type) return { field: 'document_type' };
+  return { document: out };
 }
 
 /**
@@ -493,7 +531,8 @@ const accessDeps = (deps: Deps): AccessLinkDeps => ({
 });
 
 /**
- * One request of the Worker. `jwt` is the user's access token, only for `claim`.
+ * One request of the Worker. `jwt` is the user's access token, only for `claim` and
+ * `document_change_accept`.
  * Validation is shape only; the database is the judge of every rule.
  */
 export async function handle(deps: Deps, raw: unknown, jwt: string): Promise<Result> {
@@ -501,7 +540,7 @@ export async function handle(deps: Deps, raw: unknown, jwt: string): Promise<Res
   if (!b) return bad('body');
   const action = b.action;
   const token = typeof b.token_sha256 === 'string' && HEX64.test(b.token_sha256) ? b.token_sha256 : null;
-  const needsToken = action !== 'request_link' && action !== 'claim';
+  const needsToken = action !== 'request_link' && action !== 'claim' && action !== 'document_change_accept';
   if (needsToken && !token) return bad('token_sha256');
 
   switch (action) {
@@ -743,6 +782,37 @@ export async function handle(deps: Deps, raw: unknown, jwt: string): Promise<Res
       const r = await call(deps, 'portal_draft_claim', { p_claim_sha256: await deps.sha256Hex(b.claim_token), p_user_id: who.sub, p_session_id: who.sessionId });
       if (!r.ok) return r.result;
       return typeof r.data === 'string' ? { status: 200, body: { submission_id: r.data } } : { status: 502, body: { error: 'unavailable' } };
+    }
+    case 'document_change_accept': {
+      // #1426 (BR-B2B-066 item 6.e.ii, BR-B2B-047 item 2): the acceptance of the terms filled with
+      // the new document. IP and user agent are the Worker's reading of the request (never the
+      // browser's body); the user and the session are the verified JWT's, never the body's. The
+      // database records the acceptance and the change in review in one transaction, and a repeat
+      // with the same document answers the same object without writing (§9.14.4).
+      const parsed = parseDocumentChange(b.document);
+      if ('field' in parsed) return bad(parsed.field);
+      const ref = parseTermsRef(b.accept);
+      if (!ref) return bad('accept');
+      const ev = badEvidence(b);
+      if (ev) return ev;
+      if (!jwt) return { status: 401, body: { error: 'relogin' } };
+      const who = await deps.auth.claims(jwt);
+      if (!who) return { status: 401, body: { error: 'relogin' } };
+      const { data, error } = await deps.rpc('portal_document_change_accept', {
+        p_user_id: who.sub,
+        p_session_id: who.sessionId,
+        p_document: parsed.document,
+        p_terms_version: ref.termsVersion,
+        p_terms_sha256: ref.termsSha256,
+        p_ip: b.ip,
+        p_user_agent: b.user_agent,
+      });
+      // §9.14.5: a dead session, another account's or one opened by password is a new sign-in.
+      if (error?.code === '42501' && error.details === 'session') return { status: 401, body: { error: 'relogin' } };
+      if (error) return rpcFailure(error);
+      // The object of `core.portal_my_partner_data_v1()` (§9.12 with §9.14.2): masked by the database.
+      const state = obj(data);
+      return state ? { status: 200, body: state } : { status: 502, body: { error: 'unavailable' } };
     }
     default:
       return bad('action');

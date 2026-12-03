@@ -7,8 +7,8 @@
 //
 // Called server-to-server by the portal's Worker with `x-places-draft-secret` (its OWN secret,
 // `PLACES_DRAFT_SECRET` — not `PLACES_CMS_SECRET`, compared in constant time in
-// `_shared/places-draft-secret.ts`). `claim` also carries the user's access token in
-// `Authorization: Bearer`. Deploy with `--no-verify-jwt`: the secret gates every call, and the
+// `_shared/places-draft-secret.ts`). `claim` and `document_change_accept` (#1426) also carry the
+// user's access token in `Authorization: Bearer`. Deploy with `--no-verify-jwt`: the secret gates every call, and the
 // user's token is verified here (`getClaims`).
 //
 // THIS IS THE ONLY CALLER OF `partner.portal_draft_*` (EXECUTE to service_role only), but for
