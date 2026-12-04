@@ -12,6 +12,12 @@
  * by the database; a legal act of the person inside it is `409` `{ error: "owner_only", field }`.
  * `{ "action": "upload_url", "session", "ext" }` (place view only) answers `{ path, token,
  * signed_url }` for one proposed photo, which the portal uploads and then proposes by `write`.
+ * #1431: `{ "action": "upload_url", "session", "ext": "jpg", "target": "profile_photo" }` (either view)
+ * signs the upload of the owner's new profile photo, `<owner>/<uuid>.jpg` in `profile-photos`;
+ * `{ "action": "call_function", "session", "fn", "body" }` runs `public-identity-save` (a `save`) or
+ * `register-profile-photo` as the owner, audited before the call, and answers with the function's own
+ * status and body; `{ "action": "read_urls", "session", "bucket", "paths" }` answers `{ urls }`, reads of
+ * 10 minutes of the viewed record's private thumbnails (up to 20; a path of another record refuses all).
  *
  * Public to the CMS session on purpose: the caller is the Worker, never a browser. Barriers:
  * `withRateLimit`; `PLACES_CMS_SECRET` (`isPlacesWorker`); and the signed access or session, which
@@ -22,7 +28,15 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withPublicRoute, withRateLimit } from '@/lib/auth-middleware'
 import { isPlacesWorker } from '@/lib/services/portal-contract-service'
-import { openPortalView, portalViewUploadUrl, readPortalView, writePortalView, type ViewOutcome } from '@/lib/services/portal-view-service'
+import {
+  callPortalViewFunction,
+  openPortalView,
+  portalViewReadUrls,
+  portalViewUploadUrl,
+  readPortalView,
+  writePortalView,
+  type ViewOutcome,
+} from '@/lib/services/portal-view-service'
 
 const PUBLIC_REASON = "The partner portal's Worker calls with PLACES_CMS_SECRET and an access or session signed by the CMS for one admin (#996)"
 /** A `/status` load is about ten reads, plus one a minute while the tab is visible. */
@@ -52,8 +66,16 @@ export const POST = withRateLimit(PER_MINUTE, MINUTE)(
       return reply(await writePortalView(body.session, body.fn, body.args), (data) => ({ data }))
     }
     if (body?.action === 'upload_url') {
-      const signed = await portalViewUploadUrl(body.session, body.ext)
+      const signed = await portalViewUploadUrl(body.session, body.ext, body.target)
       return reply(signed, (d) => ({ path: d.path, token: d.token, signed_url: d.signedUrl }))
+    }
+    if (body?.action === 'call_function') {
+      const called = await callPortalViewFunction(req, body.session, body.fn, body.body)
+      if (!called.ok) return reply(called, () => null)
+      return NextResponse.json(called.data.body, { status: called.data.status, headers: { 'Cache-Control': 'no-store' } })
+    }
+    if (body?.action === 'read_urls') {
+      return reply(await portalViewReadUrls(body.session, body.bucket, body.paths), (d) => ({ urls: d.urls }))
     }
     return NextResponse.json({ error: 'bad_request' }, { status: 400 })
   })

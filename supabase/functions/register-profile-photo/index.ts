@@ -9,8 +9,12 @@
 // deleted (fail closed). The answers are in `_shared/profile-photo-registration.ts` and in
 // `docs/contracts/foto-de-perfil.md`.
 //
-// Who calls: the app, with the user's session JWT. The user id comes from the token
-// (`auth.getUser`), never from the body. Our own machine keys are not a user and get 401.
+// Who calls: the app and the partner portal, with the user's session JWT. The user id comes from the
+// token (`auth.getUser`), never from the body, and the header below is ignored on that path.
+// #1431 (BR-B2B-062 item 4.b): the CMS server, for the admin's "Ver como o parceiro", calls with one of
+// our own machine keys and `x-tuggi-view-as: <owner uuid>` (`_shared/view-as.ts`), which the CMS
+// resolved from its signed view session and audited before the call; the photo is then screened and
+// set for that account exactly as for the owner. A machine key without a valid header is no one: 401.
 //
 // Secret: `GOOGLE_VISION_API_KEY`, the one `register-diary-photo` reads. Nothing of the photo, its
 // key (which carries the user id), the user id or the provider answer goes to the log: the status
@@ -21,6 +25,7 @@
 
 import { createAdminClient } from '../_shared/supabase-client.ts';
 import { isOwnMachineKey } from '../_shared/auth-middleware.ts';
+import { VIEW_AS_HEADER, viewAsUserId } from '../_shared/view-as.ts';
 import { checkRateLimit, RATE_LIMIT_CONFIG } from '../_shared/rate-limiter.ts';
 import { classifyWithSafeSearch } from '../_shared/photo-moderation.ts';
 import { isNotFound, type PhotoRead } from '../_shared/photo-screening.ts';
@@ -39,7 +44,9 @@ Deno.serve(async (req) => {
   const db = createAdminClient();
   const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
   let userId: string | null = null;
-  if (token && !isOwnMachineKey(token)) {
+  if (token && isOwnMachineKey(token)) {
+    userId = viewAsUserId(req.headers.get(VIEW_AS_HEADER));
+  } else if (token) {
     const { data, error } = await db.auth.getUser(token);
     userId = error ? null : data.user?.id ?? null;
   }

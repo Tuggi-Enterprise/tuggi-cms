@@ -384,3 +384,100 @@ export const isPortalViewPhotoExtension = (v: unknown): v is PortalViewPhotoExte
 export function placeChangePhotoPath(submissionId: string, ext: PortalViewPhotoExtension, id: string = randomUUID()): string {
   return `${submissionId.toLowerCase()}/changes/${id.toLowerCase()}.${ext}`
 }
+
+// ── #1431: the account functions and the private thumbnails of the view ────────────────
+
+/** The bucket of the account's own photo (`register-profile-photo`, contract `foto-de-perfil.md`). */
+export const PROFILE_PHOTOS_BUCKET = 'profile-photos'
+/** The bucket of a portal submission's photos (`place-submission-photos`). */
+const SUBMISSION_PHOTOS_BUCKET = 'place-submission-photos'
+
+/** `<owner>/<uuid>.jpg`, lower case: the only key `register-profile-photo` and `drive.set_profile_photo_as` accept. */
+export function profilePhotoPath(ownerId: string, id: string = randomUUID()): string {
+  return `${ownerId.toLowerCase()}/${id.toLowerCase()}.jpg`
+}
+
+const UUID_TEXT = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+const PROFILE_FILE = new RegExp(`^${UUID_TEXT}\\.jpg$`)
+const SUBMISSION_FILE = new RegExp(`^(facade|gallery|changes)/${UUID_TEXT}\\.(jpg|jpeg|png|webp)$`)
+
+/** A key of the owner's own folder in `profile-photos`, the shape the function screens. */
+export function isOwnersProfilePhoto(path: unknown, ownerId: string): path is string {
+  if (typeof path !== 'string') return false
+  const prefix = `${ownerId.toLowerCase()}/`
+  return path.startsWith(prefix) && PROFILE_FILE.test(path.slice(prefix.length))
+}
+
+/** A photo of the viewed submission's folder (`facade/`, `gallery/`, `changes/`), never another. */
+export function isSubmissionPhoto(path: unknown, submissionId: string): path is string {
+  if (typeof path !== 'string') return false
+  const prefix = `${submissionId.toLowerCase()}/`
+  return path.startsWith(prefix) && SUBMISSION_FILE.test(path.slice(prefix.length))
+}
+
+/** How many thumbnails one `read_urls` signs: the panel shows at most a dozen photos at once. */
+export const PORTAL_VIEW_READ_URLS_MAX = 20
+/** How long a signed thumbnail lives in the view, in seconds (10 minutes). */
+export const PORTAL_VIEW_READ_URL_SECONDS = 10 * 60
+
+export type PortalViewReadBucket = typeof PROFILE_PHOTOS_BUCKET | typeof SUBMISSION_PHOTOS_BUCKET
+
+/**
+ * The paths of one `read_urls`, when every one of them belongs to what the session views; `null` otherwise
+ * (one stranger refuses all). `profile-photos`: the owner's folder, in either view. `place-submission-photos`:
+ * the viewed submission's folder, so only a place view. The logo bucket is not here (BR-B2B-062 item 4.c).
+ */
+export function portalViewReadPaths(
+  bucket: unknown,
+  paths: unknown,
+  scope: { ownerId: string; submissionId: string | null }
+): { bucket: PortalViewReadBucket; paths: string[] } | null {
+  if (!Array.isArray(paths) || paths.length < 1 || paths.length > PORTAL_VIEW_READ_URLS_MAX) return null
+  if (bucket === PROFILE_PHOTOS_BUCKET) {
+    return paths.every((p) => isOwnersProfilePhoto(p, scope.ownerId)) ? { bucket, paths: [...new Set(paths as string[])] } : null
+  }
+  if (bucket === SUBMISSION_PHOTOS_BUCKET && scope.submissionId !== null) {
+    const id = scope.submissionId
+    return paths.every((p) => isSubmissionPhoto(p, id)) ? { bucket, paths: [...new Set(paths as string[])] } : null
+  }
+  return null
+}
+
+/** The account functions the view calls through the CMS, with our server key and `x-tuggi-view-as`. */
+export const PORTAL_VIEW_FUNCTIONS = ['public-identity-save', 'register-profile-photo'] as const
+export type PortalViewFunction = (typeof PORTAL_VIEW_FUNCTIONS)[number]
+
+/** The fields `public-identity-save` takes (`IDENTITY_FIELDS` of tuggi-drive-v2 `public-identity-save/save.ts`). */
+const IDENTITY_FIELDS = ['display_name', 'nickname', 'bio', 'display_consent'] as const
+/** The function's own cap on one value (`MAX_VALUE_LENGTH`). */
+const IDENTITY_VALUE_MAX = 1000
+
+/**
+ * One call of an account function for the view, rebuilt from what it may carry, with the names of the
+ * fields it changes (for the audit row, never the values); `null` out of shape. `public-identity-save`:
+ * a `save` only. `register-profile-photo`: a key of the owner's own folder.
+ */
+export function portalViewFunctionCall(
+  fn: unknown,
+  body: unknown,
+  ownerId: string
+): { fn: PortalViewFunction; body: Record<string, unknown>; fields: string[] } | null {
+  if (!isObject(body)) return null
+  if (fn === 'public-identity-save') {
+    if (body.mode !== 'save' || !isObject(body.fields) || Object.keys(body).some((k) => k !== 'mode' && k !== 'fields')) return null
+    const entries = Object.entries(body.fields)
+    if (!entries.length) return null
+    const fields: Record<string, string> = {}
+    for (const [key, value] of entries) {
+      if (!(IDENTITY_FIELDS as readonly string[]).includes(key) || typeof value !== 'string' || value.length > IDENTITY_VALUE_MAX) return null
+      fields[key] = value
+    }
+    return { fn, body: { mode: 'save', fields }, fields: Object.keys(fields).sort() }
+  }
+  if (fn === 'register-profile-photo') {
+    if (Object.keys(body).some((k) => k !== 'storageKey') || !isOwnersProfilePhoto(body.storageKey, ownerId)) return null
+    return { fn, body: { storageKey: body.storageKey }, fields: ['profile_photo'] }
+  }
+  return null
+}
+

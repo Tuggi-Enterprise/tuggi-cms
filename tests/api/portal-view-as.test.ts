@@ -27,10 +27,11 @@ const OTHER = '99699699-0996-4996-8996-000000000001'
 const ADMIN_ID = 'a0a0a0a0-0996-4996-8996-a0a0a0a0a0a0'
 const PERSON = 'c1424c14-1424-4142-8142-142414241424'
 const PERSON_OWNER = 'b1424b14-1424-4142-8142-b14241424b14'
+const SUBMISSION_OWNER = 'd1431d14-1431-4143-8143-d14311431d14'
 
 interface Scenario {
   caller: { role: string; is_active: boolean } | null
-  submission: { id: string; status: string } | null
+  submission: { id: string; status: string; account_id?: string | null } | null
   /** #1424: the `partner.clients` row the person route reads. */
   record: { id: string; status: string; client_type: string; owner_user_id: string | null } | null
   reads: string[]
@@ -41,6 +42,10 @@ interface Scenario {
   /** #1430: what `createSignedUploadUrl` answers, and the paths it was asked for. */
   uploadAnswer: { data: { signedUrl: string; token: string; path: string } | null; error: { statusCode: string } | null } | null
   uploads: { bucket: string; path: string }[]
+  /** #1431: the admin of the session is still an active CMS admin (`core.cms_users`). */
+  cmsAdmin: boolean
+  /** #1431: `createSignedUrls`, each call's bucket, paths and lifetime. */
+  signedReads: { bucket: string; paths: string[]; expiresIn: number }[]
 }
 let scenario: Scenario
 
@@ -66,14 +71,20 @@ function serviceClient() {
       eq: () => chain,
       maybeSingle: async () => {
         scenario.reads.push(table)
+        if (table === 'cms_users') return { data: scenario.cmsAdmin ? { id: 'cms-1' } : null, error: null }
         return { data: table === 'clients' ? scenario.record : scenario.submission, error: null }
       },
     }
     return chain
   }
   return {
+    auth: { admin: { getUserById: async (id: string) => ({ data: { user: { id, email: 'admin@tuggi.app' } }, error: null }) } },
     storage: {
       from: (bucket: string) => ({
+        createSignedUrls: async (paths: string[], expiresIn: number) => {
+          scenario.signedReads.push({ bucket, paths, expiresIn })
+          return { data: paths.map((path) => ({ path, signedUrl: `https://db.example/storage/v1/object/sign/${bucket}/${path}?token=rd`, error: null })), error: null }
+        },
         createSignedUploadUrl: async (path: string) => {
           scenario.uploads.push({ bucket, path })
           return (
@@ -140,7 +151,7 @@ beforeEach(() => {
   process.env.PORTAL_VIEW_SECRET = VIEW_SECRET
   scenario = {
     caller: { role: 'admin', is_active: true },
-    submission: { id: SUBMISSION, status: 'live' },
+    submission: { id: SUBMISSION, status: 'live', account_id: SUBMISSION_OWNER },
     record: { id: PERSON, status: 'approved', client_type: 'creator', owner_user_id: PERSON_OWNER },
     reads: [],
     auditDown: false,
@@ -149,6 +160,8 @@ beforeEach(() => {
     rpcAnswer: { data: [{ submission_id: SUBMISSION }], error: null },
     uploadAnswer: null,
     uploads: [],
+    cmsAdmin: true,
+    signedReads: [],
   }
 })
 
@@ -847,4 +860,225 @@ test('#1430: upload_url refuses a person session, another extension and a dead s
   const failed = await view({ action: 'upload_url', session: place, ext: 'jpg' })
   assert.equal(failed.status, 502)
   assert.deepEqual(await failed.json(), { error: 'unavailable' })
+})
+
+// ── #1431: the account functions and the private thumbnails of the view ────────────────
+
+const PHOTO_ID = 'e1431e14-1431-4143-8143-e14311431e14'
+const FN_URL = 'https://project.example'
+
+/** `fetch` replaced for one test: every call, and the order it happened in against the audit rows. */
+function stubFunctions(answer: { status: number; body: unknown } = { status: 200, body: { saved: true } }) {
+  const calls: { url: string; headers: Record<string, string>; body: unknown; auditsBefore: number }[] = []
+  const real = globalThis.fetch
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    calls.push({
+      url: String(input),
+      headers: Object.fromEntries(new Headers(init?.headers).entries()),
+      body: JSON.parse(String(init?.body ?? 'null')),
+      auditsBefore: scenario.audits.length,
+    })
+    return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { 'content-type': 'application/json' } })
+  }) as typeof fetch
+  return { calls, restore: () => (globalThis.fetch = real) }
+}
+
+const lastAudit = () => scenario.audits[scenario.audits.length - 1] ?? {}
+
+function withFunctionEnv<T>(run: () => Promise<T>): Promise<T> {
+  process.env.NEXT_PUBLIC_SUPABASE_URL = FN_URL
+  process.env.SUPABASE_SECRET_KEY = 'sb_secret_cms_test'
+  return run()
+}
+
+const identity = (session: string, fields: Record<string, string>) =>
+  view({ action: 'call_function', session, fn: 'public-identity-save', body: { mode: 'save', fields } })
+
+test('#1431 BR-B2B-062 items 4.b and 4.d: a place view saves the bio as the submission owner, audited with the field names before the call', async () => {
+  await withFunctionEnv(async () => {
+    const session = await openedSession()
+    const auditsAtOpen = scenario.audits.length
+    const fns = stubFunctions({ status: 200, body: { saved: true, written: ['bio'], results: { bio: { ok: true } } } })
+    try {
+      const res = await identity(session, { bio: 'Guia em Búzios desde 2010' })
+      assert.equal(res.status, 200)
+      assert.deepEqual(await res.json(), { saved: true, written: ['bio'], results: { bio: { ok: true } } })
+      assert.equal(fns.calls.length, 1)
+      const call = fns.calls[0]
+      assert.equal(call.url, `${FN_URL}/functions/v1/public-identity-save`)
+      assert.equal(call.headers.authorization, 'Bearer sb_secret_cms_test')
+      assert.equal(call.headers['x-tuggi-view-as'], SUBMISSION_OWNER, 'the owner comes from the submission, never from the body')
+      assert.deepEqual(call.body, { mode: 'save', fields: { bio: 'Guia em Búzios desde 2010' } })
+      assert.equal(call.auditsBefore, auditsAtOpen + 1, 'the audit row is written before the function runs')
+      const row = scenario.audits[auditsAtOpen]
+      assert.equal(row.action, 'PORTAL_VIEW_WRITE')
+      assert.equal(row.entity, 'PARTNER_PROPOSAL')
+      assert.equal(row.entity_id, SUBMISSION)
+      assert.equal(row.user_id, ADMIN_ID)
+      assert.match(String(row.description), /public-identity-save .* fields: bio$/)
+      assert.ok(!String(row.description).includes('Búzios'), 'no value in the audit row')
+    } finally {
+      fns.restore()
+    }
+  })
+})
+
+test('#1431: a person view writes as the record owner, and a user id in the body never reaches the header', async () => {
+  await withFunctionEnv(async () => {
+    const session = await personSession()
+    const fns = stubFunctions()
+    try {
+      const res = await view({ action: 'call_function', session, fn: 'public-identity-save', body: { mode: 'save', fields: { bio: 'b' }, user_id: OTHER } })
+      assert.equal(res.status, 400, 'a key outside the call is out of shape')
+      await identity(session, { bio: 'b' })
+      assert.equal(fns.calls.length, 1)
+      assert.equal(fns.calls[0].headers['x-tuggi-view-as'], PERSON_OWNER)
+      assert.equal(scenario.audits[scenario.audits.length - 1]?.entity, 'CLIENT')
+      assert.equal(scenario.audits[scenario.audits.length - 1]?.entity_id, PERSON)
+    } finally {
+      fns.restore()
+    }
+  })
+})
+
+test('#1431 BR-B2B-062 item 4.c.iii: marking the public consent is 409 owner_only before the audit and before the call; withdrawing goes', async () => {
+  await withFunctionEnv(async () => {
+    const session = await openedSession()
+    const audits = scenario.audits.length
+    const fns = stubFunctions()
+    try {
+      const marked = await identity(session, { display_consent: 'true' })
+      assert.equal(marked.status, 409)
+      assert.deepEqual(await marked.json(), { error: 'owner_only', field: 'public_contact_consent' })
+      assert.equal(fns.calls.length, 0)
+      assert.equal(scenario.audits.length, audits)
+      assert.equal((await identity(session, { display_consent: 'false' })).status, 200)
+      assert.equal(fns.calls.length, 1)
+    } finally {
+      fns.restore()
+    }
+  })
+})
+
+test('#1431 BR-B2B-062 item 4.d: no audit row, no call (503 audit_failed)', async () => {
+  await withFunctionEnv(async () => {
+    const session = await openedSession()
+    const fns = stubFunctions()
+    try {
+      scenario.auditDown = true
+      const res = await identity(session, { bio: 'b' })
+      assert.equal(res.status, 503)
+      assert.deepEqual(await res.json(), { error: 'audit_failed' })
+      assert.equal(fns.calls.length, 0)
+    } finally {
+      fns.restore()
+    }
+  })
+})
+
+test('#1431: an admin no longer active ends the view, a dead session and an unknown function are refused, nothing called', async () => {
+  await withFunctionEnv(async () => {
+    const session = await openedSession()
+    const fns = stubFunctions()
+    try {
+      scenario.cmsAdmin = false
+      assert.equal((await identity(session, { bio: 'b' })).status, 401)
+      scenario.cmsAdmin = true
+      assert.equal((await identity('x.y', { bio: 'b' })).status, 401)
+      assert.equal((await view({ action: 'call_function', session, fn: 'public-identity-report', body: {} })).status, 400)
+      assert.equal((await view({ action: 'call_function', session, fn: 'public-identity-save', body: { mode: 'check', field: 'bio', value: 'b' } })).status, 400)
+      assert.equal((await identity(session, { user_id: OTHER })).status, 400)
+      scenario.submission = { id: SUBMISSION, status: 'live', account_id: null }
+      assert.equal((await identity(session, { bio: 'b' })).status, 404, 'a submission without an owner account')
+      assert.equal(fns.calls.length, 0)
+    } finally {
+      fns.restore()
+    }
+  })
+})
+
+test('#1431: the photo registers as the owner, only for a key of the owner folder; a 401 of the function is unavailable, never relogin', async () => {
+  await withFunctionEnv(async () => {
+    const session = await openedSession()
+    const key = `${SUBMISSION_OWNER}/${PHOTO_ID}.jpg`
+    let fns = stubFunctions({ status: 200, body: { photoKey: key } })
+    try {
+      const res = await view({ action: 'call_function', session, fn: 'register-profile-photo', body: { storageKey: key } })
+      assert.equal(res.status, 200)
+      assert.deepEqual(await res.json(), { photoKey: key })
+      assert.equal(fns.calls[0].url, `${FN_URL}/functions/v1/register-profile-photo`)
+      assert.equal(fns.calls[0].headers['x-tuggi-view-as'], SUBMISSION_OWNER)
+      assert.match(String(scenario.audits[scenario.audits.length - 1]?.description), /register-profile-photo .* fields: profile_photo$/)
+      for (const other of [`${PERSON_OWNER}/${PHOTO_ID}.jpg`, `${SUBMISSION_OWNER}/../${PERSON_OWNER}/${PHOTO_ID}.jpg`, `${SUBMISSION_OWNER}/${PHOTO_ID}.png`]) {
+        assert.equal((await view({ action: 'call_function', session, fn: 'register-profile-photo', body: { storageKey: other } })).status, 400, other)
+      }
+      assert.equal(fns.calls.length, 1)
+    } finally {
+      fns.restore()
+    }
+    fns = stubFunctions({ status: 422, body: { error: 'photo_refused', categories: ['adult'] } })
+    try {
+      const refused = await view({ action: 'call_function', session, fn: 'register-profile-photo', body: { storageKey: key } })
+      assert.equal(refused.status, 422, "the function's own answer passes as it came")
+    } finally {
+      fns.restore()
+    }
+    fns = stubFunctions({ status: 401, body: { error: 'unauthorized' } })
+    try {
+      const misconfigured = await identity(session, { bio: 'b' })
+      assert.equal(misconfigured.status, 502)
+      assert.deepEqual(await misconfigured.json(), { error: 'unavailable' })
+    } finally {
+      fns.restore()
+    }
+  })
+})
+
+test('#1431: upload_url with target profile_photo signs <owner>/<uuid>.jpg in profile-photos, for either view, jpg only', async () => {
+  for (const [session, owner] of [
+    [await openedSession(), SUBMISSION_OWNER],
+    [await personSession(), PERSON_OWNER],
+  ] as const) {
+    scenario.uploads = []
+    const res = await view({ action: 'upload_url', session, ext: 'jpg', target: 'profile_photo' })
+    assert.equal(res.status, 200)
+    const body = (await res.json()) as { path: string }
+    assert.match(body.path, new RegExp(`^${owner}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.jpg$`))
+    assert.deepEqual(scenario.uploads, [{ bucket: 'profile-photos', path: body.path }])
+  }
+  const place = await openedSession()
+  assert.equal((await view({ action: 'upload_url', session: place, ext: 'png', target: 'profile_photo' })).status, 400)
+  assert.equal((await view({ action: 'upload_url', session: place, ext: 'jpg', target: 'logo' })).status, 400, 'the logo stays out')
+})
+
+test('#1431 BR-B2B-062 item 4.a: read_urls signs 10-minute reads of the viewed record thumbnails only', async () => {
+  const place = await openedSession()
+  const change = `${SUBMISSION}/changes/${PHOTO_ID}.webp`
+  const guide = `${SUBMISSION_OWNER}/${PHOTO_ID}.jpg`
+  let res = await view({ action: 'read_urls', session: place, bucket: 'place-submission-photos', paths: [change] })
+  assert.equal(res.status, 200)
+  assert.deepEqual(Object.keys(((await res.json()) as { urls: Record<string, string> }).urls), [change])
+  res = await view({ action: 'read_urls', session: place, bucket: 'profile-photos', paths: [guide] })
+  assert.equal(res.status, 200)
+  assert.deepEqual(scenario.signedReads.map((r) => [r.bucket, r.paths, r.expiresIn]), [
+    ['place-submission-photos', [change], 600],
+    ['profile-photos', [guide], 600],
+  ])
+
+  const strangers: [string, string[]][] = [
+    ['place-submission-photos', [change, `${OTHER}/changes/${PHOTO_ID}.jpg`]],
+    ['place-submission-photos', [`${SUBMISSION}/changes/../../${OTHER}/changes/${PHOTO_ID}.jpg`]],
+    ['profile-photos', [`${PERSON_OWNER}/${PHOTO_ID}.jpg`]],
+    ['partner-logos', [`${SUBMISSION_OWNER}/${PHOTO_ID}.png`]],
+    ['profile-photos', Array.from({ length: 21 }, () => guide)],
+    ['profile-photos', []],
+  ]
+  for (const [bucket, paths] of strangers) {
+    const refused = await view({ action: 'read_urls', session: place, bucket, paths })
+    assert.equal(refused.status, 403, `${bucket} ${paths[0] ?? 'empty'}`)
+  }
+  const person = await personSession()
+  assert.equal((await view({ action: 'read_urls', session: person, bucket: 'place-submission-photos', paths: [change] })).status, 403, 'a person view has no submission folder')
+  assert.equal((await view({ action: 'read_urls', session: person, bucket: 'profile-photos', paths: [`${PERSON_OWNER}/${PHOTO_ID}.jpg`] })).status, 200)
+  assert.equal(scenario.signedReads.length, 3)
 })

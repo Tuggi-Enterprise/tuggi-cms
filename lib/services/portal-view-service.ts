@@ -22,6 +22,13 @@
  * row (`PORTAL_VIEW_WRITE`) in the same transaction, so the CMS writes none. `portalViewUploadUrl`
  * signs one upload of a proposed photo of the viewed place, which the write then proposes.
  *
+ * #1431 (BR-B2B-062 item 4.b): the guide's bio and photo are the account's, written by two Edge Functions
+ * that take the user from a JWT the view does not have. `callPortalViewFunction` calls them with our
+ * server key and `x-tuggi-view-as: <owner>`, the owner resolved from the signed session and never from
+ * the body, after the audit row (`PORTAL_VIEW_WRITE`, field names only) is written here: no row, no call.
+ * `portalViewUploadUrl` also signs the upload of the owner's new photo, and `portalViewReadUrls` signs
+ * short-lived reads of the private thumbnails of the viewed record (not the logo, item 4.c).
+ *
  * Logs carry ids and error codes, never a name, an e-mail or a document.
  */
 
@@ -36,6 +43,11 @@ import { isAppPartnerType } from '@/lib/partnerships/partner-kind'
 import {
   isPortalViewPhotoExtension,
   placeChangePhotoPath,
+  portalViewFunctionCall,
+  portalViewReadPaths,
+  PORTAL_VIEW_READ_URL_SECONDS,
+  profilePhotoPath,
+  PROFILE_PHOTOS_BUCKET,
   portalViewPartnerRead,
   portalViewPartnerWrite,
   portalViewRead,
@@ -296,19 +308,175 @@ function writeFailure(fn: string, error: WriteError): ViewOutcome<never> {
  */
 export async function portalViewUploadUrl(
   session: unknown,
-  ext: unknown
+  ext: unknown,
+  target?: unknown
 ): Promise<ViewOutcome<{ path: string; token: string; signedUrl: string }>> {
   const live = sessionOf(session)
   if (!live.ok) return live.refusal
+  if (target === 'profile_photo') return profilePhotoUploadUrl(live.claims, ext)
+  if (target !== undefined && target !== null) return refuse(400, 'bad_request')
   const { submissionId } = live.claims
   if (submissionId === null) return refuse(403, 'read_only')
   if (!isPortalViewPhotoExtension(ext)) return refuse(400, 'bad_request')
+  return signedUpload(PLACE_SUBMISSION_PHOTOS_BUCKET, placeChangePhotoPath(submissionId, ext, randomUUID()))
+}
 
-  const path = placeChangePhotoPath(submissionId, ext, randomUUID())
-  const { data, error } = await getSupabaseService().storage.from(PLACE_SUBMISSION_PHOTOS_BUCKET).createSignedUploadUrl(path)
+/**
+ * #1431: the upload of the owner's new profile photo, `<owner>/<uuid>.jpg` in `profile-photos` (a JPEG only,
+ * the bucket's one type), which the portal then registers through `register-profile-photo`. Either view:
+ * a guide may be a place's or a person's. Nothing is set until the function screened it.
+ */
+async function profilePhotoUploadUrl(claims: PortalViewClaims, ext: unknown): Promise<ViewOutcome<{ path: string; token: string; signedUrl: string }>> {
+  if (ext !== 'jpg') return refuse(400, 'bad_request')
+  const owner = await viewOwner(claims)
+  if (!owner.ok) return owner.refusal
+  return signedUpload(PROFILE_PHOTOS_BUCKET, profilePhotoPath(owner.ownerId, randomUUID()))
+}
+
+async function signedUpload(bucket: string, path: string): Promise<ViewOutcome<{ path: string; token: string; signedUrl: string }>> {
+  const { data, error } = await getSupabaseService().storage.from(bucket).createSignedUploadUrl(path)
   if (error || !data) {
-    console.error('[portal-view] upload url failed', submissionId, (error as { statusCode?: string } | null)?.statusCode ?? 'no data')
+    console.error('[portal-view] upload url failed', bucket, (error as { statusCode?: string } | null)?.statusCode ?? 'no data')
     return refuse(502, 'unavailable')
   }
   return { ok: true, data: { path: data.path, token: data.token, signedUrl: data.signedUrl } }
+}
+
+// ── #1431: the owner, the account functions and the private thumbnails ──────────────────
+
+/**
+ * The account behind the session's subject, read here and never taken from the body: a person view's
+ * `partner.clients.owner_user_id` (an approved person record, as `portal_view_partner_write` checks), a
+ * place view's `partner.place_submissions.account_id` (as `portal_view_write`). None is `404`.
+ */
+async function viewOwner(claims: PortalViewClaims): Promise<{ ok: true; ownerId: string } | { ok: false; refusal: ViewOutcome<never> }> {
+  const db = getSupabaseService().schema('partner')
+  const read =
+    claims.clientId !== null
+      ? db.from('clients').select('owner_user_id, status, client_type').eq('id', claims.clientId).maybeSingle()
+      : db.from('place_submissions').select('account_id').eq('id', claims.submissionId as string).maybeSingle()
+  const { data, error } = await read
+  if (error) {
+    console.error('[portal-view] owner read failed', (error as RpcError).code)
+    return { ok: false, refusal: refuse(502, 'unavailable') }
+  }
+  const row = (data ?? null) as { owner_user_id?: string | null; status?: string | null; client_type?: string | null; account_id?: string | null } | null
+  const ownerId =
+    claims.clientId !== null
+      ? row && row.status === 'approved' && isAppPartnerType(row.client_type ?? null)
+        ? row.owner_user_id
+        : null
+      : row?.account_id
+  return typeof ownerId === 'string' && ownerId ? { ok: true, ownerId: ownerId.toLowerCase() } : { ok: false, refusal: refuse(404, 'not_found') }
+}
+
+/**
+ * The admin of the session is still an active CMS admin (`drive.assert_cms_admin` does the same for the
+ * database writes of the view): the same match by e-mail as the CMS gate. A lapsed admin ends the view.
+ */
+async function adminStillActive(adminId: string): Promise<'yes' | 'no' | 'unknown'> {
+  const db = getSupabaseService()
+  const { data, error } = await db.auth.admin.getUserById(adminId)
+  if (error) return 'unknown'
+  const email = data?.user?.email
+  if (!email) return 'no'
+  const { data: row, error: rowError } = await db.schema('core').from('cms_users').select('id').eq('email', email).eq('is_active', true).eq('role', 'admin').maybeSingle()
+  if (rowError) return 'unknown'
+  return row ? 'yes' : 'no'
+}
+
+/** How long the CMS waits for an account function (the moderation inside it takes up to 5 s per field). */
+const VIEW_FUNCTION_TIMEOUT_MS = 20_000
+/** The header that names the account on the server-key entry (`public-identity-save/caller.ts`, `register-profile-photo`). */
+export const VIEW_AS_HEADER = 'x-tuggi-view-as'
+
+/**
+ * #1431, BR-B2B-062 items 4.b and 4.d: one call of `public-identity-save` (a `save`) or
+ * `register-profile-photo` as the owner of the viewed record. Order: the session, the shape, the owner,
+ * the admin, then the audit row (`PORTAL_VIEW_WRITE`: admin, partner, function, field names, the hour of
+ * the row; no value), and only then the call. Marking the public consent is the person's (item 4.c.iii):
+ * `409` `owner_only`, before the row. The function's own answer comes back as it came (`status`, `body`),
+ * except a `401`, which from our own key is a configuration failure and never "log in again".
+ */
+export async function callPortalViewFunction(
+  request: NextRequest,
+  session: unknown,
+  fn: unknown,
+  body: unknown
+): Promise<ViewOutcome<{ status: number; body: unknown }>> {
+  const live = sessionOf(session)
+  if (!live.ok) return live.refusal
+  const { submissionId, clientId, adminId } = live.claims
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? ''
+  const key = process.env.SUPABASE_SECRET_KEY ?? ''
+  if (!url || !key) return refuse(503, 'not_configured')
+
+  const owner = await viewOwner(live.claims)
+  if (!owner.ok) return owner.refusal
+  const call = portalViewFunctionCall(fn, body, owner.ownerId)
+  if (!call) return refuse(400, 'bad_request')
+  if (call.fn === 'public-identity-save' && (call.body.fields as Record<string, string>).display_consent === 'true') {
+    return { ok: false, status: 409, error: 'owner_only', field: 'public_contact_consent' }
+  }
+
+  const active = await adminStillActive(adminId)
+  if (active === 'unknown') return refuse(502, 'unavailable')
+  if (active === 'no') return refuse(401, 'view_ended')
+
+  const subject = clientId !== null ? { entity: 'CLIENT' as const, id: clientId, label: 'partner record' } : { entity: 'PARTNER_PROPOSAL' as const, id: submissionId as string, label: 'portal submission' }
+  const audited = await logAuditEvent({
+    request,
+    action: 'PORTAL_VIEW_WRITE',
+    entity: subject.entity,
+    entityId: subject.id,
+    userId: adminId,
+    description: `Portal view: ${call.fn} saved by the CMS admin for ${subject.label} ${subject.id}; fields: ${call.fields.join(', ')}`,
+  })
+  if (!audited) return refuse(503, 'audit_failed')
+
+  let res: Response
+  try {
+    res = await fetch(`${url.replace(/\/+$/, '')}/functions/v1/${call.fn}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', apikey: key, authorization: `Bearer ${key}`, [VIEW_AS_HEADER]: owner.ownerId },
+      body: JSON.stringify(call.body),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(VIEW_FUNCTION_TIMEOUT_MS),
+    })
+  } catch {
+    console.error('[portal-view] function unreachable', call.fn)
+    return refuse(502, 'unavailable')
+  }
+  const answer = await res.json().catch(() => null)
+  if (res.status === 401) {
+    console.error('[portal-view] function refused the server key', call.fn)
+    return refuse(502, 'unavailable')
+  }
+  return { ok: true, data: { status: res.status, body: answer } }
+}
+
+/**
+ * #1431, BR-B2B-062 item 4.a: short-lived reads (10 minutes) of the private thumbnails the partner's own
+ * session would sign: the owner's profile photo, and a place view's submission photos (the proposed ones
+ * included). Every path must belong to the viewed record (`portalViewReadPaths`); one that does not refuses
+ * the whole call. Answers `{ urls: { <path>: <signed url> } }`, a path the bucket did not sign left out.
+ */
+export async function portalViewReadUrls(session: unknown, bucket: unknown, paths: unknown): Promise<ViewOutcome<{ urls: Record<string, string> }>> {
+  const live = sessionOf(session)
+  if (!live.ok) return live.refusal
+  if (!Array.isArray(paths)) return refuse(400, 'bad_request')
+  const owner = await viewOwner(live.claims)
+  if (!owner.ok) return owner.refusal
+  const wanted = portalViewReadPaths(bucket, paths, { ownerId: owner.ownerId, submissionId: live.claims.submissionId })
+  if (!wanted) return refuse(403, 'read_only')
+  const { data, error } = await getSupabaseService().storage.from(wanted.bucket).createSignedUrls(wanted.paths, PORTAL_VIEW_READ_URL_SECONDS)
+  if (error) {
+    console.error('[portal-view] read urls failed', wanted.bucket, (error as { statusCode?: string }).statusCode ?? 'error')
+    return refuse(502, 'unavailable')
+  }
+  const urls: Record<string, string> = {}
+  for (const row of (data ?? []) as { path?: string | null; signedUrl?: string | null }[]) {
+    if (row.path && row.signedUrl && wanted.paths.includes(row.path)) urls[row.path] = row.signedUrl
+  }
+  return { ok: true, data: { urls } }
 }

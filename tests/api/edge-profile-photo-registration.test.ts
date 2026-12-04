@@ -180,9 +180,10 @@ test('#1130: TGW16, TGW19 and TGU37 from the RPC are 409 with the code; another 
   assert.equal((await run({ storageKey: KEY }, USER, deps)).status, 503)
 })
 
-test('#1130: the function answers 401 to a machine key, has its rate limit entry, and logs no key or user id', () => {
+test('#1130, #1431: a machine key is a user only through x-tuggi-view-as, the rate limit has its entry, and no key or user id is logged', () => {
   const index = readFileSync(resolve(FUNCTIONS, 'register-profile-photo/index.ts'), 'utf8')
-  assert.match(index, /if \(token && !isOwnMachineKey\(token\)\)/)
+  // #1431: the machine key reads the CMS view header and nothing else; the JWT path never reads it.
+  assert.match(index, /if \(token && isOwnMachineKey\(token\)\) \{\s*userId = viewAsUserId\(req\.headers\.get\(VIEW_AS_HEADER\)\);\s*\} else if \(token\) \{\s*const \{ data, error \} = await db\.auth\.getUser\(token\);/)
   assert.match(index, /RATE_LIMIT_CONFIG\[FUNCTION_NAME\]/)
   const logs = index.match(/console\.(log|warn|error)\([^\n]*/g) ?? []
   assert.ok(logs.length > 0)
