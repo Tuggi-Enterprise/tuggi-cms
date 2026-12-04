@@ -952,6 +952,9 @@ test('#1431 BR-B2B-062 item 4.c.iii: marking the public consent is 409 owner_onl
       assert.deepEqual(await marked.json(), { error: 'owner_only', field: 'public_contact_consent' })
       assert.equal(fns.calls.length, 0)
       assert.equal(scenario.audits.length, audits)
+      for (const variant of ['TRUE', ' true', 'True '])
+        assert.equal((await identity(session, { display_consent: variant })).status, 409, variant)
+      assert.equal(fns.calls.length, 0)
       assert.equal((await identity(session, { display_consent: 'false' })).status, 200)
       assert.equal(fns.calls.length, 1)
     } finally {

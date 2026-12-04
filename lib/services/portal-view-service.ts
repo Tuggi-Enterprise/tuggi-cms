@@ -415,7 +415,11 @@ export async function callPortalViewFunction(
   if (!owner.ok) return owner.refusal
   const call = portalViewFunctionCall(fn, body, owner.ownerId)
   if (!call) return refuse(400, 'bad_request')
-  if (call.fn === 'public-identity-save' && (call.body.fields as Record<string, string>).display_consent === 'true') {
+  // The database reads lower(btrim(value)) as the consent, so the refusal does too.
+  const consent = call.fn === 'public-identity-save'
+    ? (call.body.fields as Record<string, unknown> | undefined)?.display_consent
+    : undefined
+  if (call.fn === 'public-identity-save' && typeof consent === 'string' && consent.trim().toLowerCase() === 'true') {
     return { ok: false, status: 409, error: 'owner_only', field: 'public_contact_consent' }
   }
 
