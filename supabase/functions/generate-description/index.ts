@@ -248,6 +248,27 @@ function isTranslationOfCurrentImport(generationMeta: unknown, imported: Importe
 }
 
 /**
+ * BR-CONTEUDO-003 item 6.d (#1436): what the guide sample of an account without the right hooks into a
+ * production. `claim` runs once, after every way of answering with what already exists and before the
+ * lock; it throws to stop, and nothing is locked or paid yet. `paying` runs immediately before each
+ * paid call (model, translation, voice): from the first one on, a failure keeps the claim, because the
+ * money is gone and the account gets no second story (BR-AUDIO-030 item 3.2).
+ */
+interface SampleSpendGuard {
+    claim(): Promise<void>;
+    paying(): void;
+}
+
+/**
+ * The answer of a generated row leaves out `generated_by_*`: a regenerated row comes back from the
+ * upsert still carrying the account that generated it before, and no caller reads them from here
+ * (the CMS reads them from the table, `lib/core/poi-descriptions-service.ts`).
+ */
+function withoutGeneratedBy(row: Record<string, unknown>): Record<string, unknown> {
+    return Object.fromEntries(Object.entries(row).filter(([key]) => !key.startsWith("generated_by_")));
+}
+
+/**
  * Answers a request about an imported description without writing its text. With audio asked and none stored,
  * the voice is synthesized from the whole text in the row's own gender, and only `audio_url` is written, and only
  * if the text is still the one that was spoken. The text has no credit line to leave out: since #1082 the credit is
@@ -260,7 +281,7 @@ async function answerFromImportedOriginal(
     language: string,
     shouldGenerateAudio: boolean,
     logPrefix: string,
-    beforeSpend?: () => Promise<void>,
+    sampleGuard?: SampleSpendGuard,
 ): Promise<Record<string, unknown>> {
     const { description_hash: _hash, ...visible } = row;
     if (!shouldGenerateAudio || row.audio_url) {
@@ -272,8 +293,9 @@ async function answerFromImportedOriginal(
     }
     const spoken = row.description.trim();
     if (!spoken) throw new GenerationFailure(GenerationFailureCode.AUDIO_SYNTHESIS_FAILED, "nothing_to_speak");
-    await beforeSpend?.();
+    await sampleGuard?.claim();
 
+    sampleGuard?.paying();
     const audioBuffer = await generateAudioWithTTS(spoken, language, row.gender, GOOGLE_TTS_API_KEY);
     const storagePath = `master_audio/${poiId}/${poiId}-${language}-${row.gender}.mp3`;
     const { error: upErr } = await supabaseAdmin.storage.from("travel-app-audios")
@@ -313,13 +335,12 @@ async function processPOIItem(
     audioDuration?: number,
     generatedBy?: GeneratedByInfo,
     partnerInput?: PartnerPackInput,
-    /**
-     * Runs once, after every way of answering with what already exists and before the first paid
-     * call (BR-CONTEUDO-003 item 6.d, #1436). It throws to stop the production; nothing is locked yet.
-     */
-    beforeSpend?: () => Promise<void>,
+    /** Only on the guide sample of an account without the right (BR-CONTEUDO-003 item 6.d, #1436). */
+    sampleGuard?: SampleSpendGuard,
 ): Promise<any> {
     const LOG_PREFIX = `[Gen-Desc::${poi_id}]`;
+    // Immediately before every paid call below, and nowhere else.
+    const paying = () => sampleGuard?.paying();
     console.log(`${LOG_PREFIX} Processing for ${language} (${gender})...`);
 
     /**
@@ -441,7 +462,7 @@ async function processPOIItem(
             language,
             shouldGenerateAudio,
             LOG_PREFIX,
-            beforeSpend,
+            sampleGuard,
         );
         mark("imported");
         logTiming(`imported_${answer.status}`);
@@ -595,7 +616,7 @@ async function processPOIItem(
     mark("lookup");
 
     // Nothing above spent anything and every hit has returned: from the lock on, this pass produces.
-    await beforeSpend?.();
+    await sampleGuard?.claim();
 
     // 2. Lock Acquisition
     // Attempt to insert "Processing" placeholder
@@ -680,6 +701,7 @@ async function processPOIItem(
             // imported text, and only of it. Another translation would carry its age (a pt-br made before the source
             // changed), and a fresh generation would narrate what the source did not say; `force` translates again.
             console.log(`${LOG_PREFIX} Translating the imported ${imported.language} text to ${language}...`);
+            paying();
             const { text: translated, usage: tUsage } = await translateWithGeminiWithUsage(
                 imported.description,
                 language,
@@ -725,6 +747,7 @@ async function processPOIItem(
                     console.log(
                         `${LOG_PREFIX} Translating from existing ${source.language} to ${language}...`,
                     );
+                    paying();
                     const { text: translated, usage: tUsage } = await translateWithGeminiWithUsage(
                         source.description,
                         language,
@@ -801,6 +824,7 @@ async function processPOIItem(
             // `audioDuration` comes from the CMS, the only caller with input to send, and the
             // 10–15s target lives there (`PARTNER_AUDIO_SECONDS`). No number is born here: a
             // partner default on this line would be the second home of the same target.
+            paying();
             const partnerResult = await generatePartnerPack(
                 partnerInput,
                 language,
@@ -910,6 +934,7 @@ async function processPOIItem(
                 }
             }
 
+            paying();
             const masterResult = await generateMasterPack(
                 poiName,
                 locationContext,
@@ -1002,6 +1027,7 @@ async function processPOIItem(
         let translatedName: string | null = null;
         if (poiName && poiName !== "Unknown Point") {
             try {
+                paying();
                 const { text: nameText } = await translatePoiNameWithUsage(
                     poiName,
                     language,
@@ -1041,6 +1067,7 @@ async function processPOIItem(
                 );
                 audioFailureReason = "tts_key_missing";
             } else {
+                paying();
                 const audioBuffer = await generateAudioWithTTS(
                     result.description,
                     language,
@@ -1223,7 +1250,7 @@ async function processPOIItem(
 
         mark("tail");
         logTiming("generated");
-        return { ...finalRows, status: "generated", last_score_overall: scoreResult.score_overall };
+        return { ...withoutGeneratedBy(finalRows), status: "generated", last_score_overall: scoreResult.score_overall };
     } catch (e) {
         if (!(asGenerationFailure(e)?.code === GenerationFailureCode.AUDIO_SYNTHESIS_FAILED)) {
             mark("tail");
@@ -1304,7 +1331,7 @@ async function claimGuideSample(userId: string, sample: GuideSampleRequest): Pro
 }
 
 /**
- * Gives the claim back after a failed generation (BR-AUDIO-030 item 3.2). The database only
+ * Gives the claim back after a generation that failed before any paid call (BR-AUDIO-030 item 3.2). The database only
  * deletes a claim whose audio never started, so calling it is always safe. A failure here is
  * logged without the account and never replaces the generation's own error.
  */
@@ -1570,13 +1597,22 @@ serve(async (req) => {
                 .single();
 
             // BR-CONTEUDO-003 item 6.d (#1436): the guide sample claims the account's one story before
-            // the first paid call, and gives it back when the generation fails. A client that gave up
-            // at 20 s does not give it back (BR-AUDIO-030 item 3.2): only a failure here does.
+            // the lock, and gives it back only when the generation fails before any paid call ran. A
+            // failure after the first paid call keeps it: the money is spent, and giving it back would
+            // let the account pay again and again for the story it can never get (BR-AUDIO-030 item 3.2,
+            // "uma geração por conta, reservada antes do gasto"). A client that gave up at 20 s does not
+            // give it back either: only a failure here does.
             const sample = guideSample;
             let claimed = false;
-            const claimBeforeSpend = sample
-                ? async () => {
-                    claimed = await claimGuideSample(authResult.userId!, sample);
+            let spent = false;
+            const sampleGuard: SampleSpendGuard | undefined = sample
+                ? {
+                    claim: async () => {
+                        claimed = await claimGuideSample(authResult.userId!, sample);
+                    },
+                    paying: () => {
+                        spent = true;
+                    },
                 }
                 : undefined;
 
@@ -1589,22 +1625,27 @@ serve(async (req) => {
                     manual.generate_audio !== false,
                     poiData,
                     // The sample is the plain story of the POI: no CMS context, no forced rewrite of what
-                    // exists, no partner input. Those are acts of the curation, never of a tourist.
+                    // exists, no length of its own, no partner input. Those are acts of the curation, never
+                    // of a tourist: a length from the body made a text the voice refuses, after it was paid.
                     sample ? undefined : manual.raw_context,
                     sample ? false : manual.force, // Pass force flag from CMS
-                    manual.audio_duration,
+                    sample ? undefined : manual.audio_duration,
                     generatedBy, // Track who generated this description
                     // Only ever present on a CMS call about a partner's place. Absent everywhere else,
                     // and absent is what every other request has always sent.
                     sample ? undefined : manual.partner_input,
-                    claimBeforeSpend,
+                    sampleGuard,
                 );
             } catch (e) {
                 if (e instanceof GuideSampleRefusal) {
                     console.log(`[Generate-Description] ⛔ guide sample refused (${e.reason})`);
                     return createGuideSampleRefusedResponse(e.reason, createSecureHeaders(corsHeaders));
                 }
-                if (claimed) await releaseGuideSample(authResult.userId!);
+                if (claimed && !spent) {
+                    await releaseGuideSample(authResult.userId!);
+                } else if (claimed) {
+                    console.log(`[Generate-Description] guide sample claim kept: the failure came after a paid call`);
+                }
                 throw e;
             }
 

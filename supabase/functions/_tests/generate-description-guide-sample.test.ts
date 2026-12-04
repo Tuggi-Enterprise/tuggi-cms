@@ -6,7 +6,7 @@
  *   _tests/generate-description-guide-sample.test.ts
  */
 import { assert, assertEquals } from './assert.ts';
-import { fetchCalls, GUEST, loadHandler, network, PERMANENT, request, scenario } from './harness.ts';
+import { fetchBodies, fetchCalls, GUEST, loadHandler, network, PERMANENT, request, scenario } from './harness.ts';
 
 const handler = await loadHandler('generate-description');
 
@@ -27,20 +27,34 @@ function freeAccount(user = PERMANENT) {
   scenario.entitlement = { data: [{ state: 'free' }], error: null };
 }
 
+interface PoiShape {
+  /** No story in any language: the fr-fr story is a fresh generation (`generateMasterPack`). */
+  noSource?: boolean;
+  /** The imported original of an event, in fr-fr (BR-EVENTO-009). */
+  imported?: Record<string, unknown>;
+  /** What the final upsert answers with `.select().single()`. */
+  finalRow?: Record<string, unknown>;
+}
+
 /**
  * The POI has a pt-br story and nothing in fr-fr (or `stored` in fr-fr), so the fr-fr story is a
  * translation plus a voice: one Gemini call and one TTS call when both answer.
  */
-function poiScenario(stored: Record<string, unknown> | null = null, claimAnswer: { data: unknown; error: { code?: string } | null } = { data: true, error: null }) {
+function poiScenario(
+  stored: Record<string, unknown> | null = null,
+  claimAnswer: { data: unknown; error: { code?: string } | null } = { data: true, error: null },
+  shape: PoiShape = {},
+) {
   claims = [];
   releases = [];
   scenario.tables = {
     attractions: { name: 'Farol', city: 'Arraial do Cabo', state: 'RJ', country: 'Brazil' },
     attraction_descriptions: (chain: string[]) => {
-      if (isImportedRead(chain)) return [];
-      if (chain.includes('upsert') && chain.includes('single')) return { id: 'row-1' };
+      if (isImportedRead(chain)) return shape.imported ? [shape.imported] : [];
+      if (chain.includes('upsert') && chain.includes('single')) return shape.finalRow ?? { id: 'row-1' };
       if (chain.includes('maybeSingle')) return stored;
       if (chain.includes('neq')) {
+        if (shape.noSource) return [];
         return [{ description: SOURCE_TEXT, facts_pack_json: ['farol'], language: 'pt-br', generation_meta: null }];
       }
       return null;
@@ -72,8 +86,42 @@ function paidApisAnswer() {
       );
 }
 
+/** Gemini answers, Google refuses to speak (what it does past 5000 bytes): a plain `Error` from the TTS. */
+function modelAnswersVoiceRefuses() {
+  network.reply = (url) =>
+    url.includes('texttospeech.googleapis.com')
+      ? new Response('{"error":{"message":"input too long"}}', { status: 400, statusText: 'Bad Request' })
+      : new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: TRANSLATED }] }, finishReason: 'STOP' }],
+          usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+}
+
+/** The lock (`upsert` of `[PROCESSING]`, no `.single()`) fails: nothing paid has run. */
+function lockFails() {
+  scenario.tableErrors = {
+    attraction_descriptions: (chain) => chain.includes('upsert') && !chain.includes('single') ? { code: '23514' } : null,
+  };
+}
+
+/** The same scenario for an account with the right: the answer the sample must give unchanged. */
+async function answerOfToday(body: Record<string, unknown>, arrange: () => void) {
+  scenario.user = PERMANENT;
+  scenario.entitlement = { data: [{ state: 'metered' }], error: null };
+  arrange();
+  const response = await handler(request(body));
+  return { status: response.status, body: await response.json() };
+}
+
+const paidCalls = () =>
+  fetchCalls.filter((u) => u.includes('generativelanguage.googleapis.com') || u.includes('texttospeech.googleapis.com'));
+
 function reset() {
   scenario.tables = {};
+  scenario.tableErrors = {};
   scenario.rpcs = {};
   network.reply = () => new Response('{}', { status: 400 });
 }
@@ -225,7 +273,7 @@ Deno.test('BR-CONTEUDO-003 item 6: a story that exists in the language is served
   }
 });
 
-Deno.test('BR-CONTEUDO-003 item 6.d: a model failure after the claim gives it back and answers the error of today', async () => {
+Deno.test('BR-CONTEUDO-003 item 6.d: a model failure after the call left keeps the claim and answers the error of today', async () => {
   // The answer of today: the same failure for an account with the right.
   scenario.user = PERMANENT;
   scenario.entitlement = { data: [{ state: 'metered' }], error: null };
@@ -243,21 +291,21 @@ Deno.test('BR-CONTEUDO-003 item 6.d: a model failure after the claim gives it ba
     assertEquals(claims.length, 1);
     assertEquals(claims[0].paidCallsBefore, 0);
     assert(fetchCalls.length > 0, 'the model was never asked');
-    assertEquals(releases, [{ p_user_id: PERMANENT.id }]);
+    assertEquals(releases, [], 'a paid call left, and the claim was given back: the account would pay again');
   } finally {
     reset();
   }
 });
 
 Deno.test('BR-CONTEUDO-003 item 6.d: a release that fails is logged and the generation error is still the answer', async () => {
-  scenario.user = PERMANENT;
-  scenario.entitlement = { data: [{ state: 'metered' }], error: null };
-  poiScenario();
-  const today = await handler(request({ poi_id: POI_ID, language: 'fr-fr' }));
-  const todayBody = await today.json();
+  const today = await answerOfToday({ poi_id: POI_ID, language: 'fr-fr' }, () => {
+    poiScenario();
+    lockFails();
+  });
 
   freeAccount();
   poiScenario();
+  lockFails();
   scenario.rpcs.release_guide_sample = (args) => {
     releases.push(args);
     return { data: null, error: { code: '40001' } };
@@ -265,7 +313,7 @@ Deno.test('BR-CONTEUDO-003 item 6.d: a release that fails is logged and the gene
   try {
     const response = await handler(request(SAMPLE));
     assertEquals(response.status, today.status);
-    assertEquals(await response.json(), todayBody);
+    assertEquals(await response.json(), today.body);
     assertEquals(releases.length, 1);
   } finally {
     reset();
@@ -285,6 +333,132 @@ Deno.test('BR-CONTEUDO-003 item 1: with the right, guide_sample changes nothing 
     assertEquals(claims, []);
     assertEquals(releases, []);
     assert(!scenario.calls.includes('rpc:claim_guide_sample'));
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-CONTEUDO-003 item 6.a: the sample has no length of its own, audio_duration from the body never reaches the model', async () => {
+  const LONG = { audio_duration: 900 };
+  const asksForLong = () => fetchBodies.some((b) => b?.includes('~900s'));
+
+  // Control: the CMS, with the right, still sends its length to the model.
+  await answerOfToday({ poi_id: POI_ID, language: 'fr-fr', ...LONG }, () => {
+    poiScenario(null, undefined, { noSource: true });
+    paidApisAnswer();
+  });
+  assert(asksForLong(), `the control never sent the length, the test proves nothing: ${JSON.stringify(fetchBodies)}`);
+  reset();
+
+  freeAccount();
+  poiScenario(null, undefined, { noSource: true });
+  paidApisAnswer();
+  try {
+    await handler(request({ ...SAMPLE, ...LONG }));
+    assertEquals(claims.length, 1);
+    assert(fetchCalls.some((u) => u.includes('generativelanguage.googleapis.com')), 'the model was never asked');
+    assert(!asksForLong(), 'the length of the body reached the model on the guide sample');
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-CONTEUDO-003 item 6.d: the voice refused after the text was paid keeps the claim and answers the error of today', async () => {
+  const today = await answerOfToday({ poi_id: POI_ID, language: 'fr-fr' }, () => {
+    poiScenario();
+    modelAnswersVoiceRefuses();
+  });
+  assert(today.status >= 500, `the voice failure did not fail: ${today.status}`);
+
+  freeAccount();
+  poiScenario();
+  modelAnswersVoiceRefuses();
+  try {
+    const response = await handler(request(SAMPLE));
+    assertEquals(response.status, today.status);
+    assertEquals(await response.json(), today.body);
+    assertEquals(claims.length, 1);
+    assert(fetchCalls.some((u) => u.includes('texttospeech.googleapis.com')), 'the voice was never asked');
+    assertEquals(releases, [], 'the text was paid and the claim was given back: the next request pays it again');
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-CONTEUDO-003 item 6.d: a failure before any paid call (the lock) gives the claim back', async () => {
+  const today = await answerOfToday({ poi_id: POI_ID, language: 'fr-fr' }, () => {
+    poiScenario();
+    lockFails();
+  });
+
+  freeAccount();
+  poiScenario();
+  lockFails();
+  paidApisAnswer();
+  try {
+    const response = await handler(request(SAMPLE));
+    assertEquals(response.status, today.status);
+    assertEquals(await response.json(), today.body);
+    assertEquals(claims.length, 1);
+    assertEquals(paidCalls(), [], 'a paid call left before the lock');
+    assertEquals(releases, [{ p_user_id: PERMANENT.id }]);
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-CONTEUDO-003 item 6.d: the imported text without a voice claims before the voice and keeps the claim when the voice fails', async () => {
+  const imported = {
+    id: 'row-imported',
+    language: 'fr-fr',
+    gender: 'male',
+    description: TRANSLATED,
+    description_hash: 'hash-1',
+    facts_pack_json: ['phare'],
+    audio_url: null,
+    name: 'Phare',
+    verification_status: 'approved',
+    updated_at: new Date().toISOString(),
+  };
+  const today = await answerOfToday({ poi_id: POI_ID, language: 'fr-fr' }, () => {
+    poiScenario(null, undefined, { imported });
+  });
+  assert(today.status >= 500, `the voice failure did not fail: ${today.status}`);
+
+  freeAccount();
+  poiScenario(null, undefined, { imported });
+  try {
+    const response = await handler(request(SAMPLE));
+    assertEquals(response.status, today.status);
+    assertEquals(await response.json(), today.body);
+    assertEquals(claims.length, 1);
+    assertEquals(claims[0].paidCallsBefore, 0, 'the voice left before the claim');
+    assertEquals(paidCalls().length, 1);
+    assert(paidCalls()[0].includes('texttospeech.googleapis.com'), JSON.stringify(fetchCalls));
+    assertEquals(releases, [], 'the voice was asked and the claim was given back');
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-CONTEUDO-003 item 6: a regenerated row answers without the generated_by_* of the account before', async () => {
+  freeAccount();
+  poiScenario(null, undefined, {
+    finalRow: {
+      id: 'row-1',
+      description: TRANSLATED,
+      generated_by_user_id: '33333333-3333-4333-8333-333333333333',
+      generated_by_source: 'app',
+      generated_by_email: 'someone@example.test',
+    },
+  });
+  paidApisAnswer();
+  try {
+    const response = await handler(request(SAMPLE));
+    const answer = await response.json();
+    assertEquals(response.status, 200, JSON.stringify(answer));
+    assertEquals(answer.data.id, 'row-1');
+    assertEquals(Object.keys(answer.data).filter((k) => k.startsWith('generated_by_')), []);
   } finally {
     reset();
   }
