@@ -38,8 +38,12 @@ import {
 } from "../_shared/generation-failures.ts";
 import {
     classifyProductionRequester,
+    createGuideSampleRefusedResponse,
     decideContentProduction,
     createProductionRefusedResponse,
+    GuideSampleRefusal,
+    type GuideSampleRequest,
+    guideSampleRequestOf,
 } from "../_shared/content-production-gate.ts";
 import {
     AUTHOR_TEXT_KIND,
@@ -256,6 +260,7 @@ async function answerFromImportedOriginal(
     language: string,
     shouldGenerateAudio: boolean,
     logPrefix: string,
+    beforeSpend?: () => Promise<void>,
 ): Promise<Record<string, unknown>> {
     const { description_hash: _hash, ...visible } = row;
     if (!shouldGenerateAudio || row.audio_url) {
@@ -267,6 +272,7 @@ async function answerFromImportedOriginal(
     }
     const spoken = row.description.trim();
     if (!spoken) throw new GenerationFailure(GenerationFailureCode.AUDIO_SYNTHESIS_FAILED, "nothing_to_speak");
+    await beforeSpend?.();
 
     const audioBuffer = await generateAudioWithTTS(spoken, language, row.gender, GOOGLE_TTS_API_KEY);
     const storagePath = `master_audio/${poiId}/${poiId}-${language}-${row.gender}.mp3`;
@@ -307,6 +313,11 @@ async function processPOIItem(
     audioDuration?: number,
     generatedBy?: GeneratedByInfo,
     partnerInput?: PartnerPackInput,
+    /**
+     * Runs once, after every way of answering with what already exists and before the first paid
+     * call (BR-CONTEUDO-003 item 6.d, #1436). It throws to stop the production; nothing is locked yet.
+     */
+    beforeSpend?: () => Promise<void>,
 ): Promise<any> {
     const LOG_PREFIX = `[Gen-Desc::${poi_id}]`;
     console.log(`${LOG_PREFIX} Processing for ${language} (${gender})...`);
@@ -424,7 +435,14 @@ async function processPOIItem(
     // imported row (updated_at old or null, no facts) as stale, and the lock would overwrite it.
     const imported = await readImportedOriginal(poi_id);
     if (imported?.language === language) {
-        const answer = await answerFromImportedOriginal(imported, poi_id, language, shouldGenerateAudio, LOG_PREFIX);
+        const answer = await answerFromImportedOriginal(
+            imported,
+            poi_id,
+            language,
+            shouldGenerateAudio,
+            LOG_PREFIX,
+            beforeSpend,
+        );
         mark("imported");
         logTiming(`imported_${answer.status}`);
         return answer;
@@ -575,6 +593,9 @@ async function processPOIItem(
         break; // No existing record (or stale/zombie), proceed to generate
     }
     mark("lookup");
+
+    // Nothing above spent anything and every hit has returned: from the lock on, this pass produces.
+    await beforeSpend?.();
 
     // 2. Lock Acquisition
     // Attempt to insert "Processing" placeholder
@@ -1260,6 +1281,49 @@ async function processPOIItem(
 }
 
 /**
+ * BR-CONTEUDO-003 item 6.c and 6.d (#1436): reserves the account's one guide sample story.
+ * `true` reserved it; a row already there refuses with `guide_sample_already_used`, and a claim
+ * that cannot be read refuses as a failure. Nothing paid has run when this throws.
+ */
+async function claimGuideSample(userId: string, sample: GuideSampleRequest): Promise<boolean> {
+    const { data, error } = await supabaseAdmin.schema("drive").rpc("claim_guide_sample", {
+        p_user_id: userId,
+        p_attraction_id: sample.poiId,
+        p_language: sample.language,
+    });
+    if (error) {
+        console.error(`[Generate-Description] claim_guide_sample failed (sqlstate ${error.code ?? "unknown"})`);
+        throw new GuideSampleRefusal("unavailable");
+    }
+    if (data === false) throw new GuideSampleRefusal("already_used");
+    if (data !== true) {
+        console.error(`[Generate-Description] claim_guide_sample answered no boolean`);
+        throw new GuideSampleRefusal("unavailable");
+    }
+    return true;
+}
+
+/**
+ * Gives the claim back after a failed generation (BR-AUDIO-030 item 3.2). The database only
+ * deletes a claim whose audio never started, so calling it is always safe. A failure here is
+ * logged without the account and never replaces the generation's own error.
+ */
+async function releaseGuideSample(userId: string): Promise<void> {
+    try {
+        const { error } = await supabaseAdmin.schema("drive").rpc("release_guide_sample", {
+            p_user_id: userId,
+        });
+        if (error) {
+            console.error(`[Generate-Description] release_guide_sample failed (sqlstate ${error.code ?? "unknown"})`);
+        }
+    } catch (e) {
+        console.error(
+            `[Generate-Description] release_guide_sample threw (${e instanceof Error ? e.name : "unknown"})`,
+        );
+    }
+}
+
+/**
  * Marca de nascimento do isolate. `cold=true` sai UMA vez por isolate, na primeira requisição
  * atendida: é o único ponto em que "cold start" é observável de dentro da função.
  */
@@ -1335,18 +1399,31 @@ serve(async (req) => {
             authResult,
             "Generate-Description",
         );
+        // BR-CONTEUDO-003 item 6 (#1436): only a `not_entitled` refusal reads the body, to find the
+        // one production an account without the right may ask for. Every other answer is as before.
+        let body: any;
+        let guideSample: GuideSampleRequest | null = null;
         if (!productionGate.allowed) {
+            if (productionGate.refusal === "not_entitled") {
+                body = await req.json().catch(() => null);
+                guideSample = guideSampleRequestOf(authResult, productionGate, body);
+            }
+            if (!guideSample) {
+                console.log(
+                    `[Generate-Description] ⛔ production refused (refusal=${productionGate.refusal}, state=${productionGate.state})`,
+                );
+                return createProductionRefusedResponse(
+                    productionGate,
+                    createSecureHeaders(corsHeaders),
+                );
+            }
             console.log(
-                `[Generate-Description] ⛔ production refused (refusal=${productionGate.refusal}, state=${productionGate.state})`,
-            );
-            return createProductionRefusedResponse(
-                productionGate,
-                createSecureHeaders(corsHeaders),
+                `[Generate-Description] guide sample exception (BR-CONTEUDO-003 item 6, state=${productionGate.state})`,
             );
         }
 
         // ✅ PARSE REQUEST BODY (sem validação Zod - aceita qualquer idioma)
-        const body = await req.json();
+        if (body === undefined) body = await req.json();
         const isBatch = !!body.requests && Array.isArray(body.requests);
 
         console.log(
@@ -1477,7 +1554,7 @@ serve(async (req) => {
         } // --- LEGACY PATH (CMS) ---
         else {
             const manual = body as SingleRequest;
-            const language = (manual.language || "pt-br").toLowerCase();
+            const language = guideSample?.language ?? (manual.language || "pt-br").toLowerCase();
             const gender = manual.gender || "male";
 
             // Fetch POI Data
@@ -1492,20 +1569,44 @@ serve(async (req) => {
                 .eq("id", manual.poi_id)
                 .single();
 
-            const result = await processPOIItem(
-                manual.poi_id,
-                language,
-                gender,
-                manual.generate_audio !== false,
-                poiData,
-                manual.raw_context,
-                manual.force, // Pass force flag from CMS
-                manual.audio_duration,
-                generatedBy, // Track who generated this description
-                // Only ever present on a CMS call about a partner's place. Absent everywhere else,
-                // and absent is what every other request has always sent.
-                manual.partner_input,
-            );
+            // BR-CONTEUDO-003 item 6.d (#1436): the guide sample claims the account's one story before
+            // the first paid call, and gives it back when the generation fails. A client that gave up
+            // at 20 s does not give it back (BR-AUDIO-030 item 3.2): only a failure here does.
+            const sample = guideSample;
+            let claimed = false;
+            const claimBeforeSpend = sample
+                ? async () => {
+                    claimed = await claimGuideSample(authResult.userId!, sample);
+                }
+                : undefined;
+
+            let result;
+            try {
+                result = await processPOIItem(
+                    manual.poi_id,
+                    language,
+                    gender,
+                    manual.generate_audio !== false,
+                    poiData,
+                    // The sample is the plain story of the POI: no CMS context, no forced rewrite of what
+                    // exists, no partner input. Those are acts of the curation, never of a tourist.
+                    sample ? undefined : manual.raw_context,
+                    sample ? false : manual.force, // Pass force flag from CMS
+                    manual.audio_duration,
+                    generatedBy, // Track who generated this description
+                    // Only ever present on a CMS call about a partner's place. Absent everywhere else,
+                    // and absent is what every other request has always sent.
+                    sample ? undefined : manual.partner_input,
+                    claimBeforeSpend,
+                );
+            } catch (e) {
+                if (e instanceof GuideSampleRefusal) {
+                    console.log(`[Generate-Description] ⛔ guide sample refused (${e.reason})`);
+                    return createGuideSampleRefusedResponse(e.reason, createSecureHeaders(corsHeaders));
+                }
+                if (claimed) await releaseGuideSample(authResult.userId!);
+                throw e;
+            }
 
             // 📋 LOG SINGLE SUCCESS
             await auditLogger.logSuccess(

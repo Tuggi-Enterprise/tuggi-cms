@@ -271,6 +271,81 @@ export async function decideContentProduction(
 export const CONTENT_PRODUCTION_REFUSED = 'content_production_not_entitled';
 export const ENTITLEMENT_UNAVAILABLE = 'entitlement_unavailable';
 
+/**
+ * BR-CONTEUDO-003 item 6 (#1436): THE ONE PRODUCTION AN ACCOUNT WITHOUT THE RIGHT MAY ASK FOR.
+ *
+ * The story of its guide sample (BR-AUDIO-030 item 3, step d), once per account, through
+ * `generate-description` only. This reads the request; the once is held by the database
+ * (`drive.claim_guide_sample`), which the function calls before the first paid call.
+ *
+ * All of these, together, or the refusal of item 3 stays exactly as it was:
+ * - the gate refused with `not_entitled` (an unreadable state is a failure, not a sample);
+ * - the account has a login: an anonymous one is refused like today (item 6.b);
+ * - the body says `guide_sample: true`, is a single request (no `requests`), asks for audio
+ *   (`generate_audio` not false), names one POI by id and one language (item 6.a).
+ *
+ * The exception is not a precedent: no other body, function or state reaches this.
+ */
+export interface GuideSampleRequest {
+  poiId: string;
+  /** Lowercased and trimmed, the spelling the database stores the claim with. */
+  language: string;
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function guideSampleRequestOf(
+  auth: AuthResult,
+  decision: ProductionGateDecision,
+  body: unknown,
+): GuideSampleRequest | null {
+  if (decision.allowed || decision.refusal !== 'not_entitled') return null;
+  if (auth.isAnonymous === true || !auth.userId) return null;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+
+  const asked = body as Record<string, unknown>;
+  if (asked.guide_sample !== true) return null;
+  if (asked.requests !== undefined && asked.requests !== null) return null;
+  if (asked.generate_audio === false) return null;
+  if (typeof asked.poi_id !== 'string' || !UUID_PATTERN.test(asked.poi_id)) return null;
+
+  const language = typeof asked.language === 'string' ? asked.language.trim().toLowerCase() : '';
+  if (!language) return null;
+
+  return { poiId: asked.poi_id, language };
+}
+
+/** Why the guide sample exception stopped. `unavailable` is a failure the caller retries. */
+export type GuideSampleRefusalReason = 'already_used' | 'unavailable';
+
+/** Thrown before the first paid call when the claim does not hold; nothing was spent. */
+export class GuideSampleRefusal extends Error {
+  constructor(readonly reason: GuideSampleRefusalReason) {
+    super(`guide_sample_${reason}`);
+    this.name = 'GuideSampleRefusal';
+  }
+}
+
+export const GUIDE_SAMPLE_ALREADY_USED = 'guide_sample_already_used';
+
+/**
+ * `already_used`: 403, the account claimed its sample before (item 6.c). Not retried, like the
+ * refusal of item 3. `unavailable`: the claim could not be read, the same 503 the gate answers
+ * when it cannot read the state, because it is the same question unanswered.
+ */
+export function createGuideSampleRefusedResponse(
+  reason: GuideSampleRefusalReason,
+  headers: Record<string, string>,
+): Response {
+  const [status, body] = reason === 'already_used'
+    ? [403, { error: GUIDE_SAMPLE_ALREADY_USED, rule: 'BR-CONTEUDO-003' }]
+    : [503, { error: ENTITLEMENT_UNAVAILABLE, rule: 'BR-CONTEUDO-003' }];
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...headers, 'Content-Type': 'application/json' },
+  });
+}
+
 export function createProductionRefusedResponse(
   decision: ProductionGateDecision,
   headers: Record<string, string>,
