@@ -8,6 +8,10 @@
  * access opens once, within 5 minutes, unaltered and as an access; a session reads only the closed
  * list, only for its own submission, and never anything that writes.
  *
+ * #1430 (BR-B2B-062 item 4): the session also saves, from the write list of its own subject, through
+ * the database function that runs it as the owner with the admin of the session; a legal act of the
+ * person is on no list, and the one inside a write comes back as `409` `owner_only`.
+ *
  * Run with: npm run test:api
  */
 
@@ -33,7 +37,10 @@ interface Scenario {
   auditDown: boolean
   audits: Record<string, unknown>[]
   rpcCalls: { fn: string; args: Record<string, unknown> }[]
-  rpcAnswer: { data: unknown; error: { code: string } | null }
+  rpcAnswer: { data: unknown; error: { code: string; details?: string; hint?: string } | null }
+  /** #1430: what `createSignedUploadUrl` answers, and the paths it was asked for. */
+  uploadAnswer: { data: { signedUrl: string; token: string; path: string } | null; error: { statusCode: string } | null } | null
+  uploads: { bucket: string; path: string }[]
 }
 let scenario: Scenario
 
@@ -65,6 +72,19 @@ function serviceClient() {
     return chain
   }
   return {
+    storage: {
+      from: (bucket: string) => ({
+        createSignedUploadUrl: async (path: string) => {
+          scenario.uploads.push({ bucket, path })
+          return (
+            scenario.uploadAnswer ?? {
+              data: { signedUrl: `https://db.example/storage/v1/object/upload/sign/${bucket}/${path}?token=tk`, token: 'tk', path },
+              error: null,
+            }
+          )
+        },
+      }),
+    },
     schema: () => ({
       from: (table: string) => chainOf(table),
       rpc: async (fn: string, args: Record<string, unknown>) => {
@@ -127,6 +147,8 @@ beforeEach(() => {
     audits: [],
     rpcCalls: [],
     rpcAnswer: { data: [{ submission_id: SUBMISSION }], error: null },
+    uploadAnswer: null,
+    uploads: [],
   }
 })
 
@@ -317,7 +339,7 @@ test('#996: the owner list shows only the viewed submission', async () => {
   assert.deepEqual(await res.json(), { data: [{ submission_id: SUBMISSION }] })
 })
 
-test('#996: every write, and every read of another submission, is 403 and never reaches the database', async () => {
+test('#996: a write sent as a read, and every read of another submission, is 403 and never reaches the database', async () => {
   const session = await openedSession()
   const refused: [string, Record<string, unknown>][] = [
     ['portal_save_draft', { p_submission_id: SUBMISSION, p_answers: {} }],
@@ -330,7 +352,7 @@ test('#996: every write, and every read of another submission, is 403 and never 
     ['portal_accept_legacy_plan', { p_submission_id: SUBMISSION }],
     ['portal_consume_generation', { p_submission_id: SUBMISSION }],
     ['portal_create_draft', {}],
-    ['portal_get_guide_profile', { p_submission_id: SUBMISSION }],
+    ['portal_get_guide_profile', { p_submission_id: OTHER }],
     ['portal_get_submission', { p_submission_id: OTHER }],
     ['portal_get_submission', {}],
     ['portal_list_place_charges', { p_submission_id: SUBMISSION, p_extra: 1 }],
@@ -382,6 +404,13 @@ async function personSession(): Promise<string> {
 
 const PERSON_READS: [string, Record<string, unknown> | undefined][] = [
   ['portal_list_submissions', undefined],
+  ['portal_my_partner_brand_v1', {}],
+  ['portal_my_history_v1', {}],
+  ['portal_my_document_change_terms_v1', { p_document: { document_type: 'cpf' } }],
+  ['portal_get_partner_picks', {}],
+  ['portal_get_partner_messages', { p_submission_id: null }],
+  ['portal_search_partner_pick_candidates', { p_south: -23.1, p_west: -43.9, p_north: -22.7, p_east: -43.1, p_query: "Café d'Ana", p_limit: 20, p_submission_id: null }],
+  ['portal_quote', { p_billing_period: 12, p_voucher_code: null }],
   ['portal_my_partner_v1', {}],
   ['portal_my_partner_data_v1', {}],
   ['portal_my_contract_v1', {}],
@@ -506,12 +535,12 @@ test('#1424 BR-B2B-066 item 5.b: a session of a person reads PARTNER_READS throu
   assert.deepEqual(await list.json(), { data: [{ submission_id: OTHER }] })
 })
 
-test('#1424 BR-B2B-066 item 12.e: a session of a person refuses what is off its list, an extra argument and a bad month, before the database', async () => {
+test('#1424: a session of a person refuses what is off its list, an extra argument and a bad month, before the database', async () => {
   const session = await personSession()
   const refused: [string, unknown][] = [
-    ['portal_my_history_v1', {}],
-    ['portal_my_partner_brand_v1', {}],
     ['portal_update_my_partner_data_v1', {}],
+    ['portal_get_partner_picks', { p_submission_id: SUBMISSION }],
+    ['portal_my_document_change_terms_v1', { p_document: 'cpf' }],
     ['portal_my_partner_v1', { p_client_id: OTHER }],
     ['portal_my_partner_data_v1', { p_extra: 1 }],
     ['portal_my_measures_v1', { p_month: '2026-11' }],
@@ -535,12 +564,13 @@ test('#1424: a session of a person never reads the list of a place, and a sessio
   for (const [fn, args] of [
     ['portal_get_submission', { p_submission_id: SUBMISSION }],
     ['portal_get_contract', { p_submission_id: SUBMISSION }],
-    ['portal_quote', { p_billing_period: 1 }],
+    ['portal_get_partner_brand', { p_submission_id: SUBMISSION }],
   ] as const) {
     assert.equal((await view({ action: 'read', session: personal, fn, args })).status, 403, fn)
   }
   const place = await openedSession()
-  for (const [fn] of PERSON_READS.filter(([name]) => name !== 'portal_list_submissions')) {
+  const onBoth = new Set(token.PORTAL_VIEW_READS as readonly string[])
+  for (const [fn] of PERSON_READS.filter(([name]) => !onBoth.has(name))) {
     assert.equal((await view({ action: 'read', session: place, fn, args: {} })).status, 403, fn)
   }
   assert.equal(scenario.rpcCalls.length, 0)
@@ -563,9 +593,9 @@ test('#1424: until partner.portal_view_partner_call exists the read of a person 
   }
 })
 
-test('#1424: PARTNER_READS is exactly the list of the contract, §11.1 item 4', () => {
+test('#1424 #1430 BR-B2B-062 item 4.a: PARTNER_READS is exactly the list of the contract, §11.1 item 4 and block #1430', () => {
   assert.deepEqual([...token.PORTAL_VIEW_PARTNER_READS].sort(), [...new Set(PERSON_READS.map(([fn]) => fn))].sort())
-  assert.equal(token.PORTAL_VIEW_PARTNER_READS.length, 8)
+  assert.equal(token.PORTAL_VIEW_PARTNER_READS.length, 15)
 })
 
 test('#1424: the place token of #996, without "c", still signs and verifies as a submission', () => {
@@ -575,4 +605,246 @@ test('#1424: the place token of #996, without "c", still signs and verifies as a
   assert.ok(checked.ok)
   assert.equal(checked.ok && checked.claims.submissionId, SUBMISSION)
   assert.equal(checked.ok && checked.claims.clientId, null)
+})
+
+// ── #1430: the view saves what the partner saves, never a legal act (BR-B2B-062 item 4) ──
+
+const ATTRACTION = 'f1430f14-1430-4143-8143-143014301430'
+
+/** `places-cms.md` §11.1, block #1430: the place writes and their keys. */
+const CONTRACT_WRITES: Record<string, string[]> = {
+  portal_update_place_profile: ['p_submission_id', 'p_changes'],
+  portal_update_guide_profile: ['p_submission_id', 'p_changes'],
+  portal_update_partner_brand: ['p_submission_id', 'p_changes'],
+  portal_propose_place_change: ['p_submission_id', 'p_kind', 'p_slot', 'p_photo_path', 'p_text'],
+  portal_withdraw_place_change: ['p_submission_id', 'p_request_id'],
+  portal_answer_changes_request: ['p_submission_id', 'p_body'],
+  portal_save_draft: ['p_submission_id', 'p_answers'],
+  portal_consume_generation: ['p_submission_id', 'p_kind'],
+  portal_create_draft: [],
+  portal_add_partner_pick: ['p_attraction_id', 'p_submission_id'],
+  portal_remove_partner_pick: ['p_attraction_id', 'p_submission_id'],
+  portal_reorder_partner_picks: ['p_attraction_ids', 'p_submission_id'],
+  portal_suggest_partner_pick: ['p_name', 'p_latitude', 'p_longitude', 'p_note', 'p_submission_id'],
+  portal_cancel_partner_pick_suggestion: ['p_suggestion_id', 'p_submission_id'],
+}
+
+/** `parceiro-sem-local.md` §9.13, block #1430: the person writes. */
+const CONTRACT_PARTNER_WRITES = [
+  'portal_update_my_partner_data_v1',
+  'portal_update_my_guide_profile_v1',
+  'portal_update_my_partner_brand_v1',
+  'portal_create_draft',
+  'portal_add_partner_pick',
+  'portal_remove_partner_pick',
+  'portal_reorder_partner_picks',
+  'portal_suggest_partner_pick',
+  'portal_cancel_partner_pick_suggestion',
+]
+
+/** Item 4.c: acceptance, payment and account link, named by the contract. On no list, read or write. */
+const LEGAL_ACTS = [
+  'portal_submit',
+  'portal_accept_legacy_plan',
+  'portal_accept_contract',
+  'portal_cancel_renewal',
+  'portal_request_refund',
+  'portal_confirm_payout_pix_key',
+  'portal_end_legacy_fee',
+  'portal_withdraw',
+  'portal_document_change_accept',
+  'portal_claim_place',
+  'portal_link_account',
+]
+
+test('#1430 BR-B2B-062 item 4.b: WRITES and PARTNER_WRITES are exactly the lists of the contract', () => {
+  assert.deepEqual([...token.PORTAL_VIEW_WRITES].sort(), Object.keys(CONTRACT_WRITES).sort())
+  assert.deepEqual([...token.PORTAL_VIEW_PARTNER_WRITES].sort(), [...CONTRACT_PARTNER_WRITES].sort())
+  // Every contract key is taken, and none more: a call with all of them passes, with one extra it does not.
+  const sample: Record<string, unknown> = {
+    p_submission_id: SUBMISSION, p_changes: {}, p_answers: {}, p_kind: 'photo', p_slot: 0, p_photo_path: null, p_text: null,
+    p_request_id: null, p_body: 'ok', p_attraction_id: ATTRACTION, p_attraction_ids: [ATTRACTION], p_name: null,
+    p_latitude: -22.9, p_longitude: -43.2, p_note: null, p_suggestion_id: null,
+  }
+  for (const [fn, keys] of Object.entries(CONTRACT_WRITES)) {
+    const args = Object.fromEntries(keys.map((k) => [k, sample[k]]))
+    assert.ok(token.portalViewWrite(fn, args, SUBMISSION), `${fn} with its contract keys`)
+    assert.equal(token.portalViewWrite(fn, { ...args, p_extra: null }, SUBMISSION), null, `${fn} with a key off the list`)
+  }
+})
+
+test('#1430 BR-B2B-062 item 4.c: no legal act of the person is on any list, read or write, place or person', () => {
+  for (const fn of LEGAL_ACTS) {
+    assert.equal(token.portalViewWrite(fn, { p_submission_id: SUBMISSION }, SUBMISSION), null, fn)
+    assert.equal(token.portalViewPartnerWrite(fn, {}), null, fn)
+    assert.equal(token.portalViewRead(fn, { p_submission_id: SUBMISSION }, SUBMISSION), null, fn)
+    assert.equal(token.portalViewPartnerRead(fn, {}), null, fn)
+  }
+  // No write that accepts, pays, links or submits: the write lists hold none of those verbs.
+  for (const list of [token.PORTAL_VIEW_WRITES, token.PORTAL_VIEW_PARTNER_WRITES]) {
+    assert.ok(!(list as readonly string[]).some((fn) => /accept|pay|refund|renewal|claim|link|submit/.test(fn)), list.join())
+  }
+})
+
+test('#1430 BR-B2B-062 item 2: a write of the place view takes each key of its type, and only for the viewed submission', () => {
+  const ok = (fn: string, args: unknown) => token.portalViewWrite(fn, args, SUBMISSION)
+  assert.ok(ok('portal_propose_place_change', { p_submission_id: SUBMISSION, p_kind: 'photo', p_slot: 2, p_photo_path: `${SUBMISSION}/changes/${ATTRACTION}.jpg`, p_text: null }))
+  assert.ok(ok('portal_reorder_partner_picks', { p_submission_id: SUBMISSION, p_attraction_ids: [] }))
+  assert.ok(ok('portal_create_draft', undefined))
+  const refused: [string, unknown][] = [
+    ['portal_update_place_profile', { p_submission_id: OTHER, p_changes: {} }],
+    ['portal_update_place_profile', { p_changes: {} }],
+    ['portal_update_place_profile', { p_submission_id: null, p_changes: {} }],
+    ['portal_update_place_profile', { p_submission_id: SUBMISSION, p_changes: [] }],
+    ['portal_update_place_profile', { p_submission_id: SUBMISSION, p_changes: null }],
+    ['portal_save_draft', { p_submission_id: SUBMISSION, p_answers: 'x' }],
+    ['portal_propose_place_change', { p_submission_id: SUBMISSION, p_kind: 'photo', p_slot: '2' }],
+    ['portal_propose_place_change', { p_submission_id: SUBMISSION, p_kind: 'photo', p_slot: 1.5 }],
+    ['portal_propose_place_change', { p_submission_id: SUBMISSION, p_kind: 7 }],
+    ['portal_withdraw_place_change', { p_submission_id: SUBMISSION, p_request_id: 'not-a-uuid' }],
+    ['portal_reorder_partner_picks', { p_submission_id: SUBMISSION, p_attraction_ids: [ATTRACTION, 'x'] }],
+    ['portal_reorder_partner_picks', { p_submission_id: SUBMISSION, p_attraction_ids: null }],
+    ['portal_reorder_partner_picks', { p_submission_id: SUBMISSION, p_attraction_ids: Array(1001).fill(ATTRACTION) }],
+    ['portal_suggest_partner_pick', { p_submission_id: SUBMISSION, p_name: 'Mirante', p_latitude: '-22.9', p_longitude: -43.2 }],
+    ['portal_suggest_partner_pick', { p_submission_id: SUBMISSION, p_name: 'Mirante', p_latitude: Infinity, p_longitude: -43.2 }],
+    ['portal_update_place_profile', []],
+    ['__proto__', {}],
+  ]
+  for (const [fn, args] of refused) assert.equal(ok(fn, args), null, `${fn} ${JSON.stringify(args)}`)
+})
+
+test('#1430 BR-B2B-062 item 2: a write of the person view never names a submission', () => {
+  assert.ok(token.portalViewPartnerWrite('portal_add_partner_pick', { p_attraction_id: ATTRACTION }))
+  assert.ok(token.portalViewPartnerWrite('portal_add_partner_pick', { p_attraction_id: ATTRACTION, p_submission_id: null }))
+  assert.equal(token.portalViewPartnerWrite('portal_add_partner_pick', { p_attraction_id: ATTRACTION, p_submission_id: SUBMISSION }), null)
+  assert.equal(token.portalViewPartnerWrite('portal_update_place_profile', { p_changes: {} }), null, 'a place write is not a person write')
+  assert.equal(token.portalViewWrite('portal_update_my_partner_data_v1', { p_changes: {} }, SUBMISSION), null, 'and the other way round')
+})
+
+test('#1430: the reads take each key of its type: the search box is numbers, the limit an integer, the document an object', () => {
+  const search = { p_south: -23.1, p_west: -43.9, p_north: -22.7, p_east: -43.1, p_query: 'praia', p_limit: 20, p_submission_id: SUBMISSION }
+  assert.ok(token.portalViewRead('portal_search_partner_pick_candidates', search, SUBMISSION))
+  assert.ok(token.portalViewRead('portal_search_partner_pick_candidates', { ...search, p_south: null, p_limit: null }, SUBMISSION))
+  for (const bad of [{ p_south: 1000.5 }, { p_west: '-43' }, { p_limit: 2.5 }, { p_limit: 1000 }, { p_query: 3 }]) {
+    assert.equal(token.portalViewRead('portal_search_partner_pick_candidates', { ...search, ...bad }, SUBMISSION), null, JSON.stringify(bad))
+  }
+  assert.ok(token.portalViewPartnerRead('portal_my_document_change_terms_v1', { p_document: null }))
+  assert.equal(token.portalViewPartnerRead('portal_my_document_change_terms_v1', { p_document: [] }), null)
+  assert.equal(token.portalViewPartnerRead('portal_quote', { p_billing_period: 1.5 }), null)
+})
+
+test('#1430 BR-B2B-062 item 4.b: a place session saves through partner.portal_view_write with the admin of the session, and the answer goes as it came', async () => {
+  const session = await openedSession()
+  const rows = [{ submission_id: SUBMISSION, status: 'pending' }]
+  scenario.rpcAnswer = { data: rows, error: null }
+  const args = { p_submission_id: SUBMISSION, p_changes: { website: 'https://example.com' } }
+  const res = await view({ action: 'write', session, fn: 'portal_update_place_profile', args })
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(await res.json(), { data: rows })
+  assert.deepEqual(scenario.rpcCalls, [
+    { fn: 'portal_view_write', args: { p_submission_id: SUBMISSION, p_admin_id: ADMIN_ID, p_fn: 'portal_update_place_profile', p_args: args } },
+  ])
+  assert.equal(scenario.audits.filter((a) => a.action === 'PORTAL_VIEW_WRITE').length, 0, 'the database audits the save; the CMS writes no second row')
+})
+
+test('#1430 BR-B2B-062 item 4.b: a person session saves through partner.portal_view_partner_write, and never the place function', async () => {
+  const session = await personSession()
+  scenario.rpcAnswer = { data: { ok: true }, error: null }
+  const args = { p_changes: { instagram: '@tuggi' } }
+  const res = await view({ action: 'write', session, fn: 'portal_update_my_partner_data_v1', args })
+  assert.equal(res.status, 200)
+  assert.deepEqual(await res.json(), { data: { ok: true } })
+  assert.deepEqual(scenario.rpcCalls, [
+    { fn: 'portal_view_partner_write', args: { p_client_id: PERSON, p_admin_id: ADMIN_ID, p_fn: 'portal_update_my_partner_data_v1', p_args: args } },
+  ])
+})
+
+test('#1430 BR-B2B-062 item 4.c: a legal act sent as a write is 403 read_only and never reaches the database', async () => {
+  const place = await openedSession()
+  const person = await personSession()
+  for (const fn of LEGAL_ACTS) {
+    for (const session of [place, person]) {
+      const res = await view({ action: 'write', session, fn, args: session === place ? { p_submission_id: SUBMISSION } : {} })
+      assert.equal(res.status, 403, fn)
+      assert.deepEqual(await res.json(), { error: 'read_only' })
+    }
+  }
+  // A read is not a write either: the write list is its own.
+  assert.equal((await view({ action: 'write', session: place, fn: 'portal_get_submission', args: { p_submission_id: SUBMISSION } })).status, 403)
+  assert.equal(scenario.rpcCalls.length, 0)
+})
+
+test('#1430 BR-B2B-062 item 4.c: the consent or the brand acceptance inside a write comes back as 409 owner_only with the key', async () => {
+  const session = await openedSession()
+  for (const hint of ['public_contact_consent', 'logo_use_accepted']) {
+    scenario.rpcAnswer = { data: null, error: { code: 'TGP10', details: 'owner_only', hint } }
+    const res = await view({ action: 'write', session, fn: 'portal_update_guide_profile', args: { p_submission_id: SUBMISSION, p_changes: { public_contact_consent: true } } })
+    assert.equal(res.status, 409, hint)
+    assert.deepEqual(await res.json(), { error: 'owner_only', field: hint })
+  }
+})
+
+test('#1430: the other refusals of a write map as a read does, with the field or the state beside them', async () => {
+  const session = await openedSession()
+  const cases: [{ code: string; details?: string }, number, Record<string, unknown>][] = [
+    [{ code: 'TGP22', details: 'photo_path' }, 422, { error: 'invalid', field: 'photo_path' }],
+    [{ code: 'TGP10', details: 'no_owner' }, 409, { error: 'status', detail: 'no_owner' }],
+    [{ code: 'TGP01' }, 404, { error: 'not_found' }],
+    [{ code: '42501' }, 502, { error: 'unavailable' }],
+    [{ code: 'PGRST202' }, 502, { error: 'unavailable' }],
+  ]
+  for (const [error, status, body] of cases) {
+    scenario.rpcAnswer = { data: null, error }
+    const res = await view({ action: 'write', session, fn: 'portal_answer_changes_request', args: { p_submission_id: SUBMISSION, p_body: 'feito' } })
+    assert.equal(res.status, status, error.code)
+    assert.deepEqual(await res.json(), body, error.code)
+  }
+})
+
+test('#1430 BR-B2B-062 caso de borda: an expired session saves nothing', async () => {
+  const stale = token.signPortalView(VIEW_SECRET, { kind: 'session', submissionId: SUBMISSION, adminId: ADMIN_ID, nowSeconds: now() - 30 * 60 - 1 })
+  const res = await view({ action: 'write', session: stale.token, fn: 'portal_answer_changes_request', args: { p_submission_id: SUBMISSION, p_body: 'x' } })
+  assert.equal(res.status, 401)
+  assert.deepEqual(await res.json(), { error: 'view_ended' })
+  const access = await issuedAccess()
+  assert.equal((await view({ action: 'write', session: access, fn: 'portal_create_draft' })).status, 401, 'an access is not a session')
+  assert.equal(scenario.rpcCalls.length, 0)
+})
+
+test('#1430: upload_url signs one upload to place-submission-photos at <submission_id>/changes/<uuid>.<ext>, the path the propose write accepts', async () => {
+  const session = await openedSession()
+  for (const ext of ['jpg', 'jpeg', 'png', 'webp']) {
+    scenario.uploads = []
+    const res = await view({ action: 'upload_url', session, ext })
+    assert.equal(res.status, 200, ext)
+    assert.equal(res.headers.get('cache-control'), 'no-store')
+    const body = (await res.json()) as { path: string; token: string; signed_url: string }
+    assert.match(body.path, new RegExp(`^${SUBMISSION}/changes/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.${ext}$`))
+    assert.equal(body.token, 'tk')
+    assert.ok(body.signed_url.includes(body.path))
+    assert.deepEqual(scenario.uploads, [{ bucket: 'place-submission-photos', path: body.path }])
+  }
+  // The path proposes as a write of the same session.
+  scenario.rpcAnswer = { data: [], error: null }
+  const path = `${SUBMISSION}/changes/${ATTRACTION}.png`
+  const proposed = await view({ action: 'write', session, fn: 'portal_propose_place_change', args: { p_submission_id: SUBMISSION, p_kind: 'photo', p_slot: 0, p_photo_path: path, p_text: null } })
+  assert.equal(proposed.status, 200)
+})
+
+test('#1430: upload_url refuses a person session, another extension and a dead session, and a Storage failure is unavailable', async () => {
+  const person = await personSession()
+  assert.equal((await view({ action: 'upload_url', session: person, ext: 'jpg' })).status, 403)
+  const place = await openedSession()
+  for (const ext of ['gif', 'JPG', 'jpg/../x', null, 1]) {
+    const res = await view({ action: 'upload_url', session: place, ext })
+    assert.equal(res.status, 400, String(ext))
+    assert.deepEqual(await res.json(), { error: 'bad_request' })
+  }
+  assert.equal((await view({ action: 'upload_url', session: 'x.y', ext: 'jpg' })).status, 401)
+  assert.equal(scenario.uploads.length, 0)
+  scenario.uploadAnswer = { data: null, error: { statusCode: '500' } }
+  const failed = await view({ action: 'upload_url', session: place, ext: 'jpg' })
+  assert.equal(failed.status, 502)
+  assert.deepEqual(await failed.json(), { error: 'unavailable' })
 })

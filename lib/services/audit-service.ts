@@ -80,6 +80,10 @@ export type AuditAction =
   // opening collides on the primary key and is refused (`portal-view-service.ts`).
   | 'ISSUE_PORTAL_VIEW_ACCESS'
   | 'OPEN_PORTAL_VIEW'
+  // #1430 (BR-B2B-062 item 4.d): one save the admin made in the view, as the partner. Written by the
+  // database (`partner.portal_view_write_as`) in the same transaction as the save, with the function
+  // and the field names, never a value; the CMS only reads it.
+  | 'PORTAL_VIEW_WRITE'
   // Pointing the client at a place the catalogue ALREADY carried (#409), which is the ordinary
   // act and not the exception: the three clients that used `CREATE_PARTNER_PLACE` each got an
   // empty second row beside an establishment that was already published. This row is what

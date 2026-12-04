@@ -1,5 +1,5 @@
 /**
- * #996 — "Ver como o lojista": the CMS admin opens the partner's `/status` in the portal, read-only.
+ * #996 — "Ver como o lojista": the CMS admin opens the partner's `/status` in the portal.
  * Contract: `docs/contracts/places-cms.md` §11 (workspace).
  *
  * Two signed tokens, one secret (`PORTAL_VIEW_SECRET`, Vercel only: the portal never holds it, it
@@ -15,6 +15,10 @@
  * submission (the place view, `READS`); `c` is a `partner.clients` record of a person without a
  * place (creator, influencer, driver, tour guide), read through `PARTNER_READS`. A token without `c`
  * is the place token of #996 and still verifies. A session reads only the list of its own subject.
+ *
+ * #1430, BR-B2B-062 item 4: the view also saves what the partner saves, from `WRITES` (place) or
+ * `PARTNER_WRITES` (person), and never a legal act of the person (item 4.c). The lists here are the
+ * same as the database's (`partner.portal_view_write`, `partner.portal_view_partner_write`).
  *
  * Shape: `base64url(json).base64url(hmac-sha256)`. Pure and Node-only (`node:crypto`).
  */
@@ -125,13 +129,52 @@ export function verifyPortalView(
   }
 }
 
-// ── What the view may read ──────────────────────────────────────────────────────────────
+// ── What the view may read and save (#996, #1424, #1430) ─────────────────────────────────
 
 /**
- * The `core.portal_*` reads the partner's `/status` makes, and the arguments each one takes. The
- * ONLY list: the portal forwards any name and this decides. Every function here is STABLE in the
- * database (no write); `portal_get_guide_profile` is not (it locks the row) and stays out.
- * `p_submission_id`, when the function takes it, must be the viewed submission.
+ * The type of every argument a read or a write of the view takes, as the contract states it
+ * (`places-cms.md` §11.1, block #1430; `parceiro-sem-local.md` §9.13). Which function takes which
+ * argument is the list of each view, below. Keys inside `p_changes`, `p_answers` and `p_document`
+ * are the function's own to check (the database keeps no second list).
+ */
+const ARG_KINDS = {
+  p_submission_id: 'subject',
+  p_billing_period: 'period',
+  p_version: 'code',
+  p_voucher_code: 'code',
+  p_query: 'text',
+  p_south: 'coordinate',
+  p_west: 'coordinate',
+  p_north: 'coordinate',
+  p_east: 'coordinate',
+  p_limit: 'limit',
+  p_month: 'day',
+  p_document: 'document',
+  p_changes: 'object',
+  p_answers: 'object',
+  p_kind: 'text',
+  p_photo_path: 'text',
+  p_text: 'text',
+  p_body: 'text',
+  p_name: 'text',
+  p_note: 'text',
+  p_slot: 'integer',
+  p_latitude: 'number',
+  p_longitude: 'number',
+  p_request_id: 'uuid',
+  p_attraction_id: 'uuid',
+  p_suggestion_id: 'uuid',
+  p_attraction_ids: 'uuids',
+} as const
+
+type ArgName = keyof typeof ARG_KINDS
+type FnList = Record<string, readonly ArgName[]>
+
+/**
+ * The `core.portal_*` reads of the place panel, and the arguments each one takes. The ONLY list:
+ * the portal forwards any name and this decides. `partner.portal_view_call` keeps the same one.
+ * #1430: the brand and the guide profile join, so the view shows every section the partner sees
+ * (BR-B2B-062 item 4.a). `p_submission_id`, when the function takes it, must be the viewed submission.
  */
 const READS = {
   portal_list_submissions: [],
@@ -144,58 +187,21 @@ const READS = {
   portal_list_place_charges: ['p_submission_id'],
   portal_get_place_media: ['p_submission_id'],
   portal_get_place_profile: ['p_submission_id'],
+  portal_get_partner_brand: ['p_submission_id'],
+  portal_get_guide_profile: ['p_submission_id'],
   portal_get_partner_picks: ['p_submission_id'],
   portal_get_partner_messages: ['p_submission_id'],
   portal_search_partner_pick_candidates: ['p_south', 'p_west', 'p_north', 'p_east', 'p_query', 'p_limit', 'p_submission_id'],
   portal_get_terms: ['p_submission_id', 'p_version'],
   portal_quote: ['p_billing_period', 'p_voucher_code'],
-} as const satisfies Record<string, readonly string[]>
-
-export type PortalViewRead = keyof typeof READS
-export const PORTAL_VIEW_READS = Object.keys(READS) as PortalViewRead[]
-
-const SHORT_TEXT = /^[\p{L}\p{N} ._-]{1,40}$/u
+} as const satisfies FnList
 
 /**
- * The read, when it is one of the list and its arguments are the expected ones for THIS
- * submission; `null` otherwise. `p_submission_id` is required where the function takes it, so the
- * caller cannot drop it to reach some other overload.
- */
-export function portalViewRead(
-  fn: unknown,
-  args: unknown,
-  submissionId: string
-): { fn: PortalViewRead; args: Record<string, unknown> } | null {
-  if (typeof fn !== 'string' || !Object.prototype.hasOwnProperty.call(READS, fn)) return null
-  const name = fn as PortalViewRead
-  const given = args === undefined || args === null ? {} : args
-  if (typeof given !== 'object' || Array.isArray(given)) return null
-  const entries = Object.entries(given as Record<string, unknown>)
-  const allowed: readonly string[] = READS[name]
-  if (entries.some(([key]) => !allowed.includes(key))) return null
-  const out: Record<string, unknown> = {}
-  for (const [key, value] of entries) {
-    if (key === 'p_submission_id') {
-      // Checked once, below, together with its absence.
-    } else if (key === 'p_billing_period') {
-      if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 12) return null
-    } else if (value !== null && (typeof value !== 'string' || !SHORT_TEXT.test(value))) {
-      return null
-    }
-    out[key] = value
-  }
-  if (allowed.includes('p_submission_id') && out.p_submission_id !== submissionId) return null
-  return { fn: name, args: out }
-}
-
-// ── What the view of a person may read (#1424) ──────────────────────────────────────────
-
-/**
- * Contract `places-cms.md` §11.1 item 4 and `parceiro-sem-local.md` §9.13: the `portal_my_*` reads
- * of the panel of a person without a place, and the arguments each takes. The ONLY list for a
- * session of a record; `partner.portal_view_partner_call` keeps the same one. Out on purpose:
- * `portal_my_history_v1` (BR-B2B-066 item 12.e), `portal_my_partner_brand_v1` and every write.
- * The document leaves only as `portal_my_partner_data_v1` masks it (BR-B2B-066 item 5.b).
+ * Contract `places-cms.md` §11.1 item 4 and `parceiro-sem-local.md` §9.13: the reads of the panel of
+ * a person without a place. The ONLY list for a session of a record; `partner.portal_view_partner_call`
+ * keeps the same one. #1430: the brand and the history join (BR-B2B-062 item 4.a, BR-B2B-066 item
+ * 12.e). The document leaves only as `portal_my_partner_data_v1` masks it (BR-B2B-066 item 5.b), and
+ * `portal_my_document_change_terms_v1` reads the term only: the change itself is a legal act, off every list.
  */
 const PARTNER_READS = {
   portal_list_submissions: [],
@@ -206,12 +212,66 @@ const PARTNER_READS = {
   portal_my_measures_v1: ['p_month'],
   portal_my_creations_v1: [],
   portal_my_guide_profile_v1: [],
-} as const satisfies Record<string, readonly string[]>
+  portal_my_partner_brand_v1: [],
+  portal_my_history_v1: [],
+  portal_my_document_change_terms_v1: ['p_document'],
+  portal_get_partner_picks: ['p_submission_id'],
+  portal_get_partner_messages: ['p_submission_id'],
+  portal_search_partner_pick_candidates: ['p_south', 'p_west', 'p_north', 'p_east', 'p_query', 'p_limit', 'p_submission_id'],
+  portal_quote: ['p_billing_period', 'p_voucher_code'],
+} as const satisfies FnList
 
+/**
+ * #1430, BR-B2B-062 item 4.b: what the admin saves in the place view, the same writes the partner
+ * makes, run by `partner.portal_view_write` as the owner. Same names and keys as its `c_writes`.
+ * Off on purpose, because they are legal acts of the person (item 4.c): `portal_submit` (it always
+ * carries the acceptance), every acceptance, every payment and every account link.
+ */
+const WRITES = {
+  portal_update_place_profile: ['p_submission_id', 'p_changes'],
+  portal_update_guide_profile: ['p_submission_id', 'p_changes'],
+  portal_update_partner_brand: ['p_submission_id', 'p_changes'],
+  portal_propose_place_change: ['p_submission_id', 'p_kind', 'p_slot', 'p_photo_path', 'p_text'],
+  portal_withdraw_place_change: ['p_submission_id', 'p_request_id'],
+  portal_answer_changes_request: ['p_submission_id', 'p_body'],
+  portal_save_draft: ['p_submission_id', 'p_answers'],
+  portal_consume_generation: ['p_submission_id', 'p_kind'],
+  portal_create_draft: [],
+  portal_add_partner_pick: ['p_attraction_id', 'p_submission_id'],
+  portal_remove_partner_pick: ['p_attraction_id', 'p_submission_id'],
+  portal_reorder_partner_picks: ['p_attraction_ids', 'p_submission_id'],
+  portal_suggest_partner_pick: ['p_name', 'p_latitude', 'p_longitude', 'p_note', 'p_submission_id'],
+  portal_cancel_partner_pick_suggestion: ['p_suggestion_id', 'p_submission_id'],
+} as const satisfies FnList
+
+/**
+ * #1430: the writes of the person view, run by `partner.portal_view_partner_write`. Same names and
+ * keys as its `c_writes`. The document change, every acceptance, payment and link stay off (item 4.c).
+ */
+const PARTNER_WRITES = {
+  portal_update_my_partner_data_v1: ['p_changes'],
+  portal_update_my_guide_profile_v1: ['p_changes'],
+  portal_update_my_partner_brand_v1: ['p_changes'],
+  portal_create_draft: [],
+  portal_add_partner_pick: ['p_attraction_id', 'p_submission_id'],
+  portal_remove_partner_pick: ['p_attraction_id', 'p_submission_id'],
+  portal_reorder_partner_picks: ['p_attraction_ids', 'p_submission_id'],
+  portal_suggest_partner_pick: ['p_name', 'p_latitude', 'p_longitude', 'p_note', 'p_submission_id'],
+  portal_cancel_partner_pick_suggestion: ['p_suggestion_id', 'p_submission_id'],
+} as const satisfies FnList
+
+export type PortalViewRead = keyof typeof READS
 export type PortalViewPartnerRead = keyof typeof PARTNER_READS
+export type PortalViewWrite = keyof typeof WRITES
+export type PortalViewPartnerWrite = keyof typeof PARTNER_WRITES
+export const PORTAL_VIEW_READS = Object.keys(READS) as PortalViewRead[]
 export const PORTAL_VIEW_PARTNER_READS = Object.keys(PARTNER_READS) as PortalViewPartnerRead[]
+export const PORTAL_VIEW_WRITES = Object.keys(WRITES) as PortalViewWrite[]
+export const PORTAL_VIEW_PARTNER_WRITES = Object.keys(PARTNER_WRITES) as PortalViewPartnerWrite[]
 
+const SHORT_TEXT = /^[\p{L}\p{N} ._-]{1,40}$/u
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
+const MAX_IDS = 1000
 
 /** `AAAA-MM-DD` that names a real day; `2026-02-30` is not one. */
 function isIsoDay(value: string): boolean {
@@ -220,22 +280,107 @@ function isIsoDay(value: string): boolean {
   return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value
 }
 
-/** The read of a person's panel, when it is on `PARTNER_READS` with only its own arguments; `null` otherwise. */
-export function portalViewPartnerRead(
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const isUuid = (v: unknown) => typeof v === 'string' && UUID.test(v)
+const isWithin = (v: unknown, bound: number) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= bound
+const isIntegerWithin = (v: unknown, bound: number) => Number.isInteger(v) && Math.abs(v as number) < bound
+
+/** One argument against its type. `p_submission_id` is checked by the caller, against the session. */
+function argFits(name: ArgName, value: unknown): boolean {
+  switch (ARG_KINDS[name]) {
+    case 'subject':
+      return true
+    case 'period':
+      return Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 12
+    case 'code':
+      return value === null || (typeof value === 'string' && SHORT_TEXT.test(value))
+    case 'text':
+      return value === null || typeof value === 'string'
+    case 'coordinate':
+      return value === null || isWithin(value, 1000)
+    case 'limit':
+      return value === null || isIntegerWithin(value, 1000)
+    case 'day':
+      return value === null || (typeof value === 'string' && isIsoDay(value))
+    case 'document':
+      return value === null || isObject(value)
+    case 'object':
+      return isObject(value)
+    case 'integer':
+      return value === null || isIntegerWithin(value, 1_000_000)
+    case 'number':
+      return value === null || isWithin(value, 1_000_000)
+    case 'uuid':
+      return value === null || isUuid(value)
+    case 'uuids':
+      return Array.isArray(value) && value.length <= MAX_IDS && value.every(isUuid)
+  }
+}
+
+/**
+ * The call, when `fn` is on `list` and every argument is one it takes, of its type; `null`
+ * otherwise. `submissionId` is the viewed submission of a place view: `p_submission_id` is then
+ * required where the function takes it and must be that one, so the caller cannot drop it to
+ * reach some other overload. A person view passes `null`: `p_submission_id` is then only `null`
+ * or absent (a person is found by its account, never by a submission).
+ */
+function checkedCall<L extends FnList>(
+  list: L,
   fn: unknown,
-  args: unknown
-): { fn: PortalViewPartnerRead; args: Record<string, unknown> } | null {
-  if (typeof fn !== 'string' || !Object.prototype.hasOwnProperty.call(PARTNER_READS, fn)) return null
-  const name = fn as PortalViewPartnerRead
+  args: unknown,
+  submissionId: string | null
+): { fn: keyof L & string; args: Record<string, unknown> } | null {
+  if (typeof fn !== 'string' || !Object.prototype.hasOwnProperty.call(list, fn)) return null
   const given = args === undefined || args === null ? {} : args
-  if (typeof given !== 'object' || Array.isArray(given)) return null
-  const entries = Object.entries(given as Record<string, unknown>)
-  const allowed: readonly string[] = PARTNER_READS[name]
-  if (entries.some(([key]) => !allowed.includes(key))) return null
+  if (!isObject(given)) return null
+  const allowed: readonly string[] = list[fn]
   const out: Record<string, unknown> = {}
-  for (const [key, value] of entries) {
-    if (key === 'p_month' && value !== null && (typeof value !== 'string' || !isIsoDay(value))) return null
+  for (const [key, value] of Object.entries(given)) {
+    if (!allowed.includes(key) || !argFits(key as ArgName, value)) return null
     out[key] = value
   }
-  return { fn: name, args: out }
+  if (submissionId === null) {
+    if (out.p_submission_id !== undefined && out.p_submission_id !== null) return null
+  } else if (allowed.includes('p_submission_id') && out.p_submission_id !== submissionId) {
+    return null
+  }
+  return { fn, args: out }
+}
+
+/** A read of the place panel for THIS submission (`READS`); `null` otherwise. */
+export function portalViewRead(fn: unknown, args: unknown, submissionId: string) {
+  return checkedCall(READS, fn, args, submissionId) as { fn: PortalViewRead; args: Record<string, unknown> } | null
+}
+
+/** A read of a person's panel (`PARTNER_READS`); `null` otherwise. */
+export function portalViewPartnerRead(fn: unknown, args: unknown) {
+  return checkedCall(PARTNER_READS, fn, args, null) as { fn: PortalViewPartnerRead; args: Record<string, unknown> } | null
+}
+
+/** #1430: a write of the place panel for THIS submission (`WRITES`); `null` otherwise. */
+export function portalViewWrite(fn: unknown, args: unknown, submissionId: string) {
+  return checkedCall(WRITES, fn, args, submissionId) as { fn: PortalViewWrite; args: Record<string, unknown> } | null
+}
+
+/** #1430: a write of a person's panel (`PARTNER_WRITES`); `null` otherwise. */
+export function portalViewPartnerWrite(fn: unknown, args: unknown) {
+  return checkedCall(PARTNER_WRITES, fn, args, null) as { fn: PortalViewPartnerWrite; args: Record<string, unknown> } | null
+}
+
+// ── The photo of a place change (#1430) ─────────────────────────────────────────────────
+
+/** The extensions the bucket and `partner.place_change_photo_path` accept. */
+export const PORTAL_VIEW_PHOTO_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'] as const
+export type PortalViewPhotoExtension = (typeof PORTAL_VIEW_PHOTO_EXTENSIONS)[number]
+
+export const isPortalViewPhotoExtension = (v: unknown): v is PortalViewPhotoExtension =>
+  typeof v === 'string' && (PORTAL_VIEW_PHOTO_EXTENSIONS as readonly string[]).includes(v)
+
+/**
+ * `<submission_id>/changes/<uuid>.<ext>`, the path the portal uploads a proposed photo to
+ * (`tuggi-places` `changePhotoPath`) and the only one `portal_propose_place_change` accepts
+ * (`partner.place_change_photo_path`). Lower case: the database compares the text.
+ */
+export function placeChangePhotoPath(submissionId: string, ext: PortalViewPhotoExtension, id: string = randomUUID()): string {
+  return `${submissionId.toLowerCase()}/changes/${id.toLowerCase()}.${ext}`
 }
