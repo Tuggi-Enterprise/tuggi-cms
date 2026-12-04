@@ -1,4 +1,5 @@
 // _shared/translationUtility.ts
+import { pickOsmPoiName } from './osmPoiName.ts';
 
 /**
  * Shared Translation Utility using Gemini
@@ -295,6 +296,32 @@ export const translatePoiNameWithUsage = async (
         1024,
         0.1
     );
+};
+
+export type PoiNameSource = 'osm_tag' | 'gemini';
+
+/**
+ * The POI name in `targetLanguage` (BR-AUDIO-020). The single entry point for both content
+ * functions: OSM's `name:<lang>` first (`osmPoiName.ts#pickOsmPoiName`), Gemini only when OSM has
+ * no usable name. `source` is logged by the caller so the saving can be counted.
+ */
+export const localizePoiName = async (args: {
+    name: string;
+    targetLanguage: string;
+    apiKey: string;
+    context?: string;
+    osmTags?: unknown;
+    curatedName?: string | null;
+}): Promise<GeminiTextResult & { source: PoiNameSource }> => {
+    const fromOsm = pickOsmPoiName({
+        osmTags: args.osmTags,
+        language: args.targetLanguage,
+        localName: args.name,
+        curatedName: args.curatedName,
+    });
+    if (fromOsm) return { text: fromOsm, usage: null, source: 'osm_tag' };
+    const result = await translatePoiNameWithUsage(args.name, args.targetLanguage, args.apiKey, args.context);
+    return { ...result, source: 'gemini' };
 };
 
 /**

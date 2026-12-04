@@ -106,7 +106,7 @@ const getOriginalDescription = async (attractionId: string): Promise<{ descripti
 
 import {
   translateWithGemini as sharedTranslateWithGemini,
-  translatePoiNameWithUsage,
+  localizePoiName,
   runGeminiPromptWithUsage,
   getLanguageName,
 } from '../_shared/translationUtility.ts';
@@ -116,29 +116,51 @@ const translateWithGemini = async (text: string, targetLanguage: string): Promis
   return sharedTranslateWithGemini(text, targetLanguage, GEMINI_API_KEY);
 };
 
-// Translate a POI name (proper-noun aware: exonym, else transliterate).
+// The POI name in the target language (BR-AUDIO-020): OSM's `name:<lang>` first, Gemini only
+// without it (`translationUtility.ts#localizePoiName`). A name already stored for the language is
+// never replaced by a tag; then it is translated as before.
 const translatePoiName = async (
-  name: string,
+  attractionId: string,
   targetLanguage: string,
-  context?: string,
+  context: string | undefined,
+  requestId: string,
+  originalName?: string,
 ): Promise<string> => {
-  const { text } = await translatePoiNameWithUsage(name, targetLanguage, GEMINI_API_KEY, context);
+  const attraction = await getAttraction(attractionId);
+  const { data: stored } = await supabaseAdmin
+    .schema('core')
+    .from('attraction_descriptions')
+    .select('name')
+    .eq('attraction_id', attractionId)
+    .eq('language', targetLanguage);
+  const curatedName = (Array.isArray(stored) ? stored : [])
+    .map((row: { name?: unknown }) => row?.name)
+    .find((name): name is string => typeof name === 'string' && name.trim().length > 0) ?? null;
+  const { text, source } = await localizePoiName({
+    name: originalName ?? attraction.name,
+    targetLanguage,
+    apiKey: GEMINI_API_KEY,
+    context,
+    osmTags: attraction.osm_tags,
+    curatedName,
+  });
+  console.log(`[${requestId}] name_source=${source}`);
   return text;
 };
 
-// Fetch the canonical (original) POI name from core.attractions.
-const getAttractionName = async (attractionId: string): Promise<string> => {
+// The canonical (original) POI name and its OSM tags, from core.attractions.
+const getAttraction = async (attractionId: string): Promise<{ name: string; osm_tags: unknown }> => {
   const { data, error } = await supabaseAdmin
     .schema('core')
     .from('attractions')
-    .select('name')
+    .select('name, osm_tags')
     .eq('id', attractionId)
     .maybeSingle();
 
   if (error || !data?.name) {
     throw new Error(`Attraction not found or missing name: ${attractionId}`);
   }
-  return data.name;
+  return { name: data.name, osm_tags: data.osm_tags ?? null };
 };
 
 // Persist the translated name onto EVERY existing description row for this
@@ -798,8 +820,6 @@ serve(async (req) => {
     if (attractionId && body.nameOnly === true) {
       console.log(`[${requestId}] POI NAME-ONLY: attractionId=${attractionId} language=${targetLanguage}`);
 
-      const originalName = body.originalName ?? await getAttractionName(attractionId);
-
       // Use the existing translated description (if any) as disambiguation context.
       let nameContext: string | undefined;
       try {
@@ -809,7 +829,7 @@ serve(async (req) => {
         nameContext = undefined; // no description yet — name still translatable
       }
 
-      const translatedName = await translatePoiName(originalName, targetLanguage, nameContext);
+      const translatedName = await translatePoiName(attractionId, targetLanguage, nameContext, requestId, body.originalName);
       const rowsUpdated = await updateAttractionName(attractionId, targetLanguage, translatedName);
       console.log(`[${requestId}] Name translated="${translatedName}" rowsUpdated=${rowsUpdated}`);
 
@@ -829,14 +849,13 @@ serve(async (req) => {
     // Step 2: Translate description + name in parallel.
     // Name always localizes to the target language (proper-noun aware), even
     // when the source description already matches the target language.
-    const originalName = body.originalName ?? await getAttractionName(attractionId!);
     const needsDescTranslation = sourceLang.toLowerCase() !== targetLanguage.toLowerCase();
 
     const [translatedText, translatedName] = await Promise.all([
       needsDescTranslation
         ? translateWithGemini(sourceText, targetLanguage)
         : Promise.resolve(sourceText),
-      translatePoiName(originalName, targetLanguage, sourceText.slice(0, 200)),
+      translatePoiName(attractionId!, targetLanguage, sourceText.slice(0, 200), requestId, body.originalName),
     ]);
     console.log(`[${requestId}] Translated name="${translatedName}" desc=${translatedText.length}chars (descTranslated=${needsDescTranslation})`);
 

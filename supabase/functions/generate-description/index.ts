@@ -6,7 +6,7 @@ import {
     generatePartnerPack,
     type PartnerPackInput,
 } from "../_shared/partnerPackGenerator.ts";
-import { translateWithGeminiWithUsage, translatePoiNameWithUsage } from "../_shared/translationUtility.ts";
+import { translateWithGeminiWithUsage, localizePoiName } from "../_shared/translationUtility.ts";
 
 type GenerationKind = "master" | "translation";
 interface CallUsage {
@@ -981,14 +981,17 @@ async function processPOIItem(
         let translatedName: string | null = null;
         if (poiName && poiName !== "Unknown Point") {
             try {
-                const { text: nameText } = await translatePoiNameWithUsage(
-                    poiName,
-                    language,
-                    GEMINI_API_KEY,
-                    result.description.slice(0, 200),
-                );
+                // BR-AUDIO-020: OSM's `name:<lang>` first, Gemini only without it.
+                const { text: nameText, source: nameSource } = await localizePoiName({
+                    name: poiName,
+                    targetLanguage: language,
+                    apiKey: GEMINI_API_KEY,
+                    context: result.description.slice(0, 200),
+                    osmTags: poiDataFromDB?.osm_tags,
+                    curatedName: rowBeforeLock?.name as string | null | undefined,
+                });
                 translatedName = nameText;
-                console.log(`${LOG_PREFIX} Name translated="${translatedName}"`);
+                console.log(`${LOG_PREFIX} Name translated="${translatedName}" name_source=${nameSource}`);
             } catch (nameErr) {
                 console.warn(`${LOG_PREFIX} ⚠️ Name translation skipped:`, nameErr);
             }
