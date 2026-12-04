@@ -12,7 +12,7 @@
 //   200 { polyline, distance_m, duration_s }   polyline: encoded polyline, precision 5, every stop in order
 //   400 { error: 'invalid_request' }            body out of shape, a coordinate out of range, fewer
 //                                               than 2 or more than MAX_WAYPOINTS points
-//   401 { error: 'unauthorized' }               no user behind the token (our machine keys included)
+//   401 { error: 'unauthorized' }               no user behind the token (our machine keys without the view header)
 //   404 { error: 'no_route' }                   the provider found no path, or a stop is off the network
 //   429 { error: 'rate_limited' }               past RATE_LIMIT_CONFIG['route-preview'] for the account
 //   502 { error: 'provider_failed' }            provider down, refused, timed out or out of shape
@@ -25,14 +25,22 @@
 //   precision 6, so it is decoded and the joined line encoded again at 5. Errors are
 //   `{ error_code, error }`; 170, 171, 442 and 443 are a missing path.
 //
+// Who calls: the partner portal, with the user's session JWT (the user from `auth.getUser`; the header below is ignored
+// on that path). #1433 (BR-B2B-062 item 4.b): the CMS server, for the admin's "Ver como o parceiro", calls with one
+// of our own machine keys and `x-tuggi-view-as: <owner uuid>` (`_shared/view-as.ts`), the owner it resolved from its
+// signed view session; the limit then counts against that account, as for the owner. A machine key without a valid
+// header is no one: 401.
+//
 // A position is personal data: no coordinate and no user id reach the log, only status, outcome,
 // mode and the number of points. The limit is the in-memory one of `_shared/rate-limiter.ts`, per
 // isolate: a ceiling against a runaway client, not an exact quota.
 //
-// Deploy: npx supabase functions deploy route-preview (verify_jwt stays on).
+// Deploy: npx supabase functions deploy route-preview --no-verify-jwt (#1433: the gateway would refuse the CMS's
+// server key; the code checks the user's JWT itself with `auth.getUser`).
 
 import { corsHeaders } from '../_shared/cors.ts';
 import { isOwnMachineKey } from '../_shared/auth-middleware.ts';
+import { VIEW_AS_HEADER, viewAsUserId } from '../_shared/view-as.ts';
 import { checkRateLimit, RATE_LIMIT_CONFIG } from '../_shared/rate-limiter.ts';
 import { createAdminClient } from '../_shared/supabase-client.ts';
 
@@ -306,7 +314,9 @@ Deno.serve(async (req) => {
 
   const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
   let userId: string | null = null;
-  if (token && !isOwnMachineKey(token)) {
+  if (token && isOwnMachineKey(token)) {
+    userId = viewAsUserId(req.headers.get(VIEW_AS_HEADER));
+  } else if (token) {
     const { data, error } = await createAdminClient().auth.getUser(token);
     // Only the partner portal calls this, and it never runs on a guest session: an anonymous
     // account would let anyone with the publishable key spend our share of the public routers.

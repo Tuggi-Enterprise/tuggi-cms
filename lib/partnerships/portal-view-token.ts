@@ -24,6 +24,7 @@
  */
 
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
+import { DIARY_PHOTO_BUCKET } from '../routes/route-revisions'
 
 export const PORTAL_VIEW_ACCESS_SECONDS = 5 * 60
 export const PORTAL_VIEW_SESSION_SECONDS = 30 * 60
@@ -165,10 +166,69 @@ const ARG_KINDS = {
   p_attraction_id: 'uuid',
   p_suggestion_id: 'uuid',
   p_attraction_ids: 'uuids',
+  // #1433 Roteiros (contract `places-cms.md` §11.2): the ids, the version, the text of a draft, the measures of its
+  // path (any integer of the database: a car route passes 1000 km), the stops (any JSON, judged by
+  // `save_route_draft` with TGW17 as for the Portal) and the audiences (a list of texts).
+  p_draft_id: 'uuid',
+  p_route_id: 'uuid',
+  p_photo_id: 'uuid',
+  p_revision_no: 'integer',
+  p_description: 'text',
+  p_visibility: 'text',
+  p_travel_mode: 'text',
+  p_polyline: 'text',
+  p_cover_photo_key: 'text',
+  p_text_language: 'text',
+  p_distance_m: 'int4',
+  p_duration_s: 'int4',
+  p_stops: 'json',
+  p_good_for: 'texts',
 } as const
 
 type ArgName = keyof typeof ARG_KINDS
 type FnList = Record<string, readonly ArgName[]>
+
+/**
+ * #1433 (contract `places-cms.md` §11.2, BR-ROTA-006 item 1): the `drive.*` reads of Roteiros, the same in both views.
+ * Their names do not start with `portal_`: the lists decide, never a prefix. The database runs each one as the
+ * owner, so the view sees the owner's routes and its `can_publish_routes`, nothing more.
+ */
+const ROUTE_READS = {
+  can_publish_routes: [],
+  get_my_route_list: [],
+  get_my_route_draft: ['p_draft_id'],
+  get_my_route_revision: ['p_route_id', 'p_revision_no'],
+  search_route_stop_pois: ['p_south', 'p_west', 'p_north', 'p_east', 'p_query', 'p_limit'],
+} as const satisfies FnList
+
+/**
+ * #1433: the `drive.*` writes of Roteiros, the same in both views, with the 12 arguments of `save_route_draft` as the
+ * Portal sends them (`saveArgs`). The send goes to review as the owner's does (BR-ROTA-006 item 3); none is a legal act.
+ */
+const ROUTE_WRITES = {
+  save_route_draft: [
+    'p_draft_id',
+    'p_name',
+    'p_description',
+    'p_visibility',
+    'p_travel_mode',
+    'p_stops',
+    'p_polyline',
+    'p_distance_m',
+    'p_duration_s',
+    'p_cover_photo_key',
+    'p_good_for',
+    'p_text_language',
+  ],
+  submit_route_draft: ['p_draft_id'],
+  delete_route_draft: ['p_draft_id'],
+  delete_route_draft_photo: ['p_photo_id'],
+  remove_my_route: ['p_route_id'],
+  cancel_my_route_revision: ['p_route_id'],
+} as const satisfies FnList
+
+/** #1433: the names of Roteiros, so a refusal of theirs travels with its code (`TGW*`) for the Portal's sentence. */
+export const PORTAL_VIEW_ROUTE_FUNCTIONS: readonly string[] = [...Object.keys(ROUTE_READS), ...Object.keys(ROUTE_WRITES)]
 
 /**
  * The `core.portal_*` reads of the place panel, and the arguments each one takes. The ONLY list:
@@ -194,6 +254,7 @@ const READS = {
   portal_search_partner_pick_candidates: ['p_south', 'p_west', 'p_north', 'p_east', 'p_query', 'p_limit', 'p_submission_id'],
   portal_get_terms: ['p_submission_id', 'p_version'],
   portal_quote: ['p_billing_period', 'p_voucher_code'],
+  ...ROUTE_READS,
 } as const satisfies FnList
 
 /**
@@ -219,6 +280,7 @@ const PARTNER_READS = {
   portal_get_partner_messages: ['p_submission_id'],
   portal_search_partner_pick_candidates: ['p_south', 'p_west', 'p_north', 'p_east', 'p_query', 'p_limit', 'p_submission_id'],
   portal_quote: ['p_billing_period', 'p_voucher_code'],
+  ...ROUTE_READS,
 } as const satisfies FnList
 
 /**
@@ -242,6 +304,7 @@ const WRITES = {
   portal_reorder_partner_picks: ['p_attraction_ids', 'p_submission_id'],
   portal_suggest_partner_pick: ['p_name', 'p_latitude', 'p_longitude', 'p_note', 'p_submission_id'],
   portal_cancel_partner_pick_suggestion: ['p_suggestion_id', 'p_submission_id'],
+  ...ROUTE_WRITES,
 } as const satisfies FnList
 
 /**
@@ -258,6 +321,7 @@ const PARTNER_WRITES = {
   portal_reorder_partner_picks: ['p_attraction_ids', 'p_submission_id'],
   portal_suggest_partner_pick: ['p_name', 'p_latitude', 'p_longitude', 'p_note', 'p_submission_id'],
   portal_cancel_partner_pick_suggestion: ['p_suggestion_id', 'p_submission_id'],
+  ...ROUTE_WRITES,
 } as const satisfies FnList
 
 export type PortalViewRead = keyof typeof READS
@@ -284,6 +348,10 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const isUuid = (v: unknown) => typeof v === 'string' && UUID.test(v)
 const isWithin = (v: unknown, bound: number) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= bound
 const isIntegerWithin = (v: unknown, bound: number) => Number.isInteger(v) && Math.abs(v as number) < bound
+/** The largest `integer` of the database (int4). */
+const INT4_MAX = 2_147_483_647
+/** The most audiences one draft carries, as the database caps the list. */
+const MAX_TEXTS = 100
 
 /** One argument against its type. `p_submission_id` is checked by the caller, against the session. */
 function argFits(name: ArgName, value: unknown): boolean {
@@ -314,6 +382,12 @@ function argFits(name: ArgName, value: unknown): boolean {
       return value === null || isUuid(value)
     case 'uuids':
       return Array.isArray(value) && value.length <= MAX_IDS && value.every(isUuid)
+    case 'int4':
+      return value === null || (Number.isInteger(value) && Math.abs(value as number) <= INT4_MAX)
+    case 'json':
+      return value !== undefined
+    case 'texts':
+      return value === null || (Array.isArray(value) && value.length <= MAX_TEXTS && value.every((v) => typeof v === 'string'))
   }
 }
 
@@ -415,17 +489,68 @@ export function isSubmissionPhoto(path: unknown, submissionId: string): path is 
   return path.startsWith(prefix) && SUBMISSION_FILE.test(path.slice(prefix.length))
 }
 
+/**
+ * #1433: `<owner>/route-drafts/<draft>/<uuid>.jpg` in `travel-diary-photos`, the one key `register-diary-photo` takes for a
+ * route draft's photo (contract `portal-roteiros.md` §8.1), lower case. The CMS picks the file's uuid; it is the photo id.
+ */
+export function routeDraftPhotoPath(ownerId: string, draftId: string, id: string = randomUUID()): string {
+  return `${ownerId.toLowerCase()}/route-drafts/${draftId.toLowerCase()}/${id.toLowerCase()}.jpg`
+}
+
+const ROUTE_DRAFT_FILE = new RegExp(`^route-drafts/${UUID_TEXT}/${UUID_TEXT}\\.jpg$`)
+
+/**
+ * #1433: a route draft's photo of the owner's own folder, never another account's. It fences the reads the view signs
+ * and the keys the CMS deletes with `service_role`, which would take any object it is given.
+ */
+export function isOwnersRouteDraftPhoto(path: unknown, ownerId: string): path is string {
+  if (typeof path !== 'string') return false
+  const prefix = `${ownerId.toLowerCase()}/`
+  return path.startsWith(prefix) && ROUTE_DRAFT_FILE.test(path.slice(prefix.length))
+}
+
+/**
+ * #1433 (contract `places-cms.md` §11.2): the writes of Roteiros that answer `deletable_storage_keys`, the photos that
+ * left the draft. The Portal deletes them with the owner's session; in the view the CMS deletes them, and only these.
+ */
+const ROUTE_PHOTO_RELEASING_WRITES: readonly string[] = ['save_route_draft', 'delete_route_draft', 'delete_route_draft_photo']
+
+/** Every `deletable_storage_keys` entry of one answer of a releasing write: the save's object, or the rows of a delete. */
+function releasedKeys(fn: string, data: unknown): unknown[] {
+  if (!ROUTE_PHOTO_RELEASING_WRITES.includes(fn)) return []
+  const rows = Array.isArray(data) ? data : [data]
+  return rows.flatMap((row) => (isObject(row) && Array.isArray(row.deletable_storage_keys) ? row.deletable_storage_keys : []))
+}
+
+/** Whether one write of the view released a photo, so the CMS reads the owner before deleting. */
+export const releasesRoutePhotos = (fn: string, data: unknown): boolean => releasedKeys(fn, data).length > 0
+
+/**
+ * The keys one write of the view released that the CMS may delete, each in the owner's own route-draft folder (the
+ * reservation of the `security-reviewer` on #1431). Anything else is dropped and counted, never deleted.
+ */
+export function releasedRouteDraftPhotos(fn: string, data: unknown, ownerId: string): { keys: string[]; dropped: number } {
+  const keys: string[] = []
+  let dropped = 0
+  for (const key of releasedKeys(fn, data)) {
+    if (!isOwnersRouteDraftPhoto(key, ownerId)) dropped += 1
+    else if (!keys.includes(key)) keys.push(key)
+  }
+  return { keys, dropped }
+}
+
 /** How many thumbnails one `read_urls` signs: the panel shows at most a dozen photos at once. */
 export const PORTAL_VIEW_READ_URLS_MAX = 20
 /** How long a signed thumbnail lives in the view, in seconds (10 minutes). */
 export const PORTAL_VIEW_READ_URL_SECONDS = 10 * 60
 
-export type PortalViewReadBucket = typeof PROFILE_PHOTOS_BUCKET | typeof SUBMISSION_PHOTOS_BUCKET
+export type PortalViewReadBucket = typeof PROFILE_PHOTOS_BUCKET | typeof SUBMISSION_PHOTOS_BUCKET | typeof DIARY_PHOTO_BUCKET
 
 /**
  * The paths of one `read_urls`, when every one of them belongs to what the session views; `null` otherwise
  * (one stranger refuses all). `profile-photos`: the owner's folder, in either view. `place-submission-photos`:
- * the viewed submission's folder, so only a place view. The logo bucket is not here (BR-B2B-062 item 4.c).
+ * the viewed submission's folder, so only a place view. #1433 `travel-diary-photos`: the owner's route-draft photos, in
+ * either view. The logo bucket is not here (BR-B2B-062 item 4.c).
  */
 export function portalViewReadPaths(
   bucket: unknown,
@@ -440,11 +565,17 @@ export function portalViewReadPaths(
     const id = scope.submissionId
     return paths.every((p) => isSubmissionPhoto(p, id)) ? { bucket, paths: [...new Set(paths as string[])] } : null
   }
+  if (bucket === DIARY_PHOTO_BUCKET) {
+    return paths.every((p) => isOwnersRouteDraftPhoto(p, scope.ownerId)) ? { bucket, paths: [...new Set(paths as string[])] } : null
+  }
   return null
 }
 
-/** The account functions the view calls through the CMS, with our server key and `x-tuggi-view-as`. */
-export const PORTAL_VIEW_FUNCTIONS = ['public-identity-save', 'register-profile-photo'] as const
+/**
+ * The Edge Functions the view calls through the CMS, with our server key and `x-tuggi-view-as`: the account's (#1431)
+ * and, #1433, the two of the route editor.
+ */
+export const PORTAL_VIEW_FUNCTIONS = ['public-identity-save', 'register-profile-photo', 'register-diary-photo', 'route-preview'] as const
 export type PortalViewFunction = (typeof PORTAL_VIEW_FUNCTIONS)[number]
 
 /** The fields `public-identity-save` takes (`IDENTITY_FIELDS` of tuggi-drive-v2 `public-identity-save/save.ts`). */
@@ -452,17 +583,52 @@ const IDENTITY_FIELDS = ['display_name', 'nickname', 'bio', 'display_consent'] a
 /** The function's own cap on one value (`MAX_VALUE_LENGTH`). */
 const IDENTITY_VALUE_MAX = 1000
 
+/** `route-preview`'s own modes and its ceiling of points (`TRAVEL_MODES`, `MAX_WAYPOINTS`). */
+const PREVIEW_MODES = ['walk', 'bike', 'drive'] as const
+const PREVIEW_POINTS_MAX = 50
+/** An ISO instant, as `register-diary-photo` reads `takenAt`. */
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})$/
+
+/** One `{ lat, lng }` of the preview, rebuilt; `null` out of range. */
+function previewPoint(v: unknown): { lat: number; lng: number } | null {
+  if (!isObject(v) || Object.keys(v).some((k) => k !== 'lat' && k !== 'lng')) return null
+  return isWithin(v.lat, 90) && isWithin(v.lng, 180) ? { lat: v.lat as number, lng: v.lng as number } : null
+}
+
 /**
- * One call of an account function for the view, rebuilt from what it may carry, with the names of the
+ * One call of an Edge Function for the view, rebuilt from what it may carry, with the names of the
  * fields it changes (for the audit row, never the values); `null` out of shape. `public-identity-save`:
- * a `save` only. `register-profile-photo`: a key of the owner's own folder.
+ * a `save` only. `register-profile-photo`: a key of the owner's own folder. #1433 `register-diary-photo`: a route
+ * draft's photo only, at the key `routeDraftPhotoPath` signed (the owner's folder, that draft, the photo id as the
+ * file). `route-preview`: the points and the mode; it computes and saves nothing, so `fields` is `null` (no audit row:
+ * the path is saved, and audited, by `save_route_draft`'s `p_polyline`).
  */
 export function portalViewFunctionCall(
   fn: unknown,
   body: unknown,
   ownerId: string
-): { fn: PortalViewFunction; body: Record<string, unknown>; fields: string[] } | null {
+): { fn: PortalViewFunction; body: Record<string, unknown>; fields: string[] | null } | null {
   if (!isObject(body)) return null
+  if (fn === 'route-preview') {
+    if (Object.keys(body).some((k) => k !== 'waypoints' && k !== 'travel_mode')) return null
+    const mode = PREVIEW_MODES.find((m) => m === body.travel_mode)
+    if (!mode || !Array.isArray(body.waypoints) || body.waypoints.length < 2 || body.waypoints.length > PREVIEW_POINTS_MAX) return null
+    const waypoints = body.waypoints.map(previewPoint)
+    if (waypoints.some((p) => p === null)) return null
+    return { fn, body: { waypoints, travel_mode: mode }, fields: null }
+  }
+  if (fn === 'register-diary-photo') {
+    const allowed = ['photoId', 'draftId', 'pointId', 'storageKey', 'takenAt']
+    if (Object.keys(body).some((k) => !allowed.includes(k))) return null
+    const { photoId, draftId, takenAt } = body
+    const pointId = body.pointId ?? null
+    if (!isUuid(photoId) || !isUuid(draftId) || (pointId !== null && !isUuid(pointId))) return null
+    if (typeof takenAt !== 'string' || !ISO_INSTANT.test(takenAt) || Number.isNaN(Date.parse(takenAt))) return null
+    const key = routeDraftPhotoPath(ownerId, draftId as string, photoId as string)
+    if (body.storageKey !== key) return null
+    const ids = { photoId: (photoId as string).toLowerCase(), draftId: (draftId as string).toLowerCase(), pointId: pointId === null ? null : (pointId as string).toLowerCase() }
+    return { fn, body: { ...ids, storageKey: key, takenAt }, fields: ['route_draft_photo'] }
+  }
   if (fn === 'public-identity-save') {
     if (body.mode !== 'save' || !isObject(body.fields) || Object.keys(body).some((k) => k !== 'mode' && k !== 'fields')) return null
     const entries = Object.entries(body.fields)

@@ -29,6 +29,12 @@
  * `portalViewUploadUrl` also signs the upload of the owner's new photo, and `portalViewReadUrls` signs
  * short-lived reads of the private thumbnails of the viewed record (not the logo, item 4.c).
  *
+ * #1433 (contract `places-cms.md` §11.2, BR-ROTA-006 item 1): Roteiros. The `drive.*` reads and writes of the route
+ * editor ride the same lists and database functions, as the owner; a refusal of theirs keeps its code (`TGW*`), so the
+ * Portal says what the owner would read. The photos a write releases (`deletable_storage_keys`) are deleted here, only
+ * inside the owner's route-draft folder. `register-diary-photo` (a draft photo, audited) and `route-preview` (a path,
+ * saves nothing, not audited) go through `callPortalViewFunction`; the photo uploads on a URL signed here.
+ *
  * Logs carry ids and error codes, never a name, an e-mail or a document.
  */
 
@@ -42,7 +48,11 @@ import { placesPortalOrigin } from '@/lib/partnerships/acceptance-link'
 import { isAppPartnerType } from '@/lib/partnerships/partner-kind'
 import {
   isPortalViewPhotoExtension,
+  PORTAL_VIEW_ROUTE_FUNCTIONS,
   placeChangePhotoPath,
+  releasedRouteDraftPhotos,
+  releasesRoutePhotos,
+  routeDraftPhotoPath,
   portalViewFunctionCall,
   portalViewReadPaths,
   PORTAL_VIEW_READ_URL_SECONDS,
@@ -58,6 +68,7 @@ import {
   type PortalViewClaims,
 } from '@/lib/partnerships/portal-view-token'
 import { PLACE_SUBMISSION_PHOTOS_BUCKET } from '@/lib/services/place-submission-photos'
+import { DIARY_PHOTO_BUCKET } from '@/lib/routes/route-revisions'
 
 /** The portal route that receives the access (`tuggi-places` `src/app/api/portal/view/route.ts`). */
 export const PORTAL_VIEW_OPEN_PATH = '/api/portal/view'
@@ -72,10 +83,13 @@ export type ViewError =
   | 'unavailable'
   | 'bad_request'
   | 'owner_only'
-/** `field` names the argument a write was refused for (`owner_only`, `invalid`); `detail` the state (`status`). */
+/**
+ * `field` names the argument a write was refused for (`owner_only`, `invalid`); `detail` the state (`status`), or the
+ * DETAIL of a refusal of Roteiros, whose database code goes in `code` (#1433).
+ */
 export type ViewOutcome<T> =
   | { ok: true; data: T }
-  | { ok: false; status: number; error: ViewError | string; field?: string; detail?: string }
+  | { ok: false; status: number; error: ViewError | string; field?: string; detail?: string; code?: string }
 
 const nowSeconds = () => Math.floor(Date.now() / 1000)
 const refuse = (status: number, error: ViewError) => ({ ok: false as const, status, error })
@@ -224,9 +238,25 @@ export async function readPortalView(session: unknown, fn: unknown, args: unknow
   return { ok: true, data }
 }
 
+/** The codes of the `drive.*` route functions the Portal turns into a sentence (`routeProblem`, `portal-roteiros.md` §11). */
+const ROUTE_CODE = /^(TGW\d{2}|22023)$/
+
+/**
+ * #1433: a refusal of Roteiros keeps its code and DETAIL, as `driveRpc` gives them to the owner's editor: `422`
+ * `{ error: "route", code, detail }`. `null` for any other function or code, which maps as before.
+ */
+function routeFailure(fn: string, error: RpcError): ViewOutcome<never> | null {
+  const code = typeof error.code === 'string' ? error.code : ''
+  if (!PORTAL_VIEW_ROUTE_FUNCTIONS.includes(fn) || !ROUTE_CODE.test(code)) return null
+  const detail = (error.details ?? '').trim().slice(0, 64)
+  return { ok: false, status: 422, error: 'route', code, ...(detail ? { detail } : {}) }
+}
+
 /** The view has no portal session of its own to renew: a 401 from the database is not "log in again". */
 function readFailure(fn: string, error: RpcError): ViewOutcome<never> {
   console.error('[portal-view] read failed', fn, error.code)
+  const route = routeFailure(fn, error)
+  if (route) return route
   const failure = rpcFailure(error)
   return failure.status === 401 ? refuse(502, 'unavailable') : { ok: false, status: failure.status, error: failure.body.error }
 }
@@ -266,13 +296,37 @@ export async function writePortalView(session: unknown, fn: unknown, args: unkno
     const write = portalViewPartnerWrite(fn, args)
     if (!write) return refuse(403, 'read_only')
     const { data, error } = await db.rpc('portal_view_partner_write', { p_client_id: clientId, p_admin_id: adminId, p_fn: write.fn, p_args: write.args })
-    return error ? writeFailure(write.fn, error) : { ok: true, data }
+    if (error) return writeFailure(write.fn, error)
+    await deleteReleasedPhotos(live.claims, write.fn, data)
+    return { ok: true, data }
   }
   if (submissionId === null) return refuse(401, 'view_ended')
   const write = portalViewWrite(fn, args, submissionId)
   if (!write) return refuse(403, 'read_only')
   const { data, error } = await db.rpc('portal_view_write', { p_submission_id: submissionId, p_admin_id: adminId, p_fn: write.fn, p_args: write.args })
-  return error ? writeFailure(write.fn, error) : { ok: true, data }
+  if (error) return writeFailure(write.fn, error)
+  await deleteReleasedPhotos(live.claims, write.fn, data)
+  return { ok: true, data }
+}
+
+/**
+ * #1433 (contract `places-cms.md` §11.2): the photos a route write released (`deletable_storage_keys`), which the
+ * Portal deletes with the owner's session and the view has none to delete with. Deleted here with `service_role`, so
+ * only keys of the owner's own route-draft folder (`releasedRouteDraftPhotos`), resolved from the session and never
+ * from the body. The write already stands: a failure is logged by count and left to the orphan sweep.
+ */
+async function deleteReleasedPhotos(claims: PortalViewClaims, fn: string, data: unknown): Promise<void> {
+  if (!releasesRoutePhotos(fn, data)) return
+  const owner = await viewOwner(claims)
+  if (!owner.ok) {
+    console.error('[portal-view] released photos kept, owner unknown', fn)
+    return
+  }
+  const { keys, dropped } = releasedRouteDraftPhotos(fn, data, owner.ownerId)
+  if (dropped) console.error('[portal-view] released photos outside the owner folder kept', fn, dropped)
+  if (!keys.length) return
+  const { error } = await getSupabaseService().storage.from(DIARY_PHOTO_BUCKET).remove(keys)
+  if (error) console.error('[portal-view] released photos delete failed', fn, keys.length)
 }
 
 /**
@@ -282,6 +336,8 @@ export async function writePortalView(session: unknown, fn: unknown, args: unkno
  */
 function writeFailure(fn: string, error: WriteError): ViewOutcome<never> {
   console.error('[portal-view] write failed', fn, error.code)
+  const route = routeFailure(fn, error)
+  if (route) return route
   const detail = (error.details ?? '').trim()
   if (error.code === 'TGP10' && detail === 'owner_only') {
     const hint = (error.hint ?? '').trim()
@@ -309,11 +365,13 @@ function writeFailure(fn: string, error: WriteError): ViewOutcome<never> {
 export async function portalViewUploadUrl(
   session: unknown,
   ext: unknown,
-  target?: unknown
+  target?: unknown,
+  draftId?: unknown
 ): Promise<ViewOutcome<{ path: string; token: string; signedUrl: string }>> {
   const live = sessionOf(session)
   if (!live.ok) return live.refusal
   if (target === 'profile_photo') return profilePhotoUploadUrl(live.claims, ext)
+  if (target === 'route_draft_photo') return routeDraftPhotoUploadUrl(live.claims, ext, draftId)
   if (target !== undefined && target !== null) return refuse(400, 'bad_request')
   const { submissionId } = live.claims
   if (submissionId === null) return refuse(403, 'read_only')
@@ -331,6 +389,25 @@ async function profilePhotoUploadUrl(claims: PortalViewClaims, ext: unknown): Pr
   const owner = await viewOwner(claims)
   if (!owner.ok) return owner.refusal
   return signedUpload(PROFILE_PHOTOS_BUCKET, profilePhotoPath(owner.ownerId, randomUUID()))
+}
+
+const DRAFT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * #1433: the upload of one photo of the owner's route draft, `<owner>/route-drafts/<draft>/<uuid>.jpg` in
+ * `travel-diary-photos` (the Portal shrinks every photo to JPEG), which the Portal then registers through
+ * `register-diary-photo`; the uuid is the photo id. Either view: a route belongs to the account. Nothing is
+ * registered until the function screened it, and the function refuses a draft of another account (TGW19).
+ */
+async function routeDraftPhotoUploadUrl(
+  claims: PortalViewClaims,
+  ext: unknown,
+  draftId: unknown
+): Promise<ViewOutcome<{ path: string; token: string; signedUrl: string }>> {
+  if (ext !== 'jpg' || typeof draftId !== 'string' || !DRAFT_ID.test(draftId)) return refuse(400, 'bad_request')
+  const owner = await viewOwner(claims)
+  if (!owner.ok) return owner.refusal
+  return signedUpload(DIARY_PHOTO_BUCKET, routeDraftPhotoPath(owner.ownerId, draftId, randomUUID()))
 }
 
 async function signedUpload(bucket: string, path: string): Promise<ViewOutcome<{ path: string; token: string; signedUrl: string }>> {
@@ -423,20 +500,23 @@ export async function callPortalViewFunction(
     return { ok: false, status: 409, error: 'owner_only', field: 'public_contact_consent' }
   }
 
-  const active = await adminStillActive(adminId)
-  if (active === 'unknown') return refuse(502, 'unavailable')
-  if (active === 'no') return refuse(401, 'view_ended')
+  // #1433: `route-preview` saves nothing (`fields` null): like a read, no admin check and no audit row.
+  if (call.fields !== null) {
+    const active = await adminStillActive(adminId)
+    if (active === 'unknown') return refuse(502, 'unavailable')
+    if (active === 'no') return refuse(401, 'view_ended')
 
-  const subject = clientId !== null ? { entity: 'CLIENT' as const, id: clientId, label: 'partner record' } : { entity: 'PARTNER_PROPOSAL' as const, id: submissionId as string, label: 'portal submission' }
-  const audited = await logAuditEvent({
-    request,
-    action: 'PORTAL_VIEW_WRITE',
-    entity: subject.entity,
-    entityId: subject.id,
-    userId: adminId,
-    description: `Portal view: ${call.fn} saved by the CMS admin for ${subject.label} ${subject.id}; fields: ${call.fields.join(', ')}`,
-  })
-  if (!audited) return refuse(503, 'audit_failed')
+    const subject = clientId !== null ? { entity: 'CLIENT' as const, id: clientId, label: 'partner record' } : { entity: 'PARTNER_PROPOSAL' as const, id: submissionId as string, label: 'portal submission' }
+    const audited = await logAuditEvent({
+      request,
+      action: 'PORTAL_VIEW_WRITE',
+      entity: subject.entity,
+      entityId: subject.id,
+      userId: adminId,
+      description: `Portal view: ${call.fn} saved by the CMS admin for ${subject.label} ${subject.id}; fields: ${call.fields.join(', ')}`,
+    })
+    if (!audited) return refuse(503, 'audit_failed')
+  }
 
   let res: Response
   try {

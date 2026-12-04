@@ -206,3 +206,79 @@ Deno.test('#1417: 120 calls per hour per account, counted by the verified accoun
   const other = await call(draftBody());
   assertEquals(other.status, 200, 'another account is not limited by the first one');
 });
+
+// ── #1433: the CMS server's entry, for the admin's "Ver como o parceiro" ──────────────────
+
+const OWNER = '66666666-7777-4888-8999-aaaaaaaaaaaa';
+const OWNER_KEY = `${OWNER}/route-drafts/${DRAFT}/${PHOTO}.jpg`;
+const MACHINE_KEY = 'test-service-role-key';
+
+/** The harness request, with the bearer and the view header swapped as the case needs. */
+async function callAs(body: unknown, auth: { bearer: string; viewAs?: string }) {
+  const base = request(body);
+  const headers = new Headers(base.headers);
+  headers.set('authorization', `Bearer ${auth.bearer}`);
+  if (auth.viewAs !== undefined) headers.set('x-tuggi-view-as', auth.viewAs);
+  const res = await handler(new Request(base.url, { method: 'POST', headers, body: JSON.stringify(body) }));
+  return { status: res.status, body: await res.json() };
+}
+
+Deno.test('BR-B2B-062 item 4.b (#1433): a machine key with x-tuggi-view-as screens the draft photo and registers it for that account', async () => {
+  const trail = setUp({ user: null });
+  const out = await callAs(draftBody({ storageKey: OWNER_KEY }), { bearer: MACHINE_KEY, viewAs: OWNER.toUpperCase() });
+  assertEquals(out.status, 200);
+  assertEquals(trail.downloaded, [OWNER_KEY]);
+  assertEquals(fetchCalls.filter((u) => u.startsWith('https://vision.googleapis.com/')).length, 1);
+  const args = trail.rpcArgs.add_route_draft_photo_as as Record<string, unknown>;
+  assertEquals([args.p_user_id, args.p_draft_id, args.p_point_id, args.p_storage_key], [OWNER, DRAFT, POINT, OWNER_KEY]);
+});
+
+Deno.test('BR-ROTA-008 item 4 (#1433): the view gets the same screening, an improper photo is deleted and never registered', async () => {
+  const trail = setUp({ user: null, vision: IMPROPER });
+  const out = await callAs(draftBody({ storageKey: OWNER_KEY }), { bearer: MACHINE_KEY, viewAs: OWNER });
+  assertEquals(out.status, 422);
+  assertEquals(trail.removed, [[OWNER_KEY]]);
+  assertEquals(trail.rpcArgs, {});
+});
+
+Deno.test('#1433: a machine key without the header, or with one that is not a uuid, is 401 and reads nothing', async () => {
+  for (const viewAs of [undefined, '', 'owner', `${OWNER}/x`]) {
+    const trail = setUp({ user: null });
+    const out = await callAs(draftBody({ storageKey: OWNER_KEY }), { bearer: MACHINE_KEY, viewAs });
+    assertEquals(out.status, 401, String(viewAs));
+    assertEquals(trail.downloaded, []);
+    assertEquals(trail.rpcArgs, {});
+  }
+});
+
+Deno.test("#1433: the view registers a route draft's photo only; the app's diary bodies are 400 and nothing is read", async () => {
+  for (const body of [
+    { photoId: PHOTO, annotationId: POINT, storageKey: `${OWNER}/${PHOTO}.jpg`, takenAt: TAKEN_AT },
+    { photoId: PHOTO, diaryId: DRAFT, storageKey: `${OWNER}/${PHOTO}.jpg`, takenAt: TAKEN_AT },
+  ]) {
+    const trail = setUp({ user: null });
+    const out = await callAs(body, { bearer: MACHINE_KEY, viewAs: OWNER });
+    assertEquals(out.status, 400, JSON.stringify(Object.keys(body)));
+    assertEquals(trail.downloaded, []);
+    assertEquals(trail.rpcArgs, {});
+  }
+});
+
+Deno.test('#1433: the view key outside the owner folder is 400, the header never widens the folder', async () => {
+  const trail = setUp({ user: null });
+  const out = await callAs(draftBody(), { bearer: MACHINE_KEY, viewAs: OWNER });
+  assertEquals(out.status, 400);
+  assertEquals(trail.downloaded, []);
+});
+
+Deno.test("#1433: a user's JWT with x-tuggi-view-as of another person registers in the JWT's own account, never the header's", async () => {
+  let trail = setUp({ user: USER });
+  let out = await callAs(draftBody(), { bearer: 'user-session-token', viewAs: OWNER });
+  assertEquals(out.status, 200);
+  assertEquals((trail.rpcArgs.add_route_draft_photo_as as Record<string, unknown>).p_user_id, USER);
+
+  trail = setUp({ user: USER });
+  out = await callAs(draftBody({ storageKey: OWNER_KEY }), { bearer: 'user-session-token', viewAs: OWNER });
+  assertEquals(out.status, 400, "the header does not open the other person's folder");
+  assertEquals(trail.rpcArgs, {});
+});

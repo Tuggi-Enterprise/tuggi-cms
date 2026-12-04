@@ -88,7 +88,7 @@ const body = (over: Record<string, unknown> = {}) => ({ waypoints: [A, B, C], tr
 
 async function call(
   payload: unknown,
-  opts: { user?: string | null; token?: string | null; method?: string; ip?: string; anonymous?: boolean } = {},
+  opts: { user?: string | null; token?: string | null; method?: string; ip?: string; anonymous?: boolean; viewAs?: string } = {},
 ): Promise<{ status: number; json: Record<string, unknown> }> {
   sent.length = 0;
   const user = opts.user === undefined ? newUser() : opts.user;
@@ -97,6 +97,7 @@ async function call(
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (token !== null) headers.authorization = `Bearer ${token}`;
   if (opts.ip) headers['x-forwarded-for'] = opts.ip;
+  if (opts.viewAs !== undefined) headers['x-tuggi-view-as'] = opts.viewAs;
   const response = await withFakes(() => handler(new Request('http://edge.test/route-preview', {
     method: opts.method ?? 'POST',
     headers,
@@ -406,4 +407,40 @@ Deno.test('#1417 only POST: another method is 405', async () => {
   const { status, json } = await call(undefined, { method: 'GET' });
   assertEquals(status, 405);
   assertEquals(json, { error: 'method_not_allowed' });
+});
+
+// ── #1433: the CMS server's entry, for the admin's "Ver como o parceiro" ──────────────────
+
+const MACHINE_KEY = 'test-service-role-key';
+
+Deno.test('BR-B2B-062 item 4.b (#1433): a machine key with x-tuggi-view-as gets the path, as the owner would', async () => {
+  reply = () => Response.json(OSRM_ROUTE);
+  const owner = newUser();
+  const r = await call(body(), { user: null, token: MACHINE_KEY, viewAs: owner.toUpperCase() });
+  assertEquals(r.status, 200);
+  assertEquals(r.json, { polyline: POLYLINE, distance_m: 1234, duration_s: 1004 });
+  assertEquals(sent.length, 1);
+});
+
+Deno.test('#1433: a machine key without the header, or with one that is not a uuid, is 401 before any provider', async () => {
+  for (const viewAs of [undefined, '', 'owner', `${newUser()}/x`]) {
+    const r = await call(body(), { user: null, token: MACHINE_KEY, viewAs });
+    assertEquals(r.status, 401, String(viewAs));
+    assertEquals(r.json, { error: 'unauthorized' });
+    assertEquals(sent.length, 0);
+  }
+});
+
+Deno.test("#1433: the view's calls count against the owner's limit, and a user's JWT with that owner in the header counts against its own", async () => {
+  reply = () => Response.json(OSRM_ROUTE);
+  const owner = newUser();
+  const limit = RATE_LIMIT_CONFIG['route-preview'];
+  for (let i = 0; i < limit.maxRequests; i++) {
+    const r = await call(body(), { user: null, token: MACHINE_KEY, viewAs: owner });
+    assert(r.status === 200, `call ${i + 1} was ${r.status}`);
+  }
+  const over = await call(body(), { user: null, token: MACHINE_KEY, viewAs: owner });
+  assertEquals(over.status, 429);
+  const jwt = await call(body(), { viewAs: owner });
+  assertEquals(jwt.status, 200, "the header never makes a user's JWT count as the owner");
 });

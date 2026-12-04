@@ -18,6 +18,10 @@
  * `register-profile-photo` as the owner, audited before the call, and answers with the function's own
  * status and body; `{ "action": "read_urls", "session", "bucket", "paths" }` answers `{ urls }`, reads of
  * 10 minutes of the viewed record's private thumbnails (up to 20; a path of another record refuses all).
+ * #1433 (Roteiros): the `drive.*` route functions ride `read` and `write`, and a refusal of theirs answers `422`
+ * `{ error: "route", code, detail }`; `upload_url` with `"target": "route_draft_photo", "draft_id"` signs one photo of
+ * the owner's draft (`travel-diary-photos`); `call_function` also runs `register-diary-photo` (audited) and
+ * `route-preview` (saves nothing, not audited).
  *
  * Public to the CMS session on purpose: the caller is the Worker, never a browser. Barriers:
  * `withRateLimit`; `PLACES_CMS_SECRET` (`isPlacesWorker`); and the signed access or session, which
@@ -47,7 +51,7 @@ const reply = <T,>(o: ViewOutcome<T>, body: (data: T) => unknown) =>
   o.ok
     ? NextResponse.json(body(o.data), { headers: { 'Cache-Control': 'no-store' } })
     : NextResponse.json(
-        { error: o.error, ...(o.field ? { field: o.field } : {}), ...(o.detail ? { detail: o.detail } : {}) },
+        { error: o.error, ...(o.code ? { code: o.code } : {}), ...(o.field ? { field: o.field } : {}), ...(o.detail ? { detail: o.detail } : {}) },
         { status: o.status, headers: { 'Cache-Control': 'no-store' } }
       )
 
@@ -66,7 +70,7 @@ export const POST = withRateLimit(PER_MINUTE, MINUTE)(
       return reply(await writePortalView(body.session, body.fn, body.args), (data) => ({ data }))
     }
     if (body?.action === 'upload_url') {
-      const signed = await portalViewUploadUrl(body.session, body.ext, body.target)
+      const signed = await portalViewUploadUrl(body.session, body.ext, body.target, body.draft_id)
       return reply(signed, (d) => ({ path: d.path, token: d.token, signed_url: d.signedUrl }))
     }
     if (body?.action === 'call_function') {

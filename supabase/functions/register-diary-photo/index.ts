@@ -17,19 +17,26 @@
 // answers are in `_shared/diary-photo-registration.ts` and in `docs/contracts/diario-de-bordo.md`.
 //
 // Who calls: the app, and the places portal for a draft (#1417), with the user's session JWT. The user id comes from the token
-// (`auth.getUser`), never from the body. Our own machine keys are not a user and get 401.
+// (`auth.getUser`), never from the body, and the header below is ignored on that path.
+// #1433 (BR-B2B-062 item 4.b): the CMS server, for the admin's "Ver como o parceiro", calls with one of our own
+// machine keys and `x-tuggi-view-as: <owner uuid>` (`_shared/view-as.ts`), which the CMS resolved from its signed
+// view session and audited before the call. That entry registers a route draft's photo only (a `draftId` body),
+// with the same screening and the same `drive.add_route_draft_photo_as`; the app's diary bodies get 400 there.
+// A machine key without a valid header is no one: 401.
 //
 // The key `GOOGLE_VISION_API_KEY` (its own key: `GOOGLE_CLOUD_API_KEY` does not reach Vision) lives only in the Edge Function secrets. Nothing of the photo, its
 // key (which carries the user id), the user id or the provider answer goes to the log: the status
 // and the outcome only.
 //
-// Deploy: supabase functions deploy register-diary-photo (verify_jwt stays on), after the migrations
+// Deploy: supabase functions deploy register-diary-photo --no-verify-jwt (#1433: the gateway would refuse the CMS's
+// server key; the code checks the user's JWT itself with `auth.getUser`), after the migrations
 // that create `drive.add_annotation_photo_as`, `drive.add_diary_cover_photo_as` and
 // `drive.add_route_draft_photo_as` (db-tuggiApp 20261203100000). Before that last one, a draft body
 // gets 503 (the RPC does not exist) and nothing is written; the two app bodies are unchanged.
 
 import { createAdminClient } from '../_shared/supabase-client.ts';
 import { isOwnMachineKey } from '../_shared/auth-middleware.ts';
+import { VIEW_AS_HEADER, viewAsUserId } from '../_shared/view-as.ts';
 import { checkRateLimit, RATE_LIMIT_CONFIG } from '../_shared/rate-limiter.ts';
 import { classifyWithSafeSearch, DIARY_PHOTO_BUCKET } from '../_shared/photo-moderation.ts';
 import {
@@ -48,6 +55,10 @@ const json = (status: number, body: unknown) =>
 
 const VISION_API_KEY = Deno.env.get('GOOGLE_VISION_API_KEY') ?? '';
 
+/** A body that names a route draft (`draftId`), the only one the view's entry registers. */
+const isDraftBody = (body: unknown): boolean =>
+  typeof body === 'object' && body !== null && !Array.isArray(body) && typeof (body as Record<string, unknown>).draftId === 'string';
+
 /** The answer of an RPC that returns `(photo_id, created, replaced_storage_keys)`. */
 function coverResult(data: unknown, error: { code?: unknown } | null): RegisterCoverResult {
   if (error) return { ok: false, code: typeof error.code === 'string' ? error.code : null };
@@ -61,7 +72,10 @@ Deno.serve(async (req) => {
   const db = createAdminClient();
   const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
   let userId: string | null = null;
-  if (token && !isOwnMachineKey(token)) {
+  const viaView = Boolean(token) && isOwnMachineKey(token);
+  if (viaView) {
+    userId = viewAsUserId(req.headers.get(VIEW_AS_HEADER));
+  } else if (token) {
     const { data, error } = await db.auth.getUser(token);
     userId = error ? null : data.user?.id ?? null;
   }
@@ -77,6 +91,11 @@ Deno.serve(async (req) => {
   }
 
   const body = await req.json().catch(() => null);
+  // #1433: the view saves what the portal panel saves, a route draft's photo; the app's diary is not the panel's.
+  if (viaView && userId && !isDraftBody(body)) {
+    console.log(`[${FUNCTION_NAME}] status=400 outcome=view_not_draft`);
+    return json(400, { error: 'invalid_body' });
+  }
   const result = await handleDiaryPhotoRegistration(body, userId, {
     hasApiKey: Boolean(VISION_API_KEY),
     now: () => new Date(),

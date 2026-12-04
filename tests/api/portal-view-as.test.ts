@@ -46,6 +46,8 @@ interface Scenario {
   cmsAdmin: boolean
   /** #1431: `createSignedUrls`, each call's bucket, paths and lifetime. */
   signedReads: { bucket: string; paths: string[]; expiresIn: number }[]
+  /** #1433: `storage.remove`, each call's bucket and keys. */
+  removed: { bucket: string; keys: string[] }[]
 }
 let scenario: Scenario
 
@@ -84,6 +86,10 @@ function serviceClient() {
         createSignedUrls: async (paths: string[], expiresIn: number) => {
           scenario.signedReads.push({ bucket, paths, expiresIn })
           return { data: paths.map((path) => ({ path, signedUrl: `https://db.example/storage/v1/object/sign/${bucket}/${path}?token=rd`, error: null })), error: null }
+        },
+        remove: async (keys: string[]) => {
+          scenario.removed.push({ bucket, keys })
+          return { data: [], error: null }
         },
         createSignedUploadUrl: async (path: string) => {
           scenario.uploads.push({ bucket, path })
@@ -162,6 +168,7 @@ beforeEach(() => {
     uploads: [],
     cmsAdmin: true,
     signedReads: [],
+    removed: [],
   }
 })
 
@@ -433,6 +440,12 @@ const PERSON_READS: [string, Record<string, unknown> | undefined][] = [
   ['portal_my_measures_v1', {}],
   ['portal_my_creations_v1', {}],
   ['portal_my_guide_profile_v1', {}],
+  // #1433 Roteiros (places-cms.md §11.2), the same on both lists
+  ['can_publish_routes', {}],
+  ['get_my_route_list', {}],
+  ['get_my_route_draft', { p_draft_id: 'f1433f14-1433-4143-8143-f14331433f14' }],
+  ['get_my_route_revision', { p_route_id: 'f1433f14-1433-4143-8143-f14331433f14', p_revision_no: null }],
+  ['search_route_stop_pois', { p_south: -23.1, p_west: -43.9, p_north: -22.7, p_east: -43.1, p_query: null, p_limit: 100 }],
 ]
 
 test('#1424: an admin gets a 303 for an approved person, the access names the record ("c", never "s"), and the audit row is of the CLIENT', async () => {
@@ -608,7 +621,7 @@ test('#1424: until partner.portal_view_partner_call exists the read of a person 
 
 test('#1424 #1430 BR-B2B-062 item 4.a: PARTNER_READS is exactly the list of the contract, §11.1 item 4 and block #1430', () => {
   assert.deepEqual([...token.PORTAL_VIEW_PARTNER_READS].sort(), [...new Set(PERSON_READS.map(([fn]) => fn))].sort())
-  assert.equal(token.PORTAL_VIEW_PARTNER_READS.length, 15)
+  assert.equal(token.PORTAL_VIEW_PARTNER_READS.length, 20)
 })
 
 test('#1424: the place token of #996, without "c", still signs and verifies as a submission', () => {
@@ -623,6 +636,16 @@ test('#1424: the place token of #996, without "c", still signs and verifies as a
 // ── #1430: the view saves what the partner saves, never a legal act (BR-B2B-062 item 4) ──
 
 const ATTRACTION = 'f1430f14-1430-4143-8143-143014301430'
+
+/** `places-cms.md` §11.2 (#1433): the writes of Roteiros, the same on both lists. */
+const ROUTE_CONTRACT_WRITES: Record<string, string[]> = {
+  save_route_draft: ['p_draft_id', 'p_name', 'p_description', 'p_visibility', 'p_travel_mode', 'p_stops', 'p_polyline', 'p_distance_m', 'p_duration_s', 'p_cover_photo_key', 'p_good_for', 'p_text_language'],
+  submit_route_draft: ['p_draft_id'],
+  delete_route_draft: ['p_draft_id'],
+  delete_route_draft_photo: ['p_photo_id'],
+  remove_my_route: ['p_route_id'],
+  cancel_my_route_revision: ['p_route_id'],
+}
 
 /** `places-cms.md` §11.1, block #1430: the place writes and their keys. */
 const CONTRACT_WRITES: Record<string, string[]> = {
@@ -640,6 +663,7 @@ const CONTRACT_WRITES: Record<string, string[]> = {
   portal_reorder_partner_picks: ['p_attraction_ids', 'p_submission_id'],
   portal_suggest_partner_pick: ['p_name', 'p_latitude', 'p_longitude', 'p_note', 'p_submission_id'],
   portal_cancel_partner_pick_suggestion: ['p_suggestion_id', 'p_submission_id'],
+  ...ROUTE_CONTRACT_WRITES,
 }
 
 /** `parceiro-sem-local.md` §9.13, block #1430: the person writes. */
@@ -653,6 +677,7 @@ const CONTRACT_PARTNER_WRITES = [
   'portal_reorder_partner_picks',
   'portal_suggest_partner_pick',
   'portal_cancel_partner_pick_suggestion',
+  ...Object.keys(ROUTE_CONTRACT_WRITES),
 ]
 
 /** Item 4.c: acceptance, payment and account link, named by the contract. On no list, read or write. */
@@ -678,6 +703,9 @@ test('#1430 BR-B2B-062 item 4.b: WRITES and PARTNER_WRITES are exactly the lists
     p_submission_id: SUBMISSION, p_changes: {}, p_answers: {}, p_kind: 'photo', p_slot: 0, p_photo_path: null, p_text: null,
     p_request_id: null, p_body: 'ok', p_attraction_id: ATTRACTION, p_attraction_ids: [ATTRACTION], p_name: null,
     p_latitude: -22.9, p_longitude: -43.2, p_note: null, p_suggestion_id: null,
+    p_draft_id: ATTRACTION, p_route_id: ATTRACTION, p_photo_id: ATTRACTION, p_description: '', p_visibility: 'public',
+    p_travel_mode: 'walk', p_stops: [], p_polyline: null, p_distance_m: null, p_duration_s: null, p_cover_photo_key: null,
+    p_good_for: null, p_text_language: 'pt',
   }
   for (const [fn, keys] of Object.entries(CONTRACT_WRITES)) {
     const args = Object.fromEntries(keys.map((k) => [k, sample[k]]))
@@ -693,9 +721,11 @@ test('#1430 BR-B2B-062 item 4.c: no legal act of the person is on any list, read
     assert.equal(token.portalViewRead(fn, { p_submission_id: SUBMISSION }, SUBMISSION), null, fn)
     assert.equal(token.portalViewPartnerRead(fn, {}), null, fn)
   }
-  // No write that accepts, pays, links or submits: the write lists hold none of those verbs.
+  // No write that accepts, pays, links or submits: the write lists hold none of those verbs. #1433: the one exception
+  // is `submit_route_draft`, the send of a route to the curators, which is no legal act (places-cms.md §11.2).
   for (const list of [token.PORTAL_VIEW_WRITES, token.PORTAL_VIEW_PARTNER_WRITES]) {
-    assert.ok(!(list as readonly string[]).some((fn) => /accept|pay|refund|renewal|claim|link|submit/.test(fn)), list.join())
+    const own = (list as readonly string[]).filter((fn) => fn !== 'submit_route_draft')
+    assert.ok(!own.some((fn) => /accept|pay|refund|renewal|claim|link|submit/.test(fn)), list.join())
   }
 })
 
@@ -1084,4 +1114,240 @@ test('#1431 BR-B2B-062 item 4.a: read_urls signs 10-minute reads of the viewed r
   assert.equal((await view({ action: 'read_urls', session: person, bucket: 'place-submission-photos', paths: [change] })).status, 403, 'a person view has no submission folder')
   assert.equal((await view({ action: 'read_urls', session: person, bucket: 'profile-photos', paths: [`${PERSON_OWNER}/${PHOTO_ID}.jpg`] })).status, 200)
   assert.equal(scenario.signedReads.length, 3)
+})
+
+// ── #1433: Roteiros in the view (places-cms.md §11.2, BR-ROTA-006 item 1, BR-B2B-062 item 4) ──
+
+const DRAFT = 'f1433f14-1433-4143-8143-f14331433f14'
+const POINT = 'f1433f14-1433-4143-8143-000000000001'
+const ownerDraftPhoto = (owner: string, photo = PHOTO_ID) => `${owner}/route-drafts/${DRAFT}/${photo}.jpg`
+
+const saveArgs = (over: Record<string, unknown> = {}) => ({
+  p_draft_id: DRAFT, p_name: 'Centro a pé', p_description: 'Três paradas', p_visibility: 'public', p_travel_mode: 'drive',
+  p_stops: [{ kind: 'poi', attraction_id: ATTRACTION }, { kind: 'point', lat: -22.9, lng: -43.2, name: 'Mirante' }],
+  p_polyline: '_p~iF~ps|U', p_distance_m: 1_250_000, p_duration_s: 54_000, p_cover_photo_key: null, p_good_for: ['family'],
+  p_text_language: 'pt', ...over,
+})
+
+test('#1433 BR-ROTA-006 item 1: the reads and writes of Roteiros are on both lists, by name and never by a portal_ prefix', () => {
+  const reads = ['can_publish_routes', 'get_my_route_list', 'get_my_route_draft', 'get_my_route_revision', 'search_route_stop_pois']
+  for (const list of [token.PORTAL_VIEW_READS, token.PORTAL_VIEW_PARTNER_READS]) {
+    for (const fn of reads) assert.ok((list as readonly string[]).includes(fn), fn)
+  }
+  for (const list of [token.PORTAL_VIEW_WRITES, token.PORTAL_VIEW_PARTNER_WRITES]) {
+    for (const fn of Object.keys(ROUTE_CONTRACT_WRITES)) assert.ok((list as readonly string[]).includes(fn), fn)
+  }
+  // A drive name off the list is refused like any other.
+  assert.equal(token.portalViewRead('get_my_trips', {}, SUBMISSION), null)
+  assert.equal(token.portalViewPartnerWrite('add_route_draft_photo_as', {}), null, 'the photo RPC skips the filter: never on a list')
+})
+
+test('#1433: each argument of Roteiros is checked by its type, and save_route_draft takes the 12 of the Portal', () => {
+  const ok = (fn: string, args: unknown) => token.portalViewWrite(fn, args, SUBMISSION) !== null && token.portalViewPartnerWrite(fn, args) !== null
+  assert.ok(ok('save_route_draft', saveArgs()), 'a car route past 1000 km passes')
+  assert.ok(ok('save_route_draft', saveArgs({ p_stops: { anything: 'the function judges it' }, p_good_for: null, p_distance_m: null })))
+  assert.ok(token.portalViewRead('get_my_route_revision', { p_route_id: DRAFT, p_revision_no: 3 }, SUBMISSION))
+  const refused: [string, Record<string, unknown>][] = [
+    ['save_route_draft', saveArgs({ p_distance_m: 2_147_483_648 })],
+    ['save_route_draft', saveArgs({ p_duration_s: 1.5 })],
+    ['save_route_draft', saveArgs({ p_good_for: [1] })],
+    ['save_route_draft', saveArgs({ p_good_for: 'family' })],
+    ['save_route_draft', saveArgs({ p_name: 7 })],
+    ['save_route_draft', saveArgs({ p_draft_id: 'x' })],
+    ['save_route_draft', saveArgs({ p_user_id: OTHER })],
+    ['delete_route_draft_photo', { p_photo_id: 'not-a-uuid' }],
+    ['remove_my_route', { p_route_id: DRAFT, p_submission_id: SUBMISSION }],
+  ]
+  for (const [fn, args] of refused) assert.equal(token.portalViewPartnerWrite(fn, args), null, `${fn} ${JSON.stringify(args).slice(0, 60)}`)
+  assert.equal(token.portalViewRead('get_my_route_revision', { p_route_id: DRAFT, p_revision_no: 1.5 }, SUBMISSION), null)
+})
+
+test('#1433 BR-B2B-062 item 4.a: a read of Roteiros runs as the owner of each view and leaves no audit row', async () => {
+  const place = await openedSession()
+  const person = await personSession()
+  const audits = scenario.audits.length
+  scenario.rpcAnswer = { data: true, error: null }
+  let res = await view({ action: 'read', session: place, fn: 'can_publish_routes', args: {} })
+  assert.equal(res.status, 200)
+  assert.deepEqual(await res.json(), { data: true })
+  res = await view({ action: 'read', session: person, fn: 'get_my_route_list' })
+  assert.equal(res.status, 200)
+  assert.deepEqual(
+    scenario.rpcCalls.map((c) => [c.fn, c.args.p_fn]),
+    [['portal_view_call', 'can_publish_routes'], ['portal_view_partner_call', 'get_my_route_list']]
+  )
+  assert.equal(scenario.audits.length, audits, 'a read is not audited')
+})
+
+test('#1433 BR-B2B-062 item 4.b: a write of Roteiros goes to the database view with the admin, and the CMS writes no second audit row', async () => {
+  const session = await personSession()
+  const audits = scenario.audits.length
+  scenario.rpcAnswer = { data: [{ route_id: DRAFT, status: 'pending_review', revision_no: 1, revision_state: 'pending' }], error: null }
+  const res = await view({ action: 'write', session, fn: 'submit_route_draft', args: { p_draft_id: DRAFT } })
+  assert.equal(res.status, 200)
+  assert.deepEqual(scenario.rpcCalls[0], { fn: 'portal_view_partner_write', args: { p_client_id: PERSON, p_admin_id: ADMIN_ID, p_fn: 'submit_route_draft', p_args: { p_draft_id: DRAFT } } })
+  assert.equal(scenario.audits.length, audits)
+})
+
+test('#1433: a refusal of Roteiros keeps its code and DETAIL (422 route), for the sentence the owner would read', async () => {
+  const session = await openedSession()
+  const cases: [string, string, Record<string, unknown>, { code: string; details?: string }][] = [
+    ['write', 'save_route_draft', saveArgs(), { code: 'TGW17', details: 'stop:2' }],
+    ['write', 'submit_route_draft', { p_draft_id: DRAFT }, { code: 'TGW01' }],
+    ['read', 'get_my_route_draft', { p_draft_id: DRAFT }, { code: 'TGW19' }],
+  ]
+  for (const [action, fn, args, error] of cases) {
+    scenario.rpcAnswer = { data: null, error }
+    const res = await view({ action, session, fn, args })
+    assert.equal(res.status, 422, fn)
+    assert.deepEqual(await res.json(), { error: 'route', code: error.code, ...(error.details ? { detail: error.details } : {}) })
+  }
+  // The view's own refusals keep their mapping, and a portal_ function never borrows the route answer.
+  scenario.rpcAnswer = { data: null, error: { code: 'TGP22', details: 'p_args' } }
+  assert.deepEqual(await (await view({ action: 'write', session, fn: 'remove_my_route', args: { p_route_id: DRAFT } })).json(), { error: 'invalid', field: 'p_args' })
+  scenario.rpcAnswer = { data: null, error: { code: 'TGW01' } }
+  const portal = await view({ action: 'write', session, fn: 'portal_update_place_profile', args: { p_submission_id: SUBMISSION, p_changes: {} } })
+  assert.equal(portal.status, 502)
+})
+
+test('#1433 (reservation of #1431): the photos a write released are deleted only inside the owner route-draft folder', async () => {
+  const place = await openedSession()
+  const mine = ownerDraftPhoto(SUBMISSION_OWNER)
+  const strangers = [ownerDraftPhoto(PERSON_OWNER), `${SUBMISSION_OWNER}/${PHOTO_ID}.jpg`, `${SUBMISSION_OWNER}/route-drafts/../${PHOTO_ID}.jpg`, 42]
+  scenario.rpcAnswer = { data: { draft_id: DRAFT, deletable_storage_keys: [mine, ...strangers, mine] }, error: null }
+  assert.equal((await view({ action: 'write', session: place, fn: 'save_route_draft', args: saveArgs() })).status, 200)
+  assert.deepEqual(scenario.removed, [{ bucket: 'travel-diary-photos', keys: [mine] }])
+
+  scenario.removed = []
+  const person = await personSession()
+  const theirs = ownerDraftPhoto(PERSON_OWNER)
+  scenario.rpcAnswer = { data: [{ deleted: true, deletable_storage_keys: [theirs, mine] }], error: null }
+  assert.equal((await view({ action: 'write', session: person, fn: 'delete_route_draft', args: { p_draft_id: DRAFT } })).status, 200)
+  assert.deepEqual(scenario.removed, [{ bucket: 'travel-diary-photos', keys: [theirs] }], 'the owner of a person view is the record owner')
+
+  scenario.removed = []
+  scenario.rpcAnswer = { data: [{ deleted: true, deletable_storage_keys: [] }], error: null }
+  await view({ action: 'write', session: person, fn: 'delete_route_draft_photo', args: { p_photo_id: PHOTO_ID } })
+  scenario.rpcAnswer = { data: [{ route_id: DRAFT, deletable_storage_keys: [theirs] }], error: null }
+  await view({ action: 'write', session: person, fn: 'cancel_my_route_revision', args: { p_route_id: DRAFT } })
+  assert.deepEqual(scenario.removed, [], 'nothing released, and only the three releasing writes delete')
+})
+
+test('#1433: upload_url with target route_draft_photo signs <owner>/route-drafts/<draft>/<uuid>.jpg in travel-diary-photos, either view', async () => {
+  for (const [session, owner] of [
+    [await openedSession(), SUBMISSION_OWNER],
+    [await personSession(), PERSON_OWNER],
+  ] as const) {
+    scenario.uploads = []
+    const res = await view({ action: 'upload_url', session, ext: 'jpg', target: 'route_draft_photo', draft_id: DRAFT })
+    assert.equal(res.status, 200)
+    const body = (await res.json()) as { path: string }
+    assert.match(body.path, new RegExp(`^${owner}/route-drafts/${DRAFT}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.jpg$`))
+    assert.deepEqual(scenario.uploads, [{ bucket: 'travel-diary-photos', path: body.path }])
+  }
+  const place = await openedSession()
+  for (const bad of [{ ext: 'png', draft_id: DRAFT }, { ext: 'jpg', draft_id: 'x' }, { ext: 'jpg' }, { ext: 'jpg', draft_id: `${DRAFT}/../x` }]) {
+    assert.equal((await view({ action: 'upload_url', session: place, target: 'route_draft_photo', ...bad })).status, 400, JSON.stringify(bad))
+  }
+})
+
+test('#1433 BR-B2B-062 item 4.a: read_urls signs the owner route-draft photos in travel-diary-photos, and nobody else', async () => {
+  const person = await personSession()
+  const theirs = ownerDraftPhoto(PERSON_OWNER)
+  const res = await view({ action: 'read_urls', session: person, bucket: 'travel-diary-photos', paths: [theirs] })
+  assert.equal(res.status, 200)
+  assert.deepEqual(scenario.signedReads, [{ bucket: 'travel-diary-photos', paths: [theirs], expiresIn: 600 }])
+  for (const paths of [[ownerDraftPhoto(SUBMISSION_OWNER)], [`${PERSON_OWNER}/${PHOTO_ID}.jpg`], [theirs, `${PERSON_OWNER}/trips/${PHOTO_ID}.jpg`]]) {
+    assert.equal((await view({ action: 'read_urls', session: person, bucket: 'travel-diary-photos', paths })).status, 403, paths.join())
+  }
+})
+
+const diaryBody = (owner: string, over: Record<string, unknown> = {}) => ({
+  photoId: PHOTO_ID, draftId: DRAFT, pointId: POINT, storageKey: ownerDraftPhoto(owner), takenAt: '2026-12-04T14:01:00.000Z', ...over,
+})
+
+test('#1433 BR-B2B-062 items 4.b and 4.d: register-diary-photo runs as the owner, audited with the field name before the call', async () => {
+  await withFunctionEnv(async () => {
+    const session = await openedSession()
+    const audits = scenario.audits.length
+    const fns = stubFunctions({ status: 200, body: { photoId: PHOTO_ID, created: true, replacedStorageKeys: [] } })
+    try {
+      const res = await view({ action: 'call_function', session, fn: 'register-diary-photo', body: diaryBody(SUBMISSION_OWNER) })
+      assert.equal(res.status, 200)
+      assert.equal(fns.calls.length, 1)
+      const call = fns.calls[0]
+      assert.equal(call.url, `${FN_URL}/functions/v1/register-diary-photo`)
+      assert.equal(call.headers['x-tuggi-view-as'], SUBMISSION_OWNER)
+      assert.deepEqual(call.body, diaryBody(SUBMISSION_OWNER))
+      assert.equal(call.auditsBefore, audits + 1)
+      const row = scenario.audits[audits]
+      assert.equal(row.action, 'PORTAL_VIEW_WRITE')
+      assert.match(String(row.description), /register-diary-photo .* fields: route_draft_photo$/)
+      assert.ok(!String(row.description).includes(DRAFT), 'no value in the audit row')
+    } finally {
+      fns.restore()
+    }
+  })
+})
+
+test('#1433: register-diary-photo in the view takes only a draft photo at the key the CMS signed, in the owner folder', async () => {
+  await withFunctionEnv(async () => {
+    const session = await openedSession()
+    const audits = scenario.audits.length
+    const fns = stubFunctions()
+    try {
+      const refused: Record<string, unknown>[] = [
+        diaryBody(PERSON_OWNER),
+        diaryBody(SUBMISSION_OWNER, { storageKey: `${SUBMISSION_OWNER}/route-drafts/${DRAFT}/${POINT}.jpg` }),
+        { photoId: PHOTO_ID, annotationId: POINT, storageKey: `${SUBMISSION_OWNER}/${PHOTO_ID}.jpg`, takenAt: '2026-12-04T14:01:00Z' },
+        diaryBody(SUBMISSION_OWNER, { userId: OTHER }),
+        diaryBody(SUBMISSION_OWNER, { takenAt: 'yesterday' }),
+        diaryBody(SUBMISSION_OWNER, { pointId: 'x' }),
+      ]
+      for (const body of refused) {
+        assert.equal((await view({ action: 'call_function', session, fn: 'register-diary-photo', body })).status, 400, JSON.stringify(body).slice(0, 80))
+      }
+      assert.equal(fns.calls.length, 0)
+      assert.equal(scenario.audits.length, audits)
+      scenario.cmsAdmin = false
+      assert.equal((await view({ action: 'call_function', session, fn: 'register-diary-photo', body: diaryBody(SUBMISSION_OWNER) })).status, 401)
+      assert.equal(fns.calls.length, 0)
+      scenario.cmsAdmin = true
+      // The draft's own cover goes with pointId null.
+      assert.equal((await view({ action: 'call_function', session, fn: 'register-diary-photo', body: diaryBody(SUBMISSION_OWNER, { pointId: null }) })).status, 200)
+      assert.equal((fns.calls[0].body as { pointId: unknown }).pointId, null)
+    } finally {
+      fns.restore()
+    }
+  })
+})
+
+test('#1433: route-preview runs as the owner and saves nothing, so it leaves no audit row; its answer comes back as it came', async () => {
+  await withFunctionEnv(async () => {
+    const session = await personSession()
+    const audits = scenario.audits.length
+    const preview = { polyline: '_p~iF~ps|U', distance_m: 1234, duration_s: 1004 }
+    const fns = stubFunctions({ status: 200, body: preview })
+    try {
+      const body = { waypoints: [{ lat: -22.74, lng: -41.88 }, { lat: -22.75, lng: -41.89 }], travel_mode: 'walk' }
+      const res = await view({ action: 'call_function', session, fn: 'route-preview', body })
+      assert.equal(res.status, 200)
+      assert.deepEqual(await res.json(), preview)
+      assert.equal(fns.calls[0].headers['x-tuggi-view-as'], PERSON_OWNER)
+      assert.deepEqual(fns.calls[0].body, body)
+      assert.equal(scenario.audits.length, audits)
+      for (const bad of [
+        { ...body, travel_mode: 'boat' },
+        { ...body, waypoints: [body.waypoints[0]] },
+        { ...body, waypoints: [...body.waypoints, { lat: 91, lng: 0 }] },
+        { ...body, user_id: OTHER },
+        { ...body, waypoints: Array.from({ length: 51 }, () => body.waypoints[0]) },
+      ]) {
+        assert.equal((await view({ action: 'call_function', session, fn: 'route-preview', body: bad })).status, 400, JSON.stringify(bad).slice(0, 60))
+      }
+      assert.equal(fns.calls.length, 1)
+    } finally {
+      fns.restore()
+    }
+  })
 })
