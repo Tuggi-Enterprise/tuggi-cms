@@ -1044,20 +1044,20 @@ async function processPOIItem(
 
         let publicUrl: string | null = null;
         /**
-         * POR QUE A FALHA DE ÁUDIO É GUARDADA E NÃO LANÇADA AQUI.
+         * WHY AN AUDIO FAILURE IS KEPT HERE AND NOT THROWN.
          *
-         * Pedimos áudio e não temos áudio: isso não é 200 (ver o `throw` no fim
-         * deste bloco `try`). Mas lançar NESTA linha jogaria fora o texto que
-         * acabou de custar uma chamada de LLM — e o passo 5 abaixo é justamente
-         * o que torna a próxima tentativa barata: com a linha gravada e
-         * `audio_url` nulo, o retry cai no caminho `cachedForAudioOnly`
-         * ("Cache Hit (Description only, audio_url missing)") e refaz **só** o
-         * TTS. Grava-se tudo, contabiliza-se tudo, e só então se responde erro.
+         * Audio was asked and there is none: that is not a 200 (see the `throw`
+         * at the end of this `try`). Throwing on THIS line would drop the text
+         * that just cost a model call, and step 5 below is what makes the next
+         * attempt cheap: with the row written and `audio_url` null, the retry
+         * takes the `cachedForAudioOnly` path ("Cache Hit (Description only,
+         * audio_url missing)") and redoes only the TTS. Everything is written
+         * and counted, and only then the error is answered.
          *
-         * As duas causas ficam separadas porque têm donos diferentes: chave de
-         * TTS ausente é configuração nossa e some com um `secrets set`; upload
-         * recusado é o Storage. Antes, as duas eram o mesmo silêncio — o `upErr`
-         * nem log tinha.
+         * The reasons stay apart because their owners differ: a missing TTS key
+         * is our configuration, a refused upload is Storage, and `tts_failed`
+         * is Google refusing or down. Every TTS failure takes this path, so the
+         * text is never lost to the voice (#1436).
          */
         let audioFailureReason: string | null = null;
         if (shouldGenerateAudio) {
@@ -1068,32 +1068,44 @@ async function processPOIItem(
                 audioFailureReason = "tts_key_missing";
             } else {
                 paying();
-                const audioBuffer = await generateAudioWithTTS(
-                    result.description,
-                    language,
-                    gender,
-                    GOOGLE_TTS_API_KEY,
-                );
-                mark("tts");
-                const fileName = `${poi_id}-${language}-${gender}.mp3`;
-                const storagePath = `master_audio/${poi_id}/${fileName}`;
-                const { error: upErr } = await supabaseAdmin.storage.from(
-                    "travel-app-audios",
-                ).upload(storagePath, audioBuffer, {
-                    contentType: "audio/mpeg",
-                    upsert: true,
-                });
-                mark("audio_upload");
-                if (upErr) {
-                    console.error(
-                        `${LOG_PREFIX} ❌ Falha ao subir ${storagePath}: ${upErr.message}`,
+                // #1436: the TTS throws a plain Error (Google refuses past 5000 bytes, 4xx, 5xx, timeout).
+                // Thrown here it reached the catch below, which takes the lock back and drops the paid text.
+                let audioBuffer: ArrayBuffer | null = null;
+                try {
+                    audioBuffer = await generateAudioWithTTS(
+                        result.description,
+                        language,
+                        gender,
+                        GOOGLE_TTS_API_KEY,
                     );
-                    audioFailureReason = "storage_upload_failed";
-                } else {
-                    const { data: urlData } = supabaseAdmin.storage.from(
+                } catch (ttsErr) {
+                    console.error(
+                        `${LOG_PREFIX} ❌ TTS failed: ${ttsErr instanceof Error ? ttsErr.message : String(ttsErr)}`,
+                    );
+                    audioFailureReason = "tts_failed";
+                }
+                mark("tts");
+                if (audioBuffer) {
+                    const fileName = `${poi_id}-${language}-${gender}.mp3`;
+                    const storagePath = `master_audio/${poi_id}/${fileName}`;
+                    const { error: upErr } = await supabaseAdmin.storage.from(
                         "travel-app-audios",
-                    ).getPublicUrl(storagePath);
-                    publicUrl = urlData.publicUrl;
+                    ).upload(storagePath, audioBuffer, {
+                        contentType: "audio/mpeg",
+                        upsert: true,
+                    });
+                    mark("audio_upload");
+                    if (upErr) {
+                        console.error(
+                            `${LOG_PREFIX} ❌ Falha ao subir ${storagePath}: ${upErr.message}`,
+                        );
+                        audioFailureReason = "storage_upload_failed";
+                    } else {
+                        const { data: urlData } = supabaseAdmin.storage.from(
+                            "travel-app-audios",
+                        ).getPublicUrl(storagePath);
+                        publicUrl = urlData.publicUrl;
+                    }
                 }
             }
         }

@@ -380,6 +380,14 @@ Deno.test('BR-CONTEUDO-003 item 6.d: the voice refused after the text was paid k
     assertEquals(claims.length, 1);
     assert(fetchCalls.some((u) => u.includes('texttospeech.googleapis.com')), 'the voice was never asked');
     assertEquals(releases, [], 'the text was paid and the claim was given back: the next request pays it again');
+    // #1436: the story the voice refused stays written, without audio, for the voice to be asked again.
+    const story = scenario.writes.find((w) =>
+      w.table === 'attraction_descriptions' && w.op === 'upsert' &&
+      (w.values as Record<string, unknown>).description === TRANSLATED
+    );
+    assert(story, `the paid story was dropped: ${JSON.stringify(scenario.writes)}`);
+    assertEquals((story.values as Record<string, unknown>).audio_url, null);
+    assertEquals(today.body.reason, 'tts_failed');
   } finally {
     reset();
   }

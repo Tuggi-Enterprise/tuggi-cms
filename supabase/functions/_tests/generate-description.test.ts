@@ -753,3 +753,134 @@ Deno.test('BR-B2B-016 item 1 (#1340): force with the partner input over the name
     reset();
   }
 });
+
+// ---------------------------------------------------------------------------------------------
+// #1436: a TTS that throws after the text exists keeps the text (BR-CONTEUDO-004 items 4 and 5).
+
+const VOICE_POI_ID = '66666666-6666-4666-8666-666666666666';
+const PT_SOURCE = 'O farol fica no alto do morro e guia os barcos desde mil oitocentos e pouco.';
+const FR_TEXT = 'Le phare domine la colline et guide les bateaux.';
+
+/** Every chain on `attraction_descriptions`, to see the lock cleanup (`delete`) the fake does not record as a write. */
+let descriptionChains: string[][] = [];
+
+/** fr-fr is `stored` (or nothing), pt-br is a story to translate from. */
+function voiceScenario(stored: Record<string, unknown> | null) {
+  descriptionChains = [];
+  scenario.user = PERMANENT;
+  scenario.entitlement = { data: [{ state: 'metered' }], error: null };
+  scenario.tables = {
+    attractions: { name: 'Farol', city: 'Arraial do Cabo', state: 'RJ', country: 'Brazil', entity_kind: 'poi' },
+    attraction_descriptions: (chain: string[]) => {
+      descriptionChains.push([...chain]);
+      if (isImportedRead(chain)) return [];
+      if (chain.includes('upsert') && chain.includes('single')) return { id: 'fr-row' };
+      if (chain.includes('maybeSingle')) return stored;
+      if (chain.includes('neq')) {
+        return [{ description: PT_SOURCE, facts_pack_json: ['farol'], language: 'pt-br', generation_meta: null }];
+      }
+      return null;
+    },
+  };
+}
+
+/** Gemini answers; Google refuses to speak (what it does past 5000 bytes), so the TTS throws a plain Error. */
+function voiceRefused() {
+  network.reply = (url) =>
+    url.includes('texttospeech.googleapis.com')
+      ? new Response('{"error":{"message":"input too long"}}', { status: 400, statusText: 'Bad Request' })
+      : geminiText(FR_TEXT);
+}
+
+/** Model calls that write the text; the best-effort name translation (its prompt asks for an exonym) runs on every pass. */
+const textModelCalls = () =>
+  fetchCalls.filter((u, i) => u.includes('generativelanguage.googleapis.com') && !fetchBodies[i]?.includes('exonym'));
+const ttsCalls = () => fetchCalls.filter((u) => u.includes('texttospeech.googleapis.com'));
+/** The lock cleanup: the `delete` of a row with no text before, or the restore of the text before. */
+const lockUndone = () => [
+  ...descriptionChains.filter((c) => c.includes('delete')),
+  ...descriptionWrites().filter((w) => w.op === 'update' && 'description' in (w.values as Record<string, unknown>)),
+];
+
+Deno.test('BR-CONTEUDO-004 item 4 (#1436): the TTS throws after the text was paid, the text is written without audio and answers 502', async () => {
+  voiceScenario(null);
+  voiceRefused();
+  try {
+    const response = await handler(request({ poi_id: VOICE_POI_ID, language: 'fr-fr', gender: 'male' }));
+    const answer = await response.json();
+    assertEquals(response.status, 502, JSON.stringify(answer));
+    assertEquals(answer, { error: 'audio_synthesis_failed', rule: 'BR-CONTEUDO-004', reason: 'tts_failed' });
+    assertEquals(textModelCalls().length, 1, JSON.stringify(fetchCalls));
+    assertEquals(ttsCalls().length, 1, JSON.stringify(fetchCalls));
+    const written = writtenText()?.values as Record<string, unknown> | undefined;
+    assert(written, `the paid text was never written: ${JSON.stringify(descriptionWrites())}`);
+    assertEquals([written.description, written.audio_url], [FR_TEXT, null]);
+    assertEquals(lockUndone(), [], 'the catch undid the lock over the text just written');
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-CONTEUDO-004 item 4 (#1436): the next request for the text without audio only asks the voice, no model call', async () => {
+  voiceScenario(null);
+  voiceRefused();
+  const failed = await handler(request({ poi_id: VOICE_POI_ID, language: 'fr-fr', gender: 'male' }));
+  await failed.body?.cancel();
+  const kept = writtenText()?.values as Record<string, unknown>;
+  assertEquals(failed.status, 502);
+
+  // The row the failure left, as the next lookup reads it.
+  voiceScenario({
+    id: 'fr-row',
+    updated_at: kept.updated_at,
+    facts_pack_json: kept.facts_pack_json,
+    description: kept.description,
+    audio_url: null,
+    generation_meta: { kind: 'translation', source_language: 'pt-br', grounded: null },
+    name: 'Phare',
+    verification_status: kept.verification_status,
+    is_original: false,
+    generation_kind: 'translation',
+  });
+  ttsAndGemini('A text the model must not be asked for.');
+  try {
+    const response = await handler(request({ poi_id: VOICE_POI_ID, language: 'fr-fr', gender: 'male' }));
+    const answer = await response.json();
+    assertEquals(response.status, 200, JSON.stringify(answer));
+    assertEquals(textModelCalls(), [], 'the text was paid again');
+    assertEquals(ttsCalls().length, 1);
+    const written = writtenText()?.values as Record<string, unknown>;
+    assertEquals(written.description, FR_TEXT);
+    assert(String(written.audio_url).includes(`${VOICE_POI_ID}-fr-fr-male.mp3`), JSON.stringify(written));
+    assertEquals(writtenMeta().kind, 'tts_only');
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-CONTEUDO-004 item 4 (#1436): a text without audio whose voice is refused again keeps its text, and the retry costs only the TTS', async () => {
+  voiceScenario({
+    id: 'fr-row',
+    updated_at: new Date().toISOString(),
+    facts_pack_json: ['phare'],
+    description: FR_TEXT,
+    audio_url: null,
+    generation_meta: { kind: 'translation' },
+    name: 'Phare',
+    verification_status: 'approved',
+    is_original: false,
+    generation_kind: 'translation',
+  });
+  voiceRefused();
+  try {
+    const response = await handler(request({ poi_id: VOICE_POI_ID, language: 'fr-fr', gender: 'male' }));
+    const answer = await response.json();
+    assertEquals(response.status, 502, JSON.stringify(answer));
+    assertEquals(answer.reason, 'tts_failed');
+    assertEquals(textModelCalls(), []);
+    assertEquals(ttsCalls().length, 1);
+    assertEquals((writtenText()?.values as Record<string, unknown>).description, FR_TEXT);
+  } finally {
+    reset();
+  }
+});
