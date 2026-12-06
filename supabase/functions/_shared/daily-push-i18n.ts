@@ -14,9 +14,29 @@
  * "By" is the plural form: `one` when that count is 1, `other` otherwise. Zero never renders as a
  * number: the zero case changes the variant.
  *
+ * #1459 (BR-COMUNICACAO-019 3.i and 12.c, amendment of #1455): two variants tell one fact more and
+ * are tried first, in this fixed order, before the counts' own variant above:
+ *
+ *   `goal`  when `goal_streak_days` is not null    {{goal_streak_days}}, and {{heard}}, {{km_yesterday}} if facts
+ *   `km`    when yesterday had a story (heard >= 1) {{km_yesterday}}, {{heard}}
+ *
+ * A variable is supplied only when it is a fact: `km_yesterday` only with heard >= 1 and a distance
+ * that rounds above zero, `goal_streak_days` only when the database sent it. A variant whose text
+ * names a variable the person lacks, or that has no text yet, gives way to the next (12.c), and the
+ * counts' variant always closes the list. The database decides the goal: null for whoever may not
+ * switch the guide on or is `unlimited` (BR-COMUNICACAO-008), so nothing here recomputes it.
+ * A database without the two columns sends neither: the push is the one of before #1459.
+ *
  * Pure: no remote import and no `Deno` global, so `tests/api/daily-summary-push.test.ts` loads it.
  */
-import { type CampaignCopy, type CampaignCopyResult, campaignSendField, type PushCampaignBundle, resolveCampaignCopy } from './push-campaign.ts';
+import {
+  type CampaignCopy,
+  type CampaignCopyResult,
+  campaignSendField,
+  pickCampaignLanguage,
+  type PushCampaignBundle,
+  resolveCampaignCopy,
+} from './push-campaign.ts';
 
 /** `data.type` of the piece, and the kind the gate knows (`_shared/push-gate.ts`). */
 export const DAILY_SUMMARY_TYPE = 'daily_summary';
@@ -41,6 +61,29 @@ export function dailySummaryVariant(heardCount: unknown, missedCount: unknown): 
   return missed === 0 ? 'heard' : 'heard_and_missed';
 }
 
+/** The variants that tell one fact more, in the order they are tried (12.c). */
+export const DAILY_SUMMARY_FACT_VARIANTS = ['goal', 'km'] as const;
+
+/** The two facts of #1459, as `drive.get_morning_push_candidates()` sends them; both may be absent. */
+export interface DailySummaryFacts {
+  kmYesterday?: unknown;
+  goalStreakDays?: unknown;
+}
+
+/** Kilometres to one decimal, only after a day with a story; `null` when it is no fact. */
+export function dailySummaryKm(raw: unknown, heardCount: unknown): number | null {
+  if (count(heardCount) === 0 || raw === null || raw === undefined || raw === '') return null;
+  const km = Math.round(Number(raw) * 10) / 10;
+  return Number.isFinite(km) && km > 0 ? km : null;
+}
+
+/** The next step of the streak ladder as the database sent it; `null` when it is none. */
+export function dailySummaryGoal(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const days = Math.trunc(Number(raw));
+  return Number.isFinite(days) && days > 0 ? days : null;
+}
+
 /**
  * Title and body for one person, or `null` when both counts are zero. `language` is
  * `drive.profiles.language` as stored.
@@ -49,12 +92,27 @@ export function composeDailySummaryPush(
   bundle: PushCampaignBundle,
   language: unknown,
   heardCount: unknown,
-  missedCount: unknown
+  missedCount: unknown,
+  facts: DailySummaryFacts = {}
 ): CampaignCopyResult | null {
   const variant = dailySummaryVariant(heardCount, missedCount);
   if (!variant) return null;
   const heard = count(heardCount);
   const missed = count(missedCount);
+  const km = dailySummaryKm(facts.kmYesterday, heard);
+  const goal = dailySummaryGoal(facts.goalStreakDays);
+  const reach = { goal: goal !== null, km: km !== null };
+  for (const factVariant of DAILY_SUMMARY_FACT_VARIANTS) {
+    if (!reach[factVariant]) continue;
+    const textLanguage = pickCampaignLanguage(bundle, factVariant, language) ?? 'en';
+    const vars: Record<string, string | number> = {};
+    if (heard > 0) vars.heard = heard;
+    if (missed > 0) vars.missed = missed;
+    if (km !== null) vars.km_yesterday = new Intl.NumberFormat(textLanguage, { maximumFractionDigits: 1 }).format(km);
+    if (goal !== null) vars.goal_streak_days = goal;
+    const resolved = resolveCampaignCopy(bundle, factVariant, language, vars, heard > 0 ? { title: heard } : {});
+    if (resolved.ok) return resolved;
+  }
   const counts =
     variant === 'heard_and_missed' ? { title: heard, body: missed } : variant === 'heard' ? { title: heard } : { title: missed };
   return resolveCampaignCopy(bundle, variant, language, { heard, missed }, counts);

@@ -3168,6 +3168,8 @@
         "heard_and_missed": "Heard and passed by",
         "heard": "Only heard",
         "missed": "Only passed by",
+        "goal": "With a streak goal",
+        "km": "With yesterday's km",
         "stamp": "Stamp with hours",
         "stamp_unlimited": "Stamp without hours",
         "split": "Hours to share",
@@ -3269,6 +3271,14 @@
         "heard": {
           "label": "Stories heard yesterday",
           "example": "4"
+        },
+        "km_yesterday": {
+          "label": "Km traveled yesterday, only when there was a story",
+          "example": "12.4"
+        },
+        "goal_streak_days": {
+          "label": "Days in a row with a story that close today",
+          "example": "3"
         },
         "missed": {
           "label": "Places passed by yesterday",

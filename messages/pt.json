@@ -3516,6 +3516,8 @@
         "heard_and_missed": "Ouviu e passou perto",
         "heard": "Só ouviu",
         "missed": "Só passou perto",
+        "goal": "Com meta de dias seguidos",
+        "km": "Com km de ontem",
         "stamp": "Carimbo com horas",
         "stamp_unlimited": "Carimbo sem horas",
         "split": "Horas para dividir",
@@ -3617,6 +3619,14 @@
         "heard": {
           "label": "Histórias ouvidas ontem",
           "example": "4"
+        },
+        "km_yesterday": {
+          "label": "Km percorridos ontem, só quando houve história",
+          "example": "12,4"
+        },
+        "goal_streak_days": {
+          "label": "Dias seguidos com história que fecham hoje",
+          "example": "3"
         },
         "missed": {
           "label": "Lugares por onde passou perto ontem",

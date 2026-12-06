@@ -519,7 +519,11 @@ Deno.serve(async (req) => {
       if (attemptsSoFar === 0) {
         const campaign = await campaignOf(DAILY_SUMMARY_TYPE);
         const daily = campaign.ok
-          ? composeDailySummaryPush(campaign.bundle, user.language, user.heard_count, user.missed_count)
+          ? composeDailySummaryPush(campaign.bundle, user.language, user.heard_count, user.missed_count, {
+              // #1459: absent until the migration of #1456 is applied; absent reads as today's push.
+              kmYesterday: user.km_yesterday,
+              goalStreakDays: user.goal_streak_days,
+            })
           : null;
         if (daily && !daily.ok) {
           logCampaignSkip(campaignLog, DAILY_SUMMARY_TYPE, daily.reason);
