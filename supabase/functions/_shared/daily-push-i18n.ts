@@ -17,15 +17,20 @@
  * #1459 (BR-COMUNICACAO-019 3.i and 12.c, amendment of #1455): two variants tell one fact more and
  * are tried first, in this fixed order, before the counts' own variant above:
  *
- *   `goal`  when `goal_streak_days` is not null    {{goal_streak_days}}, and {{heard}}, {{km_yesterday}} if facts
+ *   `goal`  when `goal_streak_days` is not null    {{goal_streak_days}}, and {{heard}}, {{km_yesterday}},
+ *                                                  {{goal_minutes}} if facts
  *   `km`    when yesterday had a story (heard >= 1) {{km_yesterday}}, {{heard}}
  *
  * A variable is supplied only when it is a fact: `km_yesterday` only with heard >= 1 and a distance
- * that rounds above zero, `goal_streak_days` only when the database sent it. A variant whose text
+ * that rounds above zero, `goal_streak_days` only when the database sent it, `goal_minutes` (the
+ * minutes that step pays, #1458) only in the `goal` variant and only when the database sent it. A
+ * variant whose text
  * names a variable the person lacks, or that has no text yet, gives way to the next (12.c), and the
  * counts' variant always closes the list. The database decides the goal: null for whoever may not
  * switch the guide on or is `unlimited` (BR-COMUNICACAO-008), so nothing here recomputes it.
- * A database without the two columns sends neither: the push is the one of before #1459.
+ * A database without the two columns sends neither: the push is the one of before #1459. The minutes
+ * are read, never derived from the step: a goal text that names {{goal_minutes}} while the column is
+ * null or absent gives way like any other (12.c).
  *
  * Pure: no remote import and no `Deno` global, so `tests/api/daily-summary-push.test.ts` loads it.
  */
@@ -64,10 +69,18 @@ export function dailySummaryVariant(heardCount: unknown, missedCount: unknown): 
 /** The variants that tell one fact more, in the order they are tried (12.c). */
 export const DAILY_SUMMARY_FACT_VARIANTS = ['goal', 'km'] as const;
 
-/** The two facts of #1459, as `drive.get_morning_push_candidates()` sends them; both may be absent. */
+/** The facts of #1459 and #1458, as `drive.get_morning_push_candidates()` sends them; any may be absent. */
 export interface DailySummaryFacts {
   kmYesterday?: unknown;
   goalStreakDays?: unknown;
+  goalMinutes?: unknown;
+}
+
+/** A whole number above zero, or `null` when the value is no such fact. */
+function positiveWhole(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = Math.trunc(Number(raw));
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
 
 /** Kilometres to one decimal, only after a day with a story; `null` when it is no fact. */
@@ -79,9 +92,12 @@ export function dailySummaryKm(raw: unknown, heardCount: unknown): number | null
 
 /** The next step of the streak ladder as the database sent it; `null` when it is none. */
 export function dailySummaryGoal(raw: unknown): number | null {
-  if (raw === null || raw === undefined || raw === '') return null;
-  const days = Math.trunc(Number(raw));
-  return Number.isFinite(days) && days > 0 ? days : null;
+  return positiveWhole(raw);
+}
+
+/** The minutes the next step pays, as the database sent them (#1458); `null` when they are none. */
+export function dailySummaryGoalMinutes(raw: unknown): number | null {
+  return positiveWhole(raw);
 }
 
 /**
@@ -101,6 +117,7 @@ export function composeDailySummaryPush(
   const missed = count(missedCount);
   const km = dailySummaryKm(facts.kmYesterday, heard);
   const goal = dailySummaryGoal(facts.goalStreakDays);
+  const goalMinutes = dailySummaryGoalMinutes(facts.goalMinutes);
   const reach = { goal: goal !== null, km: km !== null };
   for (const factVariant of DAILY_SUMMARY_FACT_VARIANTS) {
     if (!reach[factVariant]) continue;
@@ -110,6 +127,7 @@ export function composeDailySummaryPush(
     if (missed > 0) vars.missed = missed;
     if (km !== null) vars.km_yesterday = new Intl.NumberFormat(textLanguage, { maximumFractionDigits: 1 }).format(km);
     if (goal !== null) vars.goal_streak_days = goal;
+    if (factVariant === 'goal' && goalMinutes !== null) vars.goal_minutes = goalMinutes;
     const resolved = resolveCampaignCopy(bundle, factVariant, language, vars, heard > 0 ? { title: heard } : {});
     if (resolved.ok) return resolved;
   }

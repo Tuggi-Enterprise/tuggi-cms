@@ -112,7 +112,7 @@ test('BR-COMUNICACAO-019 3.i.2: the orchestrator sends the summary once a day, o
   assert.match(source, /if \(attemptsSoFar === 0\) \{\s*const campaign = await campaignOf\(DAILY_SUMMARY_TYPE\);/)
   assert.match(
     source,
-    /composeDailySummaryPush\(campaign\.bundle, user\.language, user\.heard_count, user\.missed_count, \{[^}]*kmYesterday: user\.km_yesterday,\s*goalStreakDays: user\.goal_streak_days,\s*\}\)/
+    /composeDailySummaryPush\(campaign\.bundle, user\.language, user\.heard_count, user\.missed_count, \{[^}]*kmYesterday: user\.km_yesterday,\s*goalStreakDays: user\.goal_streak_days,\s*goalMinutes: user\.goal_minutes,\s*\}\)/
   )
   assert.match(source, /dailySummarySendBody\(user\.user_id, daily\.copy, today\)/)
   // The local hour and "used yesterday" are the RPC's (SSOT): no hour test in the sender.
@@ -200,4 +200,38 @@ test('BR-COMUNICACAO-019 3.i (#1459): fields absent (database before #1456) or t
   assert.equal(withFacts(FACT_TEXTS, 'pt', 0, 0, { kmYesterday: 9, goalStreakDays: 3 }), null)
   const off = campaign.parsePushCampaignBundle('daily_summary', { campaign_id: CAMPAIGN_ID, is_active: false, texts: FACT_TEXTS })
   assert.deepEqual(daily.composeDailySummaryPush(off, 'pt', 3, 0, { kmYesterday: 9, goalStreakDays: 3 }), { ok: false, reason: 'campaign_off' })
+})
+
+// #1458: `goal_minutes`, the minutes the step of `goal_streak_days` pays, read from the database row.
+const MINUTES_TEXTS = {
+  ...FACT_TEXTS,
+  goal: { pt: f('Hoje fecha {{goal_streak_days}} dias seguidos', 'Vale {{goal_minutes}} minutos de guia.') },
+}
+
+test('BR-COMUNICACAO-019 3.i and 12.c (#1458): the goal variant carries the minutes the database sent, as a whole number', () => {
+  const r = withFacts(MINUTES_TEXTS, 'pt', 3, 0, { kmYesterday: 12.4, goalStreakDays: 3, goalMinutes: 20 })
+  assert.deepEqual([r.copy.campaign.variant, r.copy.title, r.copy.body], ['goal', 'Hoje fecha 3 dias seguidos', 'Vale 20 minutos de guia.'])
+  // Read as it came, never derived from the step: 30 minutes on day 3 leaves as 30.
+  assert.equal(withFacts(MINUTES_TEXTS, 'pt', 0, 3, { goalStreakDays: 3, goalMinutes: '30' }).copy.body, 'Vale 30 minutos de guia.')
+  assert.equal(daily.dailySummaryGoalMinutes(15), 15)
+})
+
+test('BR-COMUNICACAO-019 12.c (#1458): goal text that names the minutes, column null, gives way to the next variant', () => {
+  const r = withFacts(MINUTES_TEXTS, 'pt', 3, 0, { kmYesterday: 7, goalStreakDays: 3, goalMinutes: null })
+  assert.deepEqual([r.copy.campaign.variant, r.copy.title], ['km', 'Ontem: 7 km e 3 histórias'])
+  // No story yesterday and no km: the counts close the list.
+  assert.equal(withFacts(MINUTES_TEXTS, 'pt', 0, 3, { goalStreakDays: 3, goalMinutes: null }).copy.campaign.variant, 'missed')
+  for (const raw of [null, undefined, '', 'x', -15, 0, Number.NaN]) {
+    assert.equal(daily.dailySummaryGoalMinutes(raw), null, `minutes ${String(raw)}`)
+  }
+})
+
+test('BR-COMUNICACAO-019 12.c (#1458): column absent (database before 20261206150000), the goal that names the minutes gives way', () => {
+  const r = withFacts(MINUTES_TEXTS, 'pt', 3, 0, { kmYesterday: 7, goalStreakDays: 3 })
+  assert.equal(r.copy.campaign.variant, 'km')
+  // A goal text without {{goal_minutes}} still leaves when the column is absent.
+  assert.equal(withFacts(FACT_TEXTS, 'pt', 3, 0, { kmYesterday: 7, goalStreakDays: 3 }).copy.campaign.variant, 'goal')
+  // The minutes belong to the goal only: a km text that names them never resolves.
+  const kmMinutes = { ...TEXTS, km: { pt: f('Ontem: {{km_yesterday}} km', 'Vale {{goal_minutes}} minutos.') } }
+  assert.equal(withFacts(kmMinutes, 'pt', 3, 0, { kmYesterday: 7, goalStreakDays: null, goalMinutes: 20 }).copy.campaign.variant, 'heard')
 })

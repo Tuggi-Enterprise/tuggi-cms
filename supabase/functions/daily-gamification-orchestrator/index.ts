@@ -520,9 +520,10 @@ Deno.serve(async (req) => {
         const campaign = await campaignOf(DAILY_SUMMARY_TYPE);
         const daily = campaign.ok
           ? composeDailySummaryPush(campaign.bundle, user.language, user.heard_count, user.missed_count, {
-              // #1459: absent until the migration of #1456 is applied; absent reads as today's push.
+              // #1459: absent until the migrations of #1456 and #1458 are applied; absent reads as today's push.
               kmYesterday: user.km_yesterday,
               goalStreakDays: user.goal_streak_days,
+              goalMinutes: user.goal_minutes,
             })
           : null;
         if (daily && !daily.ok) {
