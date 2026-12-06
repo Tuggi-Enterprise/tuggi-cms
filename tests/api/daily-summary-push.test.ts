@@ -160,21 +160,35 @@ test('BR-COMUNICACAO-019 3.i (#1459): no story yesterday, no personal number and
   assert.equal(daily.dailySummaryKm(12.4, 0), null)
 })
 
-test('BR-COMUNICACAO-019 3.i (#1459): a story yesterday and no goal, the km variant carries the distance in the language of the text', () => {
+test('BR-COMUNICACAO-019 3.i (#1459): a story yesterday and no goal, the km variant carries the whole km in the language of the text', () => {
   const pt = withFacts(FACT_TEXTS, 'pt', 3, 2, { kmYesterday: 12.44, goalStreakDays: null })
-  assert.deepEqual([pt.copy.campaign.variant, pt.copy.title], ['km', 'Ontem: 12,4 km e 3 histórias'])
+  assert.deepEqual([pt.copy.campaign.variant, pt.copy.title], ['km', 'Ontem: 12 km e 3 histórias'])
   const en = withFacts(FACT_TEXTS, 'en', 3, 0, { kmYesterday: '12.44', goalStreakDays: null })
-  assert.deepEqual([en.copy.campaign.language, en.copy.title], ['en', 'Yesterday: 12.4 km, 3 stories'])
+  assert.deepEqual([en.copy.campaign.language, en.copy.title], ['en', 'Yesterday: 12 km, 3 stories'])
   // The title follows the heard count, `one` at 1, as in the counts' variants.
   assert.equal(withFacts(FACT_TEXTS, 'pt', 1, 0, { kmYesterday: 5 }).copy.title, 'Ontem: 5 km e 1 história')
 })
 
 test('BR-COMUNICACAO-019 3.i and 12.c (#1459): a story yesterday and a goal, the goal variant speaks first', () => {
   const r = withFacts(FACT_TEXTS, 'pt', 3, 0, { kmYesterday: 12.4, goalStreakDays: 3 })
-  assert.deepEqual([r.copy.campaign.variant, r.copy.title, r.copy.body], ['goal', 'Hoje fecha 3 dias seguidos', 'Ontem: 3 histórias em 12,4 km.'])
+  assert.deepEqual([r.copy.campaign.variant, r.copy.title, r.copy.body], ['goal', 'Hoje fecha 3 dias seguidos', 'Ontem: 3 histórias em 12 km.'])
   // The goal does not depend on the number: a text that names only the goal leaves without a story yesterday.
   const goalOnly = { ...FACT_TEXTS, goal: { pt: f('Hoje fecha {{goal_streak_days}} dias seguidos', 'Veja no mapa.') } }
   assert.equal(withFacts(goalOnly, 'pt', 0, 3, { goalStreakDays: 2 }).copy.campaign.variant, 'goal')
+})
+
+test('BR-COMUNICACAO-019 3.i (#1459, copy #1460): km goes whole and rounded down, and only from 1 km', () => {
+  // 0,3 km is no fact: the km variant gives way to the counts, as with no km at all.
+  const below = withFacts(FACT_TEXTS, 'pt', 3, 0, { kmYesterday: 0.3, goalStreakDays: null })
+  assert.equal(below.copy.campaign.variant, 'heard')
+  assert.doesNotMatch(below.copy.title, /km/)
+  assert.equal(withFacts(FACT_TEXTS, 'pt', 3, 0, { kmYesterday: 0.99 }).copy.campaign.variant, 'heard')
+  assert.equal(withFacts(FACT_TEXTS, 'pt', 3, 0, { kmYesterday: 1.9 }).copy.title, 'Ontem: 1 km e 3 histórias')
+  assert.equal(withFacts(FACT_TEXTS, 'pt', 3, 0, { kmYesterday: 42.7 }).copy.title, 'Ontem: 42 km e 3 histórias')
+  assert.equal(withFacts(FACT_TEXTS, 'en', 3, 0, { kmYesterday: '42.7' }).copy.title, 'Yesterday: 42 km, 3 stories')
+  // The goal text that names {{km_yesterday}} gives way below 1 km too.
+  assert.equal(withFacts(FACT_TEXTS, 'pt', 3, 0, { kmYesterday: 0.3, goalStreakDays: 2 }).copy.campaign.variant, 'heard')
+  assert.deepEqual([0.3, 1, 1.9, 42.7].map((raw) => daily.dailySummaryKm(raw, 3)), [null, 1, 1, 42])
 })
 
 test('BR-COMUNICACAO-019 12.c (#1459): a variant that misses its object gives way to the next', () => {

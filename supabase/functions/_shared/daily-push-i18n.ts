@@ -21,8 +21,8 @@
  *                                                  {{goal_minutes}} if facts
  *   `km`    when yesterday had a story (heard >= 1) {{km_yesterday}}, {{heard}}
  *
- * A variable is supplied only when it is a fact: `km_yesterday` only with heard >= 1 and a distance
- * that rounds above zero, `goal_streak_days` only when the database sent it, `goal_minutes` (the
+ * A variable is supplied only when it is a fact: `km_yesterday` only with heard >= 1 and at least
+ * 1 km, as a whole number rounded down (0,3 km is no fact, 12,7 km says 12), `goal_streak_days` only when the database sent it, `goal_minutes` (the
  * minutes that step pays, #1458) only in the `goal` variant and only when the database sent it. A
  * variant whose text
  * names a variable the person lacks, or that has no text yet, gives way to the next (12.c), and the
@@ -38,7 +38,6 @@ import {
   type CampaignCopy,
   type CampaignCopyResult,
   campaignSendField,
-  pickCampaignLanguage,
   type PushCampaignBundle,
   resolveCampaignCopy,
 } from './push-campaign.ts';
@@ -83,11 +82,9 @@ function positiveWhole(raw: unknown): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-/** Kilometres to one decimal, only after a day with a story; `null` when it is no fact. */
+/** Whole kilometres, rounded down, only after a day with a story; `null` below 1 km (copy spec #1460 §3). */
 export function dailySummaryKm(raw: unknown, heardCount: unknown): number | null {
-  if (count(heardCount) === 0 || raw === null || raw === undefined || raw === '') return null;
-  const km = Math.round(Number(raw) * 10) / 10;
-  return Number.isFinite(km) && km > 0 ? km : null;
+  return count(heardCount) === 0 ? null : positiveWhole(raw);
 }
 
 /** The next step of the streak ladder as the database sent it; `null` when it is none. */
@@ -121,11 +118,10 @@ export function composeDailySummaryPush(
   const reach = { goal: goal !== null, km: km !== null };
   for (const factVariant of DAILY_SUMMARY_FACT_VARIANTS) {
     if (!reach[factVariant]) continue;
-    const textLanguage = pickCampaignLanguage(bundle, factVariant, language) ?? 'en';
     const vars: Record<string, string | number> = {};
     if (heard > 0) vars.heard = heard;
     if (missed > 0) vars.missed = missed;
-    if (km !== null) vars.km_yesterday = new Intl.NumberFormat(textLanguage, { maximumFractionDigits: 1 }).format(km);
+    if (km !== null) vars.km_yesterday = km;
     if (goal !== null) vars.goal_streak_days = goal;
     if (factVariant === 'goal' && goalMinutes !== null) vars.goal_minutes = goalMinutes;
     const resolved = resolveCampaignCopy(bundle, factVariant, language, vars, heard > 0 ? { title: heard } : {});
