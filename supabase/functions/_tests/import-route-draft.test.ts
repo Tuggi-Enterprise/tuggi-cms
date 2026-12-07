@@ -62,7 +62,7 @@ const tiktokPost = (): SocialPost => postFromTikTokPage(fixture('tiktok-video-pa
 // ── the answer at once ─────────────────────────────────────────────────────────────────────────
 
 const claimRow = (over: Partial<ClaimRow> = {}): ClaimRow => ({
-  allowed: true, reason: null, state: 'queued', isNew: true, limits: LIMITS, ...over,
+  allowed: true, reason: null, state: 'queued', isNew: true, limits: LIMITS, author: { platform: null, handle: null, host: null }, ...over,
 });
 
 function handlerFakes(claim: ClaimRow | { error: string | null } = claimRow()) {
@@ -116,6 +116,9 @@ Deno.test('BR-ROTA-006 item 2.h.i (#1479): another network, an empty or too long
     [{ kind: 'url', url: 'https://blog.test/a%2Fb' }, 422, 'unsupported_url'],
     [{ kind: 'url', url: 'https://blog.test/%2e%2e/admin' }, 422, 'unsupported_url'],
     [{ kind: 'url', url: 'http://10.0.0.1/roteiro' }, 422, 'unsupported_url'],
+    // security review of #1478, finding 2: what the parser of the database and the fetch would read differently
+    [{ kind: 'url', url: 'https://evil.test\\@myblog.test/post' }, 422, 'unsupported_url'],
+    [{ kind: 'url', url: 'https://myblog.test/post?next=/../admin' }, 422, 'unsupported_url'],
     [{ kind: 'text', text: '   ' }, 422, 'empty'],
     [{ kind: 'text', text: 'a'.repeat(IMPORT_TEXT_MAX_CHARS + 1) }, 422, 'too_long'],
     [{ kind: 'pdf', pdfBase64: btoa('%PDF-' + 'x'.repeat(4 * 1024 * 1024)) }, 422, 'too_long'],
@@ -131,6 +134,18 @@ Deno.test('BR-ROTA-006 item 2.h.i (#1479): another network, an empty or too long
   // exactly 20,000 characters is accepted
   const ok = await handleImportRequest(bodyOf({ kind: 'text', text: 'a'.repeat(IMPORT_TEXT_MAX_CHARS) }), USER, deps);
   assertEquals(ok.status, 202);
+});
+
+Deno.test('#1479 (security review of #1478): the real function refuses a link with a backslash or a dot segment the claim would refuse, before any claim or fetch', async () => {
+  scenario.user = { id: USER, email: 'parceiro@tuggi.app', is_anonymous: false };
+  for (const url of ['https://evil.test\\@myblog.test/post', 'https://myblog.test/a?x=/../b', 'https://myblog.test/%2e%2e/admin']) {
+    const res = await handler(request({ importId: IMPORT, source: { kind: 'url', url }, ownContent: true }));
+    assertEquals(res.status, 422, url);
+    assertEquals(await res.json(), { error: 'source_refused', reason: 'unsupported_url' });
+    assertEquals(scenario.calls, ['auth:getUser'], 'no claim');
+    assertEquals(fetchCalls.length, 0, 'no fetch');
+  }
+  scenario.user = null;
 });
 
 Deno.test('#1479 §13.4: a new import is 202 and starts the work once, with the limits the claim gave and the sha256 of the body', async () => {
@@ -158,12 +173,13 @@ Deno.test('#1479 §13.4: is_new false answers 200 with the state and never start
 Deno.test('BR-ROTA-006 items 1 and 2.h.ii (#1479 §13.4): the claim refusals become the contract answers, and none starts work', async () => {
   const cases: Array<[ClaimRow | { error: string | null }, number, Record<string, unknown>]> = [
     // partner.account_owns_source null: the account registered no network of that platform
-    [claimRow({ allowed: false, reason: 'no_network_registered', isNew: false }), 422, { error: 'source_refused', reason: 'no_network_registered' }],
+    [claimRow({ allowed: false, reason: 'no_network_registered', isNew: false, author: { platform: 'tiktok', handle: 'ana_tt', host: null } }), 422, { error: 'source_refused', reason: 'no_network_registered', platform: 'tiktok', handle: 'ana_tt' }],
     // false: the account has others of that platform and not this one
-    [claimRow({ allowed: false, reason: 'author_mismatch', isNew: false }), 422, { error: 'source_refused', reason: 'author_mismatch' }],
+    [claimRow({ allowed: false, reason: 'author_mismatch', isNew: false, author: { platform: 'tiktok', handle: 'ana_tt', host: null } }), 422, { error: 'source_refused', reason: 'author_mismatch', platform: 'tiktok', handle: 'ana_tt' }],
     [claimRow({ allowed: false, reason: 'not_allowed', isNew: false }), 403, { error: 'not_allowed' }],
     [claimRow({ allowed: false, reason: 'conflict', isNew: false }), 409, { error: 'import_conflict' }],
-    [claimRow({ allowed: false, reason: 'daily_limit', isNew: false }), 429, { error: 'limit', reason: 'daily_limit' }],
+    // BR-ROTA-006 item 2.h.viii: the number the claim gave, no copy in the Portal
+    [claimRow({ allowed: false, reason: 'daily_limit', isNew: false }), 429, { error: 'limit', reason: 'daily_limit', daily_imports: 10 }],
     [{ error: '42883' }, 503, { error: 'unavailable' }],
   ];
   for (const [claim, status, body] of cases) {
@@ -175,19 +191,52 @@ Deno.test('BR-ROTA-006 items 1 and 2.h.ii (#1479 §13.4): the claim refusals bec
   }
 });
 
+Deno.test('BR-ROTA-006 item 2.h.ii (#1479, spec of the Portal §11.2): the 422 of authorship names the network and the @ or the host the claim compared', async () => {
+  const cases: Array<[string, ClaimRow['author'], Record<string, unknown>]> = [
+    ['https://www.instagram.com/reel/Chunk8-jurw/', { platform: 'instagram', handle: null, host: null }, { platform: 'instagram', handle: null }],
+    [TIKTOK_URL, { platform: 'tiktok', handle: 'ana_tt', host: null }, { platform: 'tiktok', handle: 'ana_tt' }],
+    ['https://www.blog.test/paraty', { platform: 'web', handle: null, host: 'blog.test' }, { platform: 'web', host: 'blog.test' }],
+  ];
+  for (const reason of ['author_mismatch', 'no_network_registered']) {
+    for (const [url, author, who] of cases) {
+      const claim = claimRow({ allowed: false, reason, isNew: false, author });
+      const out = await handleImportRequest(bodyOf({ kind: 'url', url }), USER, handlerFakes(claim).deps);
+      assertEquals(out.status, 422);
+      assertEquals(out.body, { error: 'source_refused', reason, ...who }, url);
+    }
+  }
+});
+
 Deno.test('#1479: the claim row is read with its three numbers, and a row without them is not trusted', () => {
-  const row = parseClaimRow([{ allowed: true, reason: null, state: 'queued', is_new: true, daily_imports: 10, video_max_seconds: 180, tip_max_chars: 500 }]);
-  assertEquals(row, { allowed: true, reason: null, state: 'queued', isNew: true, limits: LIMITS });
+  const row = parseClaimRow([{ allowed: true, reason: null, state: 'queued', is_new: true, daily_imports: 10, video_max_seconds: 180, tip_max_chars: 500, platform: null, handle: null, host: null }]);
+  assertEquals(row, { allowed: true, reason: null, state: 'queued', isNew: true, limits: LIMITS, author: { platform: null, handle: null, host: null } });
+  const refused = parseClaimRow([{ allowed: false, reason: 'author_mismatch', state: null, is_new: false, daily_imports: 10, video_max_seconds: 180, tip_max_chars: 500, platform: 'web', handle: null, host: 'blog.test' }]);
+  assertEquals(refused?.author, { platform: 'web', handle: null, host: 'blog.test' });
   assertEquals(parseClaimRow([{ allowed: true, is_new: true, daily_imports: 10 }]), null);
 });
 
 Deno.test('#1479 C4: the links of each network are told apart, and the URL is the exact href the database keeps', () => {
   assertEquals(classifySourceUrl('https://www.instagram.com/reel/Chunk8-jurw/?igsh=x')?.platform, 'instagram');
+  assertEquals(classifySourceUrl('https://www.instagram.com/reel/Chunk8-jurw/?igsh=x#a')?.url, 'https://www.instagram.com/reel/Chunk8-jurw/', 'a post loses its share marks');
+  assertEquals(
+    classifySourceUrl('https://www.tiktok.com/@ana_tt/video/7301?is_from_webapp=1&sender_device=pc')?.url,
+    'https://www.tiktok.com/@ana_tt/video/7301',
+  );
   assertEquals(classifySourceUrl('https://instagram.com/p/AbC123')?.platform, 'instagram');
   assertEquals(classifySourceUrl('https://vm.tiktok.com/ZMabc123/')?.platform, 'tiktok');
   assertEquals(classifySourceUrl('https://www.tiktok.com/t/ZTabc/')?.platform, 'tiktok');
   assertEquals(classifySourceUrl('https://www.tiktok.com/@ana_tt')?.platform, undefined);
   assertEquals(classifySourceUrl('https://BLOG.test/a/../paraty')?.url, 'https://blog.test/paraty');
+  // a page loses the fragment and the tracking, keeps the query that can be the page, untouched
+  assertEquals(classifySourceUrl('https://blog.test/paraty#dia-2')?.url, 'https://blog.test/paraty');
+  assertEquals(classifySourceUrl('https://blog.test/?p=123&utm_source=ig&fbclid=x')?.url, 'https://blog.test/?p=123');
+  assertEquals(classifySourceUrl('https://blog.test/paraty?utm_content=https%3A%2F%2Fig.test%2Fx')?.url, 'https://blog.test/paraty', 'an encoded slash in a tracking parameter is no reason to refuse');
+  assertEquals(classifySourceUrl('https://blog.test/busca?path=/a/b&utm_medium=x')?.url, 'https://blog.test/busca?path=/a/b', 'what stays is not rewritten');
+  // what the claim would refuse with 22023 source_url is refused here, before it
+  assertEquals(classifySourceUrl('https://blog.test/x?ref=a%2Fb'), null);
+  assertEquals(classifySourceUrl('https://blog.test/x?go=/./y'), null);
+  assertEquals(classifySourceUrl('https://evil.test\\@myblog.test/post'), null);
+  assertEquals(classifySourceUrl('https://medium.com/@ana/%2e%2e/@bia/post'), null);
   assertEquals(classifySourceUrl('https://blog.test:8443/x'), null);
   assertEquals(classifySourceUrl('https://user:pw@blog.test/x'), null);
   assertEquals(classifySourceUrl('ftp://blog.test/x'), null);
@@ -208,7 +257,7 @@ function pipelineFakes(opts: {
   extractError?: Error;
 } = {}) {
   const trail = {
-    states: [] as Array<[string, string | undefined]>,
+    states: [] as Array<[string, string | undefined, string | undefined]>,
     finishes: [] as FinishArgs[],
     extracts: [] as ExtractionInput[],
     posts: 0,
@@ -218,8 +267,8 @@ function pipelineFakes(opts: {
     logs: [] as string[],
   };
   const deps: PipelineDeps = {
-    setState: (state, handle) => {
-      trail.states.push([state, handle]);
+    setState: (state, handle, mediaKind) => {
+      trail.states.push([state, handle, mediaKind]);
       return Promise.resolve(handle !== undefined && opts.author === false ? 'failed' : state);
     },
     finish: (f) => {
@@ -262,10 +311,17 @@ Deno.test('BR-ROTA-006 item 2.h.ii (#1479): a post that is not the account\'s st
   const { deps, trail } = pipelineFakes({ author: false });
   const outcome = await runRouteImport(tiktokJob(), deps);
   assertEquals(outcome, 'author_mismatch');
-  assertEquals(trail.states, [['fetching', undefined], ['fetching', 'ana_tt']]);
+  assertEquals(trail.states, [['fetching', undefined, undefined], ['fetching', 'ana_tt', 'video']]);
   assertEquals(trail.probes, 0, 'not even the head of the video');
   assertEquals(trail.extracts.length, 0, 'no model');
   assertEquals(trail.finishes.length, 0, 'the move already wrote failed / author_mismatch');
+});
+
+Deno.test('#1479: a post the scraper read without its @ fails as the scraper, never reaches the database without an author', async () => {
+  const { deps, trail } = pipelineFakes({ author: true, post: { ...tiktokPost(), handle: '' } });
+  assertEquals(await runRouteImport(tiktokJob(), deps), 'failed:scraper');
+  assertEquals(trail.states, [['fetching', undefined, undefined]]);
+  assertEquals(trail.extracts.length + trail.probes, 0);
 });
 
 Deno.test('BR-ROTA-006 item 2.h (#1479 §13.2): a post of the account goes fetching, reading, matching and ready, with its cost', async () => {
@@ -273,6 +329,10 @@ Deno.test('BR-ROTA-006 item 2.h (#1479 §13.2): a post of the account goes fetch
   const outcome = await runRouteImport(tiktokJob(), deps);
   assertEquals(outcome, 'ready');
   assertEquals(trail.states.map(([s]) => s), ['fetching', 'fetching', 'reading', 'matching']);
+  // security review of #1478, finding 1: the @ of the TikTok link proves nothing, the @ of the scraper goes to the
+  // database; spec of the Portal §11.1: the kind of media goes with it, when fetching ends
+  assertEquals(trail.states[1], ['fetching', 'ana_tt', 'video']);
+  assertEquals(trail.states.slice(2).map(([, h, m]) => [h, m]), [[undefined, undefined], [undefined, undefined]]);
   assertEquals(trail.probes, 0, 'the page told the seconds');
   const f = trail.finishes[0];
   assertEquals(f.state, 'ready');

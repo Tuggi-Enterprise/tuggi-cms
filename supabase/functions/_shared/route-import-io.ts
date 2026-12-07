@@ -12,6 +12,7 @@
 
 import { ASSIST_DESCRIPTION_MODEL, ASSIST_LANGUAGES } from './description-assist.ts';
 import type { MediaRef } from './social-fetch.ts';
+import { BlockedHostError } from './public-fetch.ts';
 import {
   ESTABLISHMENT_TYPES,
   ExtractError,
@@ -329,7 +330,8 @@ const sameSite = (a: string, b: string) => a.replace(/^www\./, '') === b.replace
 
 /**
  * The text of a page whose site the claim already matched with the account's (`domain_match`). Redirects are
- * followed by hand, at most 3, and only inside the same site; only HTML or plain text, at most 3 MB.
+ * followed by hand, at most 3, and only inside the same site; only HTML or plain text, at most 3 MB. `fetchFn` is
+ * `publicOnlyFetch` in the function: each hop resolves its host and refuses a private address.
  */
 export async function fetchPageText(fetchFn: Fetch, url: string): Promise<string> {
   const origin = new URL(url).hostname;
@@ -342,8 +344,9 @@ export async function fetchPageText(fetchFn: Fetch, url: string): Promise<string
         headers: { 'User-Agent': 'TuggiRouteImport/1.0 (+https://partner.tuggi.app)', Accept: 'text/html,text/plain;q=0.9' },
         signal: AbortSignal.timeout(15_000),
       });
-    } catch {
-      throw new PageError('unreachable');
+    } catch (err) {
+      // a host that resolves to a private address (public-fetch.ts) is told apart in the log, never fetched
+      throw new PageError(err instanceof BlockedHostError ? `blocked ${err.message}` : 'unreachable');
     }
     if (res.status >= 300 && res.status < 400) {
       const next = res.headers.get('location');

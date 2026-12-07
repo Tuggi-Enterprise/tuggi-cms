@@ -67,14 +67,33 @@ const OTHER_NETWORKS = ['facebook.com', 'fb.com', 'fb.watch', 'threads.net', 'th
 const hostIs = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
 
 /**
- * The link as the database will keep it (`new URL(x).href`, the exact string fetched) and its platform, or `null`.
+ * The shapes `drive.claim_route_import_as` refuses with `22023` `source_url`, the regex of the database word for
+ * word: a control or blank character, a backslash, `%2e`, `%2f` or `%5c` in any case, a `.` or `..` segment. Checked
+ * here on the link that goes to the claim, so the partner hears `unsupported_url` and not `unavailable`.
+ */
+// deno-lint-ignore no-control-regex
+const CLAIM_REFUSES_URL = /[\x00-\x20\x7f\\]|%2e|%2f|%5c|\/\.\.?(\/|[?#]|$)/i;
+
+/** Query parameters that only track the click; the page is the same without them. */
+const TRACKING_PARAM = /^(utm_[a-z0-9_]*|fbclid|gclid|gbraid|wbraid|dclid|msclkid|igshid|igsh|mc_cid|mc_eid|_ga|_gl|si)$/i;
+
+/**
+ * The link as the database will keep it and the Edge Function will fetch (`new URL(x).href`, security review of
+ * #1478), and its platform, or `null`. Before the claim the link loses what never changes the page: the fragment
+ * (never sent to the server), the whole query of a post (Instagram and TikTok find the post by its path; `?igsh=`,
+ * `?is_from_webapp=` are share marks) and the tracking parameters of a page. The rest of a page's query stays: it can
+ * be the page (`?p=123`).
  * Accepted (study C4): an Instagram post, reel or IGTV (`/p/`, `/reel/`, `/reels/`, `/tv/`); a TikTok video, its
- * short links (`vm.`, `vt.`, `/t/`); any other public page as `web`. The shapes the database refuses (a backslash,
- * a blank or control character, an encoded dot or slash) and a host that is not a public name are refused here.
+ * short links (`vm.`, `vt.`, `/t/`); any other public page as `web`. Refused: a backslash, a blank or control
+ * character in what was pasted, and `%2e`, `%2f`, `%5c` in its path; what the claim would refuse in the normalized link; a port, a user or password; a
+ * host that is not a public name (an IP, one label, `.local`, `.internal`, `.localhost`). Whether the name resolves to
+ * a public address is checked when the page is fetched (`public-fetch.ts`).
  */
 export function classifySourceUrl(raw: string): { url: string; platform: SocialPlatform | 'web' } | null {
   // deno-lint-ignore no-control-regex
-  if (raw.length > IMPORT_URL_MAX_CHARS || /[\\\s\x00-\x1f\x7f]/.test(raw) || /%2e|%2f|%5c/i.test(raw)) return null;
+  if (raw.length > IMPORT_URL_MAX_CHARS || /[\\\s\x00-\x1f\x7f]/.test(raw)) return null;
+  // an encoded dot, slash or backslash in the path is someone steering the parser; in the query it is ordinary
+  if (/%2e|%2f|%5c/i.test(raw.split(/[?#]/)[0])) return null;
   let u: URL;
   try {
     u = new URL(raw);
@@ -83,27 +102,32 @@ export function classifySourceUrl(raw: string): { url: string; platform: SocialP
   }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
   if (u.username || u.password || u.port) return null;
-  const href = u.href;
-  if (href.length > IMPORT_URL_MAX_CHARS || /%2e|%2f|%5c/i.test(href)) return null;
   const host = u.hostname.toLowerCase();
   // a public name only: no IP literal, no single label, no local name
   if (!host.includes('.') || /^[\d.]+$/.test(host) || host.startsWith('[') || /\.(local|internal|localhost)$/.test(host)) {
     return null;
   }
   if (OTHER_NETWORKS.some((d) => hostIs(host, d))) return null;
+  u.hash = '';
+  let platform: SocialPlatform | 'web' | null = 'web';
   if (hostIs(host, 'instagram.com')) {
-    return /^\/(p|reel|reels|tv)\/[A-Za-z0-9_-]+\/?$/.test(u.pathname) ? { url: href, platform: 'instagram' } : null;
+    platform = /^\/(p|reel|reels|tv)\/[A-Za-z0-9_-]+\/?$/.test(u.pathname) ? 'instagram' : null;
+  } else if (host === 'vm.tiktok.com' || host === 'vt.tiktok.com') {
+    platform = /^\/[A-Za-z0-9]+\/?$/.test(u.pathname) ? 'tiktok' : null;
+  } else if (hostIs(host, 'tiktok.com')) {
+    platform = /^\/@[A-Za-z0-9._]+\/video\/\d+\/?$/.test(u.pathname) || /^\/t\/[A-Za-z0-9]+\/?$/.test(u.pathname) ? 'tiktok' : null;
   }
-  if (host === 'vm.tiktok.com' || host === 'vt.tiktok.com') {
-    return /^\/[A-Za-z0-9]+\/?$/.test(u.pathname) ? { url: href, platform: 'tiktok' } : null;
+  if (!platform) return null;
+  if (platform === 'web') {
+    // by hand, not by `searchParams`: its serializer would rewrite the parameters that stay (`/` into `%2F`)
+    const kept = u.search.slice(1).split('&').filter((p) => p !== '' && !TRACKING_PARAM.test(p.split('=')[0]));
+    u.search = kept.length > 0 ? `?${kept.join('&')}` : '';
+  } else {
+    u.search = '';
   }
-  if (hostIs(host, 'tiktok.com')) {
-    if (/^\/@[A-Za-z0-9._]+\/video\/\d+\/?$/.test(u.pathname) || /^\/t\/[A-Za-z0-9]+\/?$/.test(u.pathname)) {
-      return { url: href, platform: 'tiktok' };
-    }
-    return null;
-  }
-  return { url: href, platform: 'web' };
+  const href = u.href;
+  if (href.length > IMPORT_URL_MAX_CHARS || CLAIM_REFUSES_URL.test(href)) return null;
+  return { url: href, platform };
 }
 
 function decodeBase64(value: string): Uint8Array | null {
@@ -168,6 +192,11 @@ export interface ClaimRow {
   state: string | null;
   isNew: boolean;
   limits: ImportLimits;
+  /**
+   * Only with `no_network_registered` and `author_mismatch` (else null): the platform of the link, the `@` of a
+   * TikTok link (null for Instagram and a short link) and the host of a page without `www.`, as the claim compared.
+   */
+  author: { platform: string | null; handle: string | null; host: string | null };
 }
 
 /** The one row of `drive.claim_route_import_as` (§13.4), or `null` when it is not that shape. */
@@ -175,6 +204,7 @@ export function parseClaimRow(data: unknown): ClaimRow | null {
   const row = Array.isArray(data) ? data[0] : data;
   if (!isPlainObject(row) || typeof row.allowed !== 'boolean') return null;
   const n = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null);
+  const text = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null);
   const daily = n(row.daily_imports), video = n(row.video_max_seconds), tip = n(row.tip_max_chars);
   if (daily === null || video === null || tip === null) return null;
   return {
@@ -183,6 +213,7 @@ export function parseClaimRow(data: unknown): ClaimRow | null {
     state: typeof row.state === 'string' ? row.state : null,
     isNew: row.is_new === true,
     limits: { dailyImports: daily, videoMaxSeconds: video, tipMaxChars: tip },
+    author: { platform: text(row.platform), handle: text(row.handle), host: text(row.host) },
   };
 }
 
@@ -258,12 +289,18 @@ export async function handleImportRequest(rawBody: string | null, userId: string
       return { status: 403, body: { error: 'not_allowed' }, outcome: 'not_allowed' };
     case 'conflict':
       return { status: 409, body: { error: 'import_conflict' }, outcome: 'conflict' };
-    // §13.4: the authorship read now. null of account_owns_source is no_network_registered, false is author_mismatch
+    // §13.4: the authorship read now. null of account_owns_source is no_network_registered, false is author_mismatch.
+    // The answer names the network and the @ or the host the claim compared (spec of the Portal §11.2), so the
+    // Portal does not parse the link: `handle` for a network, `host` for a page.
     case 'no_network_registered':
-    case 'author_mismatch':
-      return { status: 422, body: { error: 'source_refused', reason: claim.reason }, outcome: 'refused' };
+    case 'author_mismatch': {
+      const { platform, handle, host } = claim.author;
+      const who = platform === 'web' ? { platform, host } : platform ? { platform, handle } : {};
+      return { status: 422, body: { error: 'source_refused', reason: claim.reason, ...who }, outcome: 'refused' };
+    }
+    // BR-ROTA-006 item 2.h.viii: the number is the database's (core.route_import_limits), given back by the claim
     case 'daily_limit':
-      return { status: 429, body: { error: 'limit', reason: 'daily_limit' }, outcome: 'limit' };
+      return { status: 429, body: { error: 'limit', reason: 'daily_limit', daily_imports: claim.limits.dailyImports }, outcome: 'limit' };
     default:
       return { status: 503, body: { error: 'unavailable' }, outcome: 'claim_unknown' };
   }
@@ -729,8 +766,11 @@ export interface FinishArgs {
 }
 
 export interface PipelineDeps {
-  /** `drive.set_route_import_state_as`; the state after the call. Throws when the database refuses. */
-  setState: (state: 'fetching' | 'reading' | 'matching', handle?: string) => Promise<string>;
+  /**
+   * `drive.set_route_import_state_as`; the state after the call. Throws when the database refuses. The `@` and the
+   * kind of media of a post go once, when the scraper answered.
+   */
+  setState: (state: 'fetching' | 'reading' | 'matching', handle?: string, mediaKind?: MediaKind) => Promise<string>;
   /** `drive.finish_route_import_as`, once. */
   finish: (args: FinishArgs) => Promise<void>;
   /** The reader of posts of a network (`providerFor`). */
@@ -805,8 +845,12 @@ export async function runRouteImport(job: ImportJob, deps: PipelineDeps): Promis
       cost.scraperActor = post.actor;
       cost.scraperCostUsd = post.costUsd;
       cost.mediaKind = post.mediaKind;
-      // BR-ROTA-006 item 2.h.ii: the database compares the @ with the networks of the account, before anything is downloaded
-      const after = await deps.setState('fetching', post.handle);
+      // the database refuses an empty @ (22023): a scraper that gave none failed
+      if (!post.handle) return await fail('scraper');
+      // BR-ROTA-006 item 2.h.ii: the database compares the @ of the scraper with the networks of the account, for every
+      // post (the @ of a TikTok link does not prove the author, security review of #1478), before anything is
+      // downloaded. The kind of media goes with it, so the Portal says "watching the video" from here (spec §11.1).
+      const after = await deps.setState('fetching', post.handle, post.mediaKind);
       if (after === 'failed') {
         deps.log(`${tag} outcome=author_mismatch provider=${post.provider}`);
         return 'author_mismatch';
@@ -825,7 +869,9 @@ export async function runRouteImport(job: ImportJob, deps: PipelineDeps): Promis
       let page: string;
       try {
         page = await deps.fetchPage(src.url);
-      } catch {
+      } catch (err) {
+        // the detail is a code ("status 404", "blocked address not public"), never the page or its address
+        deps.log(`${tag} step=page detail=${err instanceof Error ? err.message : 'unknown'}`);
         return await fail('fetch_failed');
       }
       if (Array.from(page).length > IMPORT_PAGE_TEXT_MAX_CHARS) return await fail('too_long');

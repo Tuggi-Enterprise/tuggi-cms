@@ -25,6 +25,7 @@ import { checkRateLimit, RATE_LIMIT_CONFIG } from '../_shared/rate-limiter.ts';
 import {
   apifyFetcher,
   instagramUrlDirect,
+  type MediaKind,
   openFetcher,
   pickSocialProvider,
   providerFor,
@@ -48,6 +49,7 @@ import {
   runRouteImport,
 } from '../_shared/route-import.ts';
 import { fetchPageText, geminiExtractor } from '../_shared/route-import-io.ts';
+import { publicOnlyFetch } from '../_shared/public-fetch.ts';
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 
@@ -76,11 +78,13 @@ function pipeline(db: Admin, job: ImportJob, apiKey: string) {
   const core = db.schema('core');
   const ids = { p_user_id: job.userId, p_import_id: job.importId };
   return {
-    setState: async (state: 'fetching' | 'reading' | 'matching', handle?: string) => {
+    setState: async (state: 'fetching' | 'reading' | 'matching', handle?: string, mediaKind?: MediaKind) => {
       const { data, error } = await drive.rpc('set_route_import_state_as', {
         ...ids,
         p_state: state,
         p_source_author_handle: handle ?? null,
+        // §13.5: only the call that carries the @ of a post sends the kind of media
+        ...(mediaKind ? { p_media_kind: mediaKind } : {}),
       });
       if (error) throw new Error(`set_state ${error.code ?? ''}`);
       return String(data);
@@ -109,7 +113,8 @@ function pipeline(db: Admin, job: ImportJob, apiKey: string) {
     },
     social: (platform: SocialPlatform) => socialFetcher(providerFor(platform, (n) => Deno.env.get(n))),
     probeSeconds: (media: Parameters<typeof probeMp4Seconds>[1]) => probeMp4Seconds(fetch, media),
-    fetchPage: (url: string) => fetchPageText(fetch, url),
+    // the partner chose the host: every request and every redirect resolves it and refuses a private address
+    fetchPage: (url: string) => fetchPageText(publicOnlyFetch(fetch), url),
     extract: geminiExtractor({ fetch, apiKey, sleep }),
     locate: async (places: Parameters<typeof locatePlaces>[0]) => {
       const geocoder = nominatimGeocoder({
