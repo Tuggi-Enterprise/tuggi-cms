@@ -203,6 +203,8 @@ const ROUTE_READS = {
   search_route_stop_pois: ['p_south', 'p_west', 'p_north', 'p_east', 'p_query', 'p_limit'],
   // #1479 (places-cms.md §11.3): the import the partner started, read as the owner. Starting one is the Edge Function.
   get_my_route_import: ['p_import_id'],
+  // #1479 (places-cms.md §11.3, portal-roteiros.md §13.8): the owner's imports, no argument.
+  get_my_route_imports: [],
 } as const satisfies FnList
 
 /**
