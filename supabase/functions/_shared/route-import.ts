@@ -20,7 +20,8 @@
 import { ASSIST_LANGUAGES, isPlainObject, UUID_RE } from './description-assist.ts';
 import { type MediaKind, type MediaRef, type SocialFetcher, SocialFetchError, type SocialPlatform } from './social-fetch.ts';
 
-export const ROUTE_IMPORT_PROMPT_VERSION = 'route-import-v1';
+/** v2 (#1491): the model also gives the `area` of the source, the city a place without its own takes. */
+export const ROUTE_IMPORT_PROMPT_VERSION = 'route-import-v2';
 
 /** BR-ROTA-006 item 2.h.i: a pasted text up to 20,000 characters (a TXT or MD list arrives as text). */
 export const IMPORT_TEXT_MAX_CHARS = 20_000;
@@ -401,6 +402,19 @@ const strOrNull = (v: unknown, max: number): string | null => {
   return s && Array.from(s).length <= max ? s : null;
 };
 
+type Area = Pick<ValidPlace, 'locality' | 'admin_area' | 'country_code'>;
+
+/** The city, region and country of a place or of the whole source, as the model gave them (validated). */
+function areaOf(v: unknown): Area {
+  if (!isPlainObject(v)) return { locality: null, admin_area: null, country_code: null };
+  const cc = str(v.country_code).toUpperCase();
+  return {
+    locality: strOrNull(v.locality, 120),
+    admin_area: strOrNull(v.admin_area, 120),
+    country_code: /^[A-Z]{2}$/.test(cc) ? cc : null,
+  };
+}
+
 export interface ExtractionContext {
   /** Every text the place may be quoted from: the caption, the pasted text, the page, and the model's transcripts. */
   sources: string[];
@@ -420,6 +434,7 @@ export function validateExtraction(raw: unknown, ctx: ExtractionContext): ValidE
   const literal = foldForLiteral(ctx.sources.join('\n'));
   const dropped: Record<string, number> = {};
   const drop = (k: string) => (dropped[k] = (dropped[k] ?? 0) + 1);
+  const area = areaOf(raw.area);
   const places: ValidPlace[] = [];
   for (const item of raw.places) {
     if (!isPlainObject(item)) continue;
@@ -446,14 +461,17 @@ export function validateExtraction(raw: unknown, ctx: ExtractionContext): ValidE
     const evidence: Evidence = !ctx.isPost
       ? 'text'
       : item.evidence === 'speech' || item.evidence === 'on_screen' ? item.evidence : 'caption';
-    const cc = str(item.country_code).toUpperCase();
+    // #1491, item 2.h.vii: the city comes from the source. A place the source gives no city of takes the one the
+    // whole source is about (a heading, "three days in Florence"); the account's own city is never a fallback.
+    const own = areaOf(item);
+    const where = own.locality ? own : area;
     places.push({
       index: places.length,
       name,
       name_truncated: nameCut,
-      locality: strOrNull(item.locality, 120),
-      admin_area: strOrNull(item.admin_area, 120),
-      country_code: /^[A-Z]{2}$/.test(cc) ? cc : null,
+      locality: where.locality,
+      admin_area: where.admin_area,
+      country_code: where.country_code,
       description: text,
       description_truncated: cut,
       point_type: pointType,

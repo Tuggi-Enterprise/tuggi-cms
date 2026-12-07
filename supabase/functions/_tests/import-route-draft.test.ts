@@ -338,7 +338,7 @@ Deno.test('BR-ROTA-006 item 2.h (#1479 §13.2): a post of the account goes fetch
   assertEquals(f.state, 'ready');
   assertEquals(f.errorCode, null);
   assertEquals([f.scraperProvider, f.scraperActor, f.scraperCostUsd, f.mediaKind, f.mediaSeconds], ['open', 'open:tiktok', 0, 'video', 62]);
-  assertEquals([f.model, f.promptVersion, f.tokensIn, f.tokensOut, f.geocodeCalls], ['gemini-3.5-flash-lite', 'route-import-v1', 21000, 1900, 2]);
+  assertEquals([f.model, f.promptVersion, f.tokensIn, f.tokensOut, f.geocodeCalls], ['gemini-3.5-flash-lite', 'route-import-v2', 21000, 1900, 2]);
   const places = f.result!.places as Array<Record<string, unknown>>;
   assertEquals(places.map((p) => p.name), ['Igreja Matriz', 'Café do Cais', 'Cachoeira do Tobogã']);
   assertEquals(places.map((p) => p.evidence), ['caption', 'caption', 'speech']);
@@ -521,6 +521,92 @@ Deno.test('BR-ROTA-006 item 2.h.v and vii (#1479): what only the speech told is 
   assertEquals([m[1].kind, m[1].provider, m[1].confirmed], ['geocoded', 'nominatim', true]);
   assertEquals([m[2].kind, m[2].confirmed], ['poi', false], 'only said in the video');
   assert(out.osm);
+});
+
+// #1491: a route of Tuscany written by an agency of Brussels. The text names Brussels only as the departure.
+const TUSCANY_TEXT = [
+  'Toscane en 5 jours, au départ de Bruxelles.',
+  'Jours 1 et 2 à Florence.',
+  'Galleria degli Uffizi : réservez vos billets en ligne.',
+  'Ponte Vecchio : le plus beau au coucher du soleil.',
+  'Duomo : montez à la coupole tôt le matin.',
+  'Jour 3 à San Gimignano.',
+  'Gelateria Dondoli : la meilleure glace de Toscane.',
+].join('\n');
+const tuscanyRaw = (area: unknown) => ({
+  title: 'Toscane en 5 jours', text_language: 'fr-fr', transcript: null, on_screen_text: null, area,
+  places: [
+    { name: 'Galleria degli Uffizi', locality: null, author_text: 'réservez vos billets en ligne.', point_type: 'attraction', evidence: 'text' },
+    { name: 'Ponte Vecchio', locality: null, author_text: 'le plus beau au coucher du soleil.', point_type: 'attraction', evidence: 'text' },
+    { name: 'Duomo', locality: null, author_text: 'montez à la coupole tôt le matin.', point_type: 'attraction', evidence: 'text' },
+    { name: 'Gelateria Dondoli', locality: 'San Gimignano', country_code: 'it', author_text: 'la meilleure glace de Toscane.', point_type: 'establishment', establishment_type: 'cafe', evidence: 'text' },
+  ],
+});
+const CITY_HITS: Array<[RegExp, { lat: number; lng: number; label: string; precision: 'city'; box: { south: number; north: number; west: number; east: number } }]> = [
+  [/florence|firenze/i, { lat: 43.7698, lng: 11.2556, label: 'Firenze', precision: 'city', box: { south: 43.7258, north: 43.8331, west: 11.1498, east: 11.3404 } }],
+  [/gimignano/i, { lat: 43.4677, lng: 11.0432, label: 'San Gimignano', precision: 'city', box: { south: 43.4042, north: 43.5345, west: 10.9373, east: 11.1215 } }],
+  [/brux|brussel/i, { lat: 50.8467, lng: 4.3525, label: 'Bruxelles', precision: 'city', box: { south: 50.7963, north: 50.9137, west: 4.3138, east: 4.4370 } }],
+];
+// the POIs that can be a stop; core.route_import_match only sees those inside the box of each place (its GiST)
+const ACERVO = [
+  { attraction_id: '1f0d0000-0000-4000-8000-000000001491', name: 'Galleria degli Uffizi', lat: 43.7678, lng: 11.2553 },
+  { attraction_id: '1f0d0000-0000-4000-8000-000000001492', name: 'Ponte Vecchio', lat: 43.768, lng: 11.2531 },
+  { attraction_id: '1f0d0000-0000-4000-8000-000000001493', name: 'Grand-Place', lat: 50.8467, lng: 4.3524 },
+];
+const insideBox = (b: { south: number; north: number; west: number; east: number }, lat: number, lng: number) =>
+  lat >= b.south && lat <= b.north && lng >= b.west && lng <= b.east;
+
+function tuscanyLocate(trail: { cities: string[]; boxes: Array<Record<string, unknown>> }): PipelineDeps['locate'] {
+  return async (places) => {
+    const out = await locatePlaces(places, {
+      match: (rows) => {
+        trail.boxes.push(...rows);
+        return Promise.resolve(rows.flatMap((r) => {
+          const poi = ACERVO.find((a) => insideBox(r, a.lat, a.lng) && a.name.toLowerCase() === r.name.toLowerCase());
+          return poi ? [{ index: r.index, ...poi, score: 1, confirmed: true }] : [];
+        }));
+      },
+      geocoder: {
+        city: ({ city }) => {
+          trail.cities.push(city);
+          return Promise.resolve(CITY_HITS.find(([re]) => re.test(city))?.[1] ?? null);
+        },
+        place: () => Promise.resolve(null),
+        calls: () => 0,
+      },
+    });
+    return { ...out, geocodeCalls: 0 };
+  };
+}
+
+Deno.test('BR-ROTA-006 item 2.h.vii (#1491): a route of Florence imported by a partner of Brussels is searched in the box of Florence, and the Uffizi and the Ponte Vecchio match', async () => {
+  const { deps, trail } = pipelineFakes({ raw: tuscanyRaw({ locality: 'Florence', admin_area: 'Toscane', country_code: 'it' }) });
+  const seen = { cities: [] as string[], boxes: [] as Array<Record<string, unknown>> };
+  assertEquals(await runRouteImport(job({ kind: 'text', text: TUSCANY_TEXT }), { ...deps, locate: tuscanyLocate(seen) }), 'ready');
+  assertEquals(seen.cities, ['Florence', 'San Gimignano'], 'the cities come from the text; Brussels is never searched');
+  const box = (i: number) => seen.boxes.find((r) => r.index === i) as { south: number; north: number; west: number; east: number };
+  for (const i of [0, 1, 2]) {
+    assert(insideBox(box(i), 43.7698, 11.2556), `place ${i} is searched around Florence`);
+    assert(!insideBox(box(i), 50.8467, 4.3525), `place ${i} is not searched around Brussels`);
+  }
+  assert(insideBox(box(3), 43.4677, 11.0432) && !insideBox(box(3), 43.7698, 11.2556), 'a place in another city keeps its own box');
+  const f = trail.finishes[0];
+  assertEquals(f.promptVersion, 'route-import-v2');
+  const places = f.result!.places as Array<Record<string, unknown>>;
+  const m = places.map((p) => p.match as Record<string, unknown>);
+  assertEquals([m[0].kind, m[0].attraction_id], ['poi', '1f0d0000-0000-4000-8000-000000001491']);
+  assertEquals([m[1].kind, m[1].attraction_id], ['poi', '1f0d0000-0000-4000-8000-000000001492']);
+  assertEquals(places.map((p) => [p.locality, p.country_code]), [['Florence', 'IT'], ['Florence', 'IT'], ['Florence', 'IT'], ['San Gimignano', 'IT']]);
+});
+
+Deno.test('BR-ROTA-006 item 2.h.vii (#1491): with no city in the source a place gets no box and no position, never a city that is not in it', async () => {
+  const { deps, trail } = pipelineFakes({ raw: tuscanyRaw(null) });
+  const seen = { cities: [] as string[], boxes: [] as Array<Record<string, unknown>> };
+  assertEquals(await runRouteImport(job({ kind: 'text', text: TUSCANY_TEXT }), { ...deps, locate: tuscanyLocate(seen) }), 'ready');
+  assertEquals(seen.cities, ['San Gimignano']);
+  assertEquals(seen.boxes.map((r) => r.index), [3]);
+  const places = trail.finishes[0].result!.places as Array<Record<string, unknown>>;
+  assertEquals(places.slice(0, 3).map((p) => [p.locality, (p.match as Record<string, unknown>).kind]), [[null, 'none'], [null, 'none'], [null, 'none']]);
 });
 
 Deno.test('#1479 §13.7: the city box sent to route_import_match is never over 1 degree per side nor empty', () => {

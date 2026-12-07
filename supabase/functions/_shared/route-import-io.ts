@@ -42,6 +42,14 @@ export const EXTRACTION_SCHEMA = {
     text_language: { type: ['string', 'null'], enum: [...ASSIST_LANGUAGES, null] },
     transcript: { type: ['string', 'null'] },
     on_screen_text: { type: ['string', 'null'] },
+    area: {
+      type: ['object', 'null'],
+      properties: {
+        locality: { type: ['string', 'null'] },
+        admin_area: { type: ['string', 'null'] },
+        country_code: { type: ['string', 'null'] },
+      },
+    },
     places: {
       type: 'array',
       items: {
@@ -77,13 +85,13 @@ export function buildInstructions(input: ExtractionInput): string {
     'List every place the author recommends or visits (an attraction, or an establishment such as a restaurant, bar, cafe, shop, hotel, guesthouse or service), in the order they appear.',
     'For each place:',
     '- name: the name of the place exactly as the author wrote or said it.',
-    '- locality, admin_area, country_code: the city or town, the state or region, and the ISO 3166-1 alpha-2 country code, as the source tells or makes certain; null when it does not.',
+    '- locality, admin_area, country_code: the city or town where the place is, its state or region, and the ISO 3166-1 alpha-2 country code, as the source tells or makes certain, for that place or for the part of the source it is in (a heading, a day, an opening line such as "three days in Florence"); a well known city makes its country certain; null when it does not.',
     '- author_text: what the author says about that place, as ONE passage copied character by character from the source. Never rewrite, summarize, complete, translate or fix it. Empty when the author says nothing about it.',
     '- point_type: attraction or establishment; establishment_type only for an establishment.',
     input.kind === 'post'
       ? '- evidence: caption when the place is in the caption, speech when it is only said in the video, on_screen when it is only written on screen or on an image.'
       : '- evidence: text.',
-    'Document: title, a short name for the route taken from the source (at most 80 characters); text_language, the language of the source as one of the given codes.',
+    'Document: title, a short name for the route taken from the source (at most 80 characters); text_language, the language of the source as one of the given codes; area, the city or town where most of the places are, with its admin_area and country_code, as the source tells or makes certain (null when it does not). The area is where the places are, never where the author, the agency or the trip departure is.',
     input.kind === 'post' && (input.video || input.images.length)
       ? 'transcript: the speech of the video, word for word. on_screen_text: the text written on screen or on the images, word for word. null when there is none.'
       : input.kind === 'pdf'
