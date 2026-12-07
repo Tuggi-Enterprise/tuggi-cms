@@ -195,6 +195,9 @@ const HINTS: Record<string, string> = {
   'planned_trip.minutes_short': 'Vale também para a viagem sem duração informada.',
   'planned_trip.interval_months':
     '0 é sem intervalo: toda viagem ganha a sua hora, salvo a que se sobrepõe a uma viagem já creditada.',
+  // #1482, BR-B2B-070 9.g.iii.
+  'partner_brand.pilot_months':
+    'Vale para as próximas aprovações; quem já foi aprovado fica com a data gravada. Diminuir é decisão do operador, porque muda o que a página de aceite promete.',
 }
 
 export function hintOf(key: string): string | null {

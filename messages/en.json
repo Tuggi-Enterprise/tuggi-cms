@@ -4702,7 +4702,7 @@
         "rejectFailed": "Failed to reject",
         "networkApprove": "Network error approving",
         "networkReject": "Network error rejecting",
-        "pilotMonthsMissing": "Not approved: the number of months of the pilot of a partner without a place is not configured (Hours granted, \"Piloto do parceiro sem local: meses desde a aprovação\"). Nothing was saved. Configure it and approve again."
+        "pilotMonthsMissing": "Nothing was approved: the partner_brand.pilot_months setting is missing (how many months the pilot of a partner without a place lasts). It can't be created in the CMS: ask the tech team to recreate it, then approve again."
       },
       "status": {
         "approved": "Approved",
