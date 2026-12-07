@@ -25,6 +25,7 @@ import {
   IMPORT_TEXT_MAX_CHARS,
   type ImportJob,
   locatePlaces,
+  readCandidates,
   matchBox,
   nominatimGeocoder,
   parseClaimRow,
@@ -521,6 +522,53 @@ Deno.test('BR-ROTA-006 item 2.h.v and vii (#1479): what only the speech told is 
   assertEquals([m[1].kind, m[1].provider, m[1].confirmed], ['geocoded', 'nominatim', true]);
   assertEquals([m[2].kind, m[2].confirmed], ['poi', false], 'only said in the video');
   assert(out.osm);
+});
+
+// #1490: the POIs of the Tuggi the editor offers in place of the pin, as core.route_import_match sends them
+const candidate = (n: number, score: number) => ({
+  attraction_id: `1f0d0000-0000-4000-8000-00000000149${n}`, name: `POI ${n}`, category: 'church', city: 'Paraty',
+  latitude: -23.21, longitude: -44.71, image_url: null, has_story: n === 1, score,
+});
+
+async function locateParaty(rows: unknown[]) {
+  const v = validateExtraction(geminiTikTok(), {
+    sources: [tiktokPost().caption, geminiTikTok().transcript, geminiTikTok().on_screen_text], isPost: true, tipMaxChars: 500,
+  })!;
+  return await locatePlaces(v.places, {
+    match: () => Promise.resolve(rows as never),
+    geocoder: { city: () => Promise.resolve(PARATY), place: () => Promise.resolve(null), calls: () => 1 },
+  });
+}
+
+Deno.test('BR-ROTA-006 item 2.h.ix (#1490): every place carries the candidates of route_import_match, in its order, also a place with no match', async () => {
+  const out = await locateParaty([
+    { index: 0, attraction_id: candidate(1, 0.81).attraction_id, name: 'POI 1', lat: -23.2185, lng: -44.7143, score: 0.81, confirmed: true,
+      candidates: [candidate(1, 0.81), candidate(2, 0.5), candidate(3, 0.3)] },
+    { index: 1, candidates: [candidate(4, 0.35), { attraction_id: 'not-a-uuid', latitude: 1, longitude: 1 }, { attraction_id: candidate(5, 0.2).attraction_id }] },
+    { index: 2, attraction_id: null, candidates: [] },
+  ]);
+  const [a, b, c] = out.places;
+  assertEquals((a.candidates as Array<{ attraction_id: string }>).map((x) => x.attraction_id), [1, 2, 3].map((n) => candidate(n, 0).attraction_id));
+  assertEquals((a.candidates as unknown[])[0], candidate(1, 0.81), 'the nine keys of the contract, as sent');
+  assertEquals((a.match as Record<string, unknown>).kind, 'poi');
+  assertEquals(b.candidates, [candidate(4, 0.35)], 'an element without a uuid or a position is dropped');
+  assertEquals((b.match as Record<string, unknown>).kind, 'none', 'candidates alone are no match');
+  assertEquals((c.match as Record<string, unknown>).kind, 'none', 'a null attraction_id is no match');
+  assertEquals(c.candidates, []);
+});
+
+Deno.test('#1490: before the migration route_import_match sends no candidates, and every place carries []', async () => {
+  const out = await locateParaty([
+    { index: 0, attraction_id: candidate(1, 0.81).attraction_id, name: 'POI 1', lat: -23.2185, lng: -44.7143, score: 0.81, confirmed: true },
+  ]);
+  assertEquals(out.places.map((p) => p.candidates), [[], [], []]);
+  assertEquals((out.places[0].match as Record<string, unknown>).kind, 'poi', 'the match is read as before');
+  assertEquals([readCandidates(undefined), readCandidates(null), readCandidates({})], [[], [], []]);
+});
+
+Deno.test('#1490: a failed route_import_match leaves every place with [] and goes on to the geocoder', async () => {
+  const out = await locateParaty([]);
+  assertEquals(out.places.map((p) => [p.candidates, (p.match as Record<string, unknown>).kind]), [[[], 'none'], [[], 'none'], [[], 'none']]);
 });
 
 // #1491: a route of Tuscany written by an agency of Brussels. The text names Brussels only as the departure.

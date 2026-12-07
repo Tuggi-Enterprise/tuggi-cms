@@ -516,14 +516,68 @@ export interface Geocoder {
   calls(): number;
 }
 
-export interface MatchRow {
-  index: number;
+/**
+ * A POI of the Tuggi the editor offers in place of the pin (#1490, BR-ROTA-006 item 2.h.ix). The database chooses
+ * them, orders them by `score` and caps how many; the document carries them as they come.
+ */
+export interface PoiCandidate {
   attraction_id: string;
   name: string;
-  lat: number;
-  lng: number;
+  category: string | null;
+  city: string | null;
+  latitude: number;
+  longitude: number;
+  image_url: string | null;
+  has_story: boolean;
   score: number;
-  confirmed: boolean;
+}
+
+/**
+ * One place of `core.route_import_match`. The match fields come only for a place with a POI scoring high enough;
+ * `candidates` comes once the migration of #1490 is applied, and before that is absent.
+ */
+export interface MatchRow {
+  index: number;
+  attraction_id?: string | null;
+  name?: string;
+  lat?: number;
+  lng?: number;
+  score?: number;
+  confirmed?: boolean;
+  candidates?: unknown;
+}
+
+type MatchedRow = MatchRow & { attraction_id: string; name: string; lat: number; lng: number; score: number; confirmed: boolean };
+
+const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isMatched = (r: MatchRow): r is MatchedRow =>
+  typeof r.attraction_id === 'string' && isFiniteNumber(r.lat) && isFiniteNumber(r.lng);
+const textOrNull = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+
+/**
+ * The candidates of a place in the shape of the contract (portal-roteiros §13.3), in the order the database gave.
+ * Absent, or not a list, is `[]`: the function before #1490 does not send them. An element without an id or a
+ * position is dropped, because the editor could neither show nor add it.
+ */
+export function readCandidates(raw: unknown): PoiCandidate[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PoiCandidate[] = [];
+  for (const c of raw) {
+    if (!isPlainObject(c) || typeof c.attraction_id !== 'string' || !UUID_RE.test(c.attraction_id)) continue;
+    if (!isFiniteNumber(c.latitude) || !isFiniteNumber(c.longitude)) continue;
+    out.push({
+      attraction_id: c.attraction_id,
+      name: typeof c.name === 'string' ? c.name : '',
+      category: textOrNull(c.category),
+      city: textOrNull(c.city),
+      latitude: c.latitude,
+      longitude: c.longitude,
+      image_url: textOrNull(c.image_url),
+      has_story: c.has_story === true,
+      score: isFiniteNumber(c.score) ? c.score : 0,
+    });
+  }
+  return out;
 }
 
 /** `core.route_import_match` (§13.7): one call for all the places with a box. */
@@ -555,6 +609,7 @@ const unconfirmedEvidence = (e: Evidence) => e === 'speech' || e === 'on_screen'
  * that can be a stop inside its box, then the geocoder for what did not match. A place with no city stays without
  * position (the author marks the pin). `confirmed` is false for a suggestion the author confirms: a POI scored
  * between 0.4 and 0.6, a point of city precision, and anything only the speech or the screen told (item 2.h.v).
+ * Each place also carries `candidates` (#1490, item 2.h.ix): the POIs the editor offers in place of the pin.
  */
 export async function locatePlaces(
   places: ValidPlace[],
@@ -578,7 +633,8 @@ export async function locatePlaces(
   const rows = withBox.length > 0
     ? await deps.match(withBox.map(({ p, box }) => ({ index: p.index, name: p.name, ...box })))
     : [];
-  const byIndex = new Map(rows.map((r) => [r.index, r]));
+  const byIndex = new Map(rows.filter(isMatched).map((r) => [r.index, r]));
+  const candidatesByIndex = new Map(rows.map((r) => [r.index, readCandidates(r.candidates)]));
 
   let osm = false;
   const out: Array<Record<string, unknown>> = [];
@@ -586,6 +642,8 @@ export async function locatePlaces(
     const shaky = unconfirmedEvidence(p.evidence);
     let match: Record<string, unknown> = { kind: 'none' };
     const poi = byIndex.get(p.index);
+    // #1490: every place carries its list, `[]` when the database had none or did not send it
+    const candidates = candidatesByIndex.get(p.index) ?? [];
     const box = boxOf(p);
     if (poi) {
       match = {
@@ -613,7 +671,7 @@ export async function locatePlaces(
       }
     }
     const { index: _i, ...rest } = p;
-    out.push({ index: p.index, ...rest, match });
+    out.push({ index: p.index, ...rest, match, candidates });
   }
   return { places: out, osm };
 }
