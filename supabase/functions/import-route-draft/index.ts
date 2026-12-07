@@ -6,23 +6,31 @@
 // (workspace). The rules are in `_shared/route-import.ts`; Gemini and the page in `_shared/route-import-io.ts`; the
 // post in `_shared/social-fetch.ts`.
 //
-// Who calls: the partner, `Authorization: Bearer <session JWT>`. `verify_jwt` stays on and is not enough: it also
-// accepts the `sb_publishable_` key, which is no user. The user id comes from `auth.getUser(token)`, never from the
-// body, before anything else is read. `service_role` only here, to call the `*_as` functions with that id.
+// Who calls: the partner, `Authorization: Bearer <session JWT>`. The user id comes from `auth.getUser(token)`, never
+// from the body, before anything else is read; the `sb_publishable_` key is no user and stops at 401. `service_role`
+// only here, to call the `*_as` functions with that id.
 //
-// One more caller: our secret key with `{ "probe": [links] }` reads posts and answers only booleans and counts
-// (no caption, no @, no link): the measurement of the provider from the data center (scripts/measure-social-fetch.ts).
+// #1484 (BR-B2B-062 item 4.b): the admin's "Ver como o parceiro" imports for the owner. The CMS server calls with one
+// of our machine keys and `x-tuggi-view-as: <owner uuid>` (`_shared/view-as.ts`), which it resolved from its signed
+// view session and audited before the call, as for `route-preview` and `register-diary-photo`. The owner is then the
+// user: the authorship, the hourly burst and the daily cap are the owner's. A user's JWT never reads that header.
+//
+// One more caller: our secret key with `{ "probe": [links] }` and no view header reads posts and answers only
+// booleans and counts (no caption, no @, no link): the measurement of the provider from the data center
+// (scripts/measure-social-fetch.ts).
 //
 // Secrets: GEMINI_API_KEY (or GOOGLE_GEMINI_API_KEY); SOCIAL_FETCH_PROVIDER (open by default, or apify), overridden
 // per network by SOCIAL_FETCH_PROVIDER_INSTAGRAM and SOCIAL_FETCH_PROVIDER_TIKTOK; APIFY_TOKEN (only with apify). Log without PII: the import id, the step, the outcome and the counts.
 //
 // Deploy (the operator, after the migrations 20261207100000, 20261207110000, 20261207120000):
-//   npx supabase functions deploy import-route-draft
+//   npx supabase functions deploy import-route-draft --no-verify-jwt
+// (#1484: the gateway would refuse the CMS's server key; the code checks the user's JWT itself with `auth.getUser`.)
 
 import { corsHeaders } from '../_shared/cors.ts';
 import { createAdminClient } from '../_shared/supabase-client.ts';
 import { isOwnMachineKey } from '../_shared/auth-middleware.ts';
 import { checkRateLimit, RATE_LIMIT_CONFIG } from '../_shared/rate-limiter.ts';
+import { VIEW_AS_HEADER, viewAsUserId } from '../_shared/view-as.ts';
 import {
   apifyFetcher,
   instagramUrlDirect,
@@ -212,17 +220,19 @@ Deno.serve(async (req: Request) => {
   const raw = await req.text().catch(() => '');
   const rawBody = new TextEncoder().encode(raw).length > IMPORT_BODY_MAX_BYTES ? null : raw;
 
-  if (token && isOwnMachineKey(token)) {
-    let body: unknown = null;
-    try {
-      body = rawBody === null ? null : JSON.parse(rawBody);
-    } catch { /* not a probe */ }
-    if (body && typeof body === 'object' && 'probe' in body) return await probe(body);
-    return json(401, { error: 'unauthorized' });
-  }
-
   let userId: string | null = null;
-  if (token) {
+  if (token && isOwnMachineKey(token)) {
+    // #1484: with the view header, the owner the CMS named; without it, only the probe
+    userId = viewAsUserId(req.headers.get(VIEW_AS_HEADER));
+    if (!userId) {
+      let body: unknown = null;
+      try {
+        body = rawBody === null ? null : JSON.parse(rawBody);
+      } catch { /* not a probe */ }
+      if (body && typeof body === 'object' && 'probe' in body) return await probe(body);
+      return json(401, { error: 'unauthorized' });
+    }
+  } else if (token) {
     const { data, error } = await db.auth.getUser(token);
     userId = error ? null : data.user?.id ?? null;
   }

@@ -788,6 +788,94 @@ Deno.test('#1479: the probe answers only to our key, and only booleans and count
   network.reply = () => new Response('{}', { status: 400 });
 });
 
+// ── #1484: the CMS server's entry, for the admin's "Ver como o parceiro" ──────────────────────
+
+const MACHINE_KEY = 'test-service-role-key';
+let viewIp = 0;
+
+/** A call as the CMS makes it for the view: our machine key and, when given, `x-tuggi-view-as`. */
+function viewRequest(body: unknown, viewAs?: string, token = MACHINE_KEY): Request {
+  scenario.calls.length = 0;
+  fetchCalls.length = 0;
+  fetchBodies.length = 0;
+  viewIp += 1;
+  const headers: Record<string, string> = {
+    authorization: `Bearer ${token}`,
+    'content-type': 'application/json',
+    'x-forwarded-for': `10.84.${Math.floor(viewIp / 250)}.${viewIp % 250}`,
+  };
+  if (viewAs !== undefined) headers['x-tuggi-view-as'] = viewAs;
+  return new Request('http://edge.test/fn', { method: 'POST', headers, body: JSON.stringify(body) });
+}
+
+/** The claim as the database answers it, recording the account it was asked for. */
+function claimAs(row: Record<string, unknown>) {
+  const asked: unknown[] = [];
+  scenario.rpcs.claim_route_import_as = (args) => {
+    asked.push(args?.p_user_id);
+    return { data: [{ daily_imports: 10, video_max_seconds: 180, tip_max_chars: 500, ...row }], error: null };
+  };
+  return asked;
+}
+
+const viewText = { importId: IMPORT, ownContent: true, source: { kind: 'text', text: 'Praia de Geribá e Mirante do Forno.' } };
+
+Deno.test('BR-B2B-062 item 4.b (#1484): the view imports as the owner the CMS named, never as the key or the token', async () => {
+  const owner = 'a1484a14-1484-4148-8148-a14841484a14';
+  const asked = claimAs({ allowed: true, is_new: false, state: 'reading' });
+  scenario.user = null;
+  const res = await handler(viewRequest(viewText, owner.toUpperCase()));
+  assertEquals(res.status, 200);
+  assertEquals(await res.json(), { importId: IMPORT, state: 'reading' });
+  assertEquals(asked, [owner], 'the claim runs for the owner, lower case');
+  assert(!scenario.calls.includes('auth:getUser'), 'the machine key is never read as a user token');
+  assertEquals(fetchCalls.length, 0);
+  delete scenario.rpcs.claim_route_import_as;
+});
+
+Deno.test("BR-ROTA-006 item 2.h.viii (#1484): in the view the daily cap and the authorship are the owner's, as the claim answers for that account", async () => {
+  const owner = 'b1484b14-1484-4148-8148-b14841484b14';
+  let asked = claimAs({ allowed: false, reason: 'daily_limit', daily_imports: 10 });
+  scenario.user = null;
+  const capped = await handler(viewRequest(viewText, owner));
+  assertEquals(capped.status, 429);
+  assertEquals(await capped.json(), { error: 'limit', reason: 'daily_limit', daily_imports: 10 });
+  assertEquals(asked, [owner]);
+
+  asked = claimAs({ allowed: false, reason: 'author_mismatch', platform: 'tiktok', handle: 'ana_tt' });
+  const post = { importId: IMPORT, ownContent: true, source: { kind: 'url', url: TIKTOK_URL } };
+  const other = await handler(viewRequest(post, owner));
+  assertEquals(other.status, 422);
+  assertEquals(await other.json(), { error: 'source_refused', reason: 'author_mismatch', platform: 'tiktok', handle: 'ana_tt' });
+  assertEquals(asked, [owner]);
+  assertEquals(fetchCalls.length, 0, 'nothing of the post is read before the claim');
+  delete scenario.rpcs.claim_route_import_as;
+});
+
+Deno.test('#1484: the view without its seal is refused: a machine key without the header or with a malformed one is 401, nothing claimed', async () => {
+  const asked = claimAs({ allowed: true, is_new: false, state: 'queued' });
+  scenario.user = null;
+  for (const viewAs of [undefined, '', 'owner', 'c1484c14-1484-4148-8148-c14841484c14/x']) {
+    const res = await handler(viewRequest(viewText, viewAs));
+    assertEquals(res.status, 401, String(viewAs));
+    assertEquals(await res.json(), { error: 'unauthorized' });
+  }
+  assertEquals(asked, []);
+  assertEquals(fetchCalls.length, 0);
+  delete scenario.rpcs.claim_route_import_as;
+});
+
+Deno.test("#1484: a user's JWT with an owner in the view header imports as the token's user, never as that owner", async () => {
+  const asked = claimAs({ allowed: true, is_new: false, state: 'queued' });
+  scenario.user = { id: USER, is_anonymous: false };
+  const res = await handler(viewRequest(viewText, 'd1484d14-1484-4148-8148-d14841484d14', 'user-session-token'));
+  assertEquals(res.status, 200);
+  assertEquals(asked, [USER]);
+  assert(scenario.calls.includes('auth:getUser'));
+  scenario.user = null;
+  delete scenario.rpcs.claim_route_import_as;
+});
+
 Deno.test('#1479 C4: the post reader is isolated from the Meta collector, both ways', () => {
   const social = Deno.readTextFileSync(new URL('../_shared/social-fetch.ts', import.meta.url));
   const code = social.split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n');
