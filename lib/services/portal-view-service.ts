@@ -35,6 +35,9 @@
  * inside the owner's route-draft folder. `register-diary-photo` (a draft photo, audited) and `route-preview` (a path,
  * saves nothing, not audited) go through `callPortalViewFunction`; the photo uploads on a URL signed here.
  *
+ * #1484 (contract `portal-roteiros.md` §13.11): `import-route-draft` too, audited (`route_import`), so the view starts
+ * an import as the owner; the authorship, the burst and the daily cap stay the owner's, in the function and the claim.
+ *
  * Logs carry ids and error codes, never a name, an e-mail or a document.
  */
 

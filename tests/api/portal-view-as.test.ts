@@ -1360,3 +1360,114 @@ test('#1433: route-preview runs as the owner and saves nothing, so it leaves no 
     }
   })
 })
+
+// ── #1484: the import of a route, as the owner ───────────────────────────────────────────
+
+const IMPORT_ID = 'f1484f14-1484-4148-8148-f14841484f14'
+const importBody = (source: Record<string, unknown>, over: Record<string, unknown> = {}) => ({ importId: IMPORT_ID, ownContent: true, source, ...over })
+const pastedRoute = { kind: 'text', text: 'Praia de Geribá, depois o Mirante do Forno.' }
+
+test('#1484 BR-B2B-062 items 4.b and 4.d: import-route-draft runs as the owner, audited with the field name before the call', async () => {
+  await withFunctionEnv(async () => {
+    for (const [open, owner] of [[openedSession, SUBMISSION_OWNER], [personSession, PERSON_OWNER]] as const) {
+      const session = await open()
+      const audits = scenario.audits.length
+      const fns = stubFunctions({ status: 202, body: { importId: IMPORT_ID, state: 'queued' } })
+      try {
+        const res = await view({ action: 'call_function', session, fn: 'import-route-draft', body: importBody(pastedRoute) })
+        assert.equal(res.status, 202)
+        assert.deepEqual(await res.json(), { importId: IMPORT_ID, state: 'queued' })
+        assert.equal(fns.calls.length, 1)
+        const call = fns.calls[0]
+        assert.equal(call.url, `${FN_URL}/functions/v1/import-route-draft`)
+        assert.equal(call.headers['x-tuggi-view-as'], owner, 'the owner comes from the session, never from the body')
+        assert.equal(call.headers.authorization, 'Bearer sb_secret_cms_test')
+        assert.deepEqual(call.body, importBody(pastedRoute))
+        assert.equal(call.auditsBefore, audits + 1)
+        const row = scenario.audits[audits]
+        assert.equal(row.action, 'PORTAL_VIEW_WRITE')
+        assert.equal(row.user_id, ADMIN_ID)
+        assert.match(String(row.description), /import-route-draft .* fields: route_import$/)
+        assert.ok(!String(row.description).includes('Geribá'), 'nothing of the source in the audit row')
+      } finally {
+        fns.restore()
+      }
+    }
+  })
+})
+
+test('#1484: import-route-draft in the view takes only the body of contract §13.11; out of shape is 400, with no audit and no call', async () => {
+  await withFunctionEnv(async () => {
+    const session = await openedSession()
+    const audits = scenario.audits.length
+    const fns = stubFunctions()
+    try {
+      const refused: unknown[] = [
+        importBody(pastedRoute, { ownContent: false }),
+        importBody(pastedRoute, { ownContent: 'true' }),
+        importBody(pastedRoute, { importId: 'abc' }),
+        importBody(pastedRoute, { userId: OTHER }),
+        { ownContent: true, source: pastedRoute },
+        importBody({ kind: 'text', text: 'x', url: 'https://www.tiktok.com/@a/video/1' }),
+        importBody({ kind: 'url', text: 'x' }),
+        importBody({ kind: 'video', url: 'https://www.tiktok.com/@a/video/1' }),
+        importBody({ kind: 'pdf', pdfBase64: 42 }),
+        importBody({ kind: 'text', text: 'x'.repeat(token.IMPORT_VIEW_BODY_MAX_BYTES) }),
+        { importId: IMPORT_ID, ownContent: true, source: 'text' },
+      ]
+      for (const body of refused) {
+        const res = await view({ action: 'call_function', session, fn: 'import-route-draft', body })
+        assert.equal(res.status, 400, JSON.stringify(body).slice(0, 90))
+      }
+      assert.equal(fns.calls.length, 0)
+      assert.equal(scenario.audits.length, audits)
+      // Each source kind with its own field goes, rebuilt: the id in lower case, nothing else added.
+      for (const source of [{ kind: 'url', url: 'https://www.instagram.com/p/C1484/' }, { kind: 'pdf', pdfBase64: 'JVBERi0xLjQK' }, pastedRoute]) {
+        const res = await view({ action: 'call_function', session, fn: 'import-route-draft', body: importBody(source, { importId: IMPORT_ID.toUpperCase() }) })
+        assert.equal(res.status, 200, source.kind)
+      }
+      assert.deepEqual(fns.calls.map((c) => c.body), [
+        importBody({ kind: 'url', url: 'https://www.instagram.com/p/C1484/' }),
+        importBody({ kind: 'pdf', pdfBase64: 'JVBERi0xLjQK' }),
+        importBody(pastedRoute),
+      ])
+    } finally {
+      fns.restore()
+    }
+  })
+})
+
+test("#1484 BR-ROTA-006 item 2.h.viii: the function's refusals come back as the owner would read them; its 401 is unavailable; a lapsed admin calls nothing", async () => {
+  await withFunctionEnv(async () => {
+    const session = await openedSession()
+    let fns = stubFunctions({ status: 429, body: { error: 'limit', reason: 'daily_limit', daily_imports: 10 } })
+    try {
+      const capped = await view({ action: 'call_function', session, fn: 'import-route-draft', body: importBody(pastedRoute) })
+      assert.equal(capped.status, 429)
+      assert.deepEqual(await capped.json(), { error: 'limit', reason: 'daily_limit', daily_imports: 10 })
+    } finally {
+      fns.restore()
+    }
+    fns = stubFunctions({ status: 401, body: { error: 'unauthorized' } })
+    try {
+      const refused = await view({ action: 'call_function', session, fn: 'import-route-draft', body: importBody(pastedRoute) })
+      assert.equal(refused.status, 502)
+      assert.deepEqual(await refused.json(), { error: 'unavailable' })
+      scenario.cmsAdmin = false
+      const before = fns.calls.length
+      assert.equal((await view({ action: 'call_function', session, fn: 'import-route-draft', body: importBody(pastedRoute) })).status, 401)
+      assert.equal(fns.calls.length, before)
+    } finally {
+      scenario.cmsAdmin = true
+      fns.restore()
+    }
+  })
+})
+
+test("#1484: the CMS ceiling of an import body is the function's own IMPORT_BODY_MAX_BYTES", async () => {
+  const { resolve } = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+  const shared = resolve(import.meta.dirname, '../../supabase/functions/_shared/route-import.ts')
+  const fn = (await import(pathToFileURL(shared).href)) as { IMPORT_BODY_MAX_BYTES: number }
+  assert.equal(token.IMPORT_VIEW_BODY_MAX_BYTES, fn.IMPORT_BODY_MAX_BYTES)
+})

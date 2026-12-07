@@ -21,7 +21,8 @@
  * #1433 (Roteiros): the `drive.*` route functions ride `read` and `write`, and a refusal of theirs answers `422`
  * `{ error: "route", code, detail }`; `upload_url` with `"target": "route_draft_photo", "draft_id"` signs one photo of
  * the owner's draft (`travel-diary-photos`); `call_function` also runs `register-diary-photo` (audited) and
- * `route-preview` (saves nothing, not audited).
+ * `route-preview` (saves nothing, not audited). #1484: `call_function` also runs `import-route-draft` (audited), whose
+ * body is the §13.11 one of `portal-roteiros.md`; a PDF makes it the biggest call here, up to the platform's request ceiling.
  *
  * Public to the CMS session on purpose: the caller is the Worker, never a browser. Barriers:
  * `withRateLimit`; `PLACES_CMS_SECRET` (`isPlacesWorker`); and the signed access or session, which

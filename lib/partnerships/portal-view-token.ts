@@ -580,10 +580,10 @@ export function portalViewReadPaths(
 }
 
 /**
- * The Edge Functions the view calls through the CMS, with our server key and `x-tuggi-view-as`: the account's (#1431)
- * and, #1433, the two of the route editor.
+ * The Edge Functions the view calls through the CMS, with our server key and `x-tuggi-view-as`: the account's (#1431),
+ * #1433 the two of the route editor and #1484 the import of a route (`portal-roteiros.md` §13.11).
  */
-export const PORTAL_VIEW_FUNCTIONS = ['public-identity-save', 'register-profile-photo', 'register-diary-photo', 'route-preview'] as const
+export const PORTAL_VIEW_FUNCTIONS = ['public-identity-save', 'register-profile-photo', 'register-diary-photo', 'route-preview', 'import-route-draft'] as const
 export type PortalViewFunction = (typeof PORTAL_VIEW_FUNCTIONS)[number]
 
 /** The fields `public-identity-save` takes (`IDENTITY_FIELDS` of tuggi-drive-v2 `public-identity-save/save.ts`). */
@@ -594,6 +594,15 @@ const IDENTITY_VALUE_MAX = 1000
 /** `route-preview`'s own modes and its ceiling of points (`TRAVEL_MODES`, `MAX_WAYPOINTS`). */
 const PREVIEW_MODES = ['walk', 'bike', 'drive'] as const
 const PREVIEW_POINTS_MAX = 50
+/**
+ * #1484: the ceiling of an import body, `IMPORT_BODY_MAX_BYTES` of `supabase/functions/_shared/route-import.ts` (the
+ * base64 of a 4 MB PDF plus the JSON around it). A Deno module the Next build does not compile, so the number is
+ * repeated here and `tests/api/portal-view-as.test.ts` loads the function's own to prove they are equal.
+ */
+export const IMPORT_VIEW_BODY_MAX_BYTES = Math.ceil((4 * 1024 * 1024 * 4) / 3) + 16 * 1024
+/** `import-route-draft`'s three sources and the one field each carries (`parseImportRequest`). */
+const IMPORT_SOURCE_FIELD = { url: 'url', text: 'text', pdf: 'pdfBase64' } as const
+
 /** An ISO instant, as `register-diary-photo` reads `takenAt`. */
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})$/
 
@@ -609,7 +618,9 @@ function previewPoint(v: unknown): { lat: number; lng: number } | null {
  * a `save` only. `register-profile-photo`: a key of the owner's own folder. #1433 `register-diary-photo`: a route
  * draft's photo only, at the key `routeDraftPhotoPath` signed (the owner's folder, that draft, the photo id as the
  * file). `route-preview`: the points and the mode; it computes and saves nothing, so `fields` is `null` (no audit row:
- * the path is saved, and audited, by `save_route_draft`'s `p_polyline`).
+ * the path is saved, and audited, by `save_route_draft`'s `p_polyline`). #1484 `import-route-draft`: `importId`,
+ * `ownContent` true and one source of its kind, up to the function's body ceiling; it starts a paid reading, so it is
+ * audited (`route_import`).
  */
 export function portalViewFunctionCall(
   fn: unknown,
@@ -624,6 +635,17 @@ export function portalViewFunctionCall(
     const waypoints = body.waypoints.map(previewPoint)
     if (waypoints.some((p) => p === null)) return null
     return { fn, body: { waypoints, travel_mode: mode }, fields: null }
+  }
+  if (fn === 'import-route-draft') {
+    // #1484: the shape of §13.11, rebuilt; what the source says (empty, too long, which link) is the function's to judge.
+    if (Object.keys(body).some((k) => k !== 'importId' && k !== 'ownContent' && k !== 'source')) return null
+    if (!isUuid(body.importId) || body.ownContent !== true || !isObject(body.source)) return null
+    const kind = body.source.kind
+    const field = kind === 'url' || kind === 'text' || kind === 'pdf' ? IMPORT_SOURCE_FIELD[kind] : null
+    if (!field || Object.keys(body.source).some((k) => k !== 'kind' && k !== field) || typeof body.source[field] !== 'string') return null
+    const rebuilt = { importId: (body.importId as string).toLowerCase(), ownContent: true, source: { kind, [field]: body.source[field] } }
+    if (new TextEncoder().encode(JSON.stringify(rebuilt)).length > IMPORT_VIEW_BODY_MAX_BYTES) return null
+    return { fn, body: rebuilt, fields: ['route_import'] }
   }
   if (fn === 'register-diary-photo') {
     const allowed = ['photoId', 'draftId', 'pointId', 'storageKey', 'takenAt']
