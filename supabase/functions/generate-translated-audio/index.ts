@@ -53,7 +53,8 @@ const supabaseAdmin = createClient(PROJECT_URL, SECRET_KEY);
 interface RequestBody {
   // ─── POI mode (existing) ─────────────────────────────────────────────
   attractionId?: string;
-  originalDescription?: string; // pass text directly, skips DB fetch
+  // Route mode, CMS operator or platform only (#1481): the description to translate instead of the stored one.
+  originalDescription?: string;
   // POI mode: translate ONLY the POI name (no audio, preserves description).
   // Used by the app for legacy POIs that already have description+audio in the
   // target language but no translated name yet (lazy backfill, scenario 1).
@@ -64,11 +65,12 @@ interface RequestBody {
   // Translates BOTH name + description of a custom route.
   // Writes to core.custom_route_descriptions (no FK conflict with attractions).
   routeId?: string;
-  originalName?: string;    // route name to translate (route mode) / override (POI mode)
+  // CMS operator or platform only (#1481): the name to translate instead of the stored one (route and POI mode).
+  originalName?: string;
   generateAudio?: boolean;  // default: true
   // Route mode, CMS route: translate from Portuguese again over a text already `ready` in that
   // language. Only the curator's "generate" in the CMS sends it; without it the stored text is
-  // kept and only narrated (#1481).
+  // kept and only narrated (#1481). Dropped for an app user, like the two texts above.
   retranslate?: boolean;
 
   // ─── Common ───────────────────────────────────────────────────────────
@@ -798,6 +800,14 @@ serve(async (req) => {
 
     const body = parsedBody as RequestBody;
     const { attractionId, routeId, targetLanguage, voiceGender } = body;
+    // #1481 (security-reviewer): a text handed in the body, and the order to translate again over the stored one,
+    // come from the CMS operator or the platform only. A paying tourist passes the gate above, and a text of his
+    // would be stored as the language's ready text of a CMS route or POI, read by every tourist and by the site.
+    // The app never sends these fields; for an app user they are dropped, as if absent.
+    const fromOperator = productionRequesterOf(authResult) !== 'app_user';
+    const callerText = fromOperator
+      ? { originalName: body.originalName, originalDescription: body.originalDescription, retranslate: body.retranslate === true }
+      : { originalName: undefined, originalDescription: undefined, retranslate: false };
 
     // Validate: need either attractionId (POI mode) or routeId (route mode)
     if (!attractionId && !routeId) {
@@ -834,10 +844,10 @@ serve(async (req) => {
       }
       const produced = await produceRouteTranslation(requestId, routeId, targetLanguage, voiceGender, {
         generateAudio: body.generateAudio !== false,
-        originalName: body.originalName,
-        originalDescription: body.originalDescription,
+        originalName: callerText.originalName,
+        originalDescription: callerText.originalDescription,
         routeData,
-        retranslate: body.retranslate === true,
+        retranslate: callerText.retranslate,
       });
       return new Response(
         JSON.stringify({ success: true, data: {
@@ -855,7 +865,7 @@ serve(async (req) => {
     if (attractionId && body.nameOnly === true) {
       console.log(`[${requestId}] POI NAME-ONLY: attractionId=${attractionId} language=${targetLanguage}`);
 
-      const originalName = body.originalName ?? await getAttractionName(attractionId);
+      const originalName = callerText.originalName ?? await getAttractionName(attractionId);
 
       // Use the existing translated description (if any) as disambiguation context.
       let nameContext: string | undefined;
@@ -886,7 +896,7 @@ serve(async (req) => {
     // Step 2: Translate description + name in parallel.
     // Name always localizes to the target language (proper-noun aware), even
     // when the source description already matches the target language.
-    const originalName = body.originalName ?? await getAttractionName(attractionId!);
+    const originalName = callerText.originalName ?? await getAttractionName(attractionId!);
     const needsDescTranslation = sourceLang.toLowerCase() !== targetLanguage.toLowerCase();
 
     const [translatedText, translatedName] = await Promise.all([
