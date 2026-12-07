@@ -183,6 +183,8 @@ const ARG_KINDS = {
   p_duration_s: 'int4',
   p_stops: 'json',
   p_good_for: 'texts',
+  // #1479 the route import (contract `portal-roteiros.md` §13.8, `places-cms.md` §11.3).
+  p_import_id: 'uuid',
 } as const
 
 type ArgName = keyof typeof ARG_KINDS
@@ -199,6 +201,8 @@ const ROUTE_READS = {
   get_my_route_draft: ['p_draft_id'],
   get_my_route_revision: ['p_route_id', 'p_revision_no'],
   search_route_stop_pois: ['p_south', 'p_west', 'p_north', 'p_east', 'p_query', 'p_limit'],
+  // #1479 (places-cms.md §11.3): the import the partner started, read as the owner. Starting one is the Edge Function.
+  get_my_route_import: ['p_import_id'],
 } as const satisfies FnList
 
 /**
@@ -225,6 +229,8 @@ const ROUTE_WRITES = {
   delete_route_draft_photo: ['p_photo_id'],
   remove_my_route: ['p_route_id'],
   cancel_my_route_revision: ['p_route_id'],
+  // #1479 (places-cms.md §11.3): ties a ready import to the draft the view just saved from it.
+  mark_route_import_used: ['p_import_id', 'p_draft_id'],
 } as const satisfies FnList
 
 /** #1433: the names of Roteiros, so a refusal of theirs travels with its code (`TGW*`) for the Portal's sentence. */

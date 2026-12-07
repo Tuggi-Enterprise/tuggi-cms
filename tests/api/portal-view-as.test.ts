@@ -446,6 +446,8 @@ const PERSON_READS: [string, Record<string, unknown> | undefined][] = [
   ['get_my_route_draft', { p_draft_id: 'f1433f14-1433-4143-8143-f14331433f14' }],
   ['get_my_route_revision', { p_route_id: 'f1433f14-1433-4143-8143-f14331433f14', p_revision_no: null }],
   ['search_route_stop_pois', { p_south: -23.1, p_west: -43.9, p_north: -22.7, p_east: -43.1, p_query: null, p_limit: 100 }],
+  // #1479 the route import (places-cms.md §11.3), the same on both lists
+  ['get_my_route_import', { p_import_id: 'f1479f14-1479-4147-8147-f14791479f14' }],
 ]
 
 test('#1424: an admin gets a 303 for an approved person, the access names the record ("c", never "s"), and the audit row is of the CLIENT', async () => {
@@ -621,7 +623,7 @@ test('#1424: until partner.portal_view_partner_call exists the read of a person 
 
 test('#1424 #1430 BR-B2B-062 item 4.a: PARTNER_READS is exactly the list of the contract, §11.1 item 4 and block #1430', () => {
   assert.deepEqual([...token.PORTAL_VIEW_PARTNER_READS].sort(), [...new Set(PERSON_READS.map(([fn]) => fn))].sort())
-  assert.equal(token.PORTAL_VIEW_PARTNER_READS.length, 20)
+  assert.equal(token.PORTAL_VIEW_PARTNER_READS.length, 21)
 })
 
 test('#1424: the place token of #996, without "c", still signs and verifies as a submission', () => {
@@ -645,6 +647,8 @@ const ROUTE_CONTRACT_WRITES: Record<string, string[]> = {
   delete_route_draft_photo: ['p_photo_id'],
   remove_my_route: ['p_route_id'],
   cancel_my_route_revision: ['p_route_id'],
+  // #1479 (places-cms.md §11.3)
+  mark_route_import_used: ['p_import_id', 'p_draft_id'],
 }
 
 /** `places-cms.md` §11.1, block #1430: the place writes and their keys. */
@@ -705,7 +709,7 @@ test('#1430 BR-B2B-062 item 4.b: WRITES and PARTNER_WRITES are exactly the lists
     p_latitude: -22.9, p_longitude: -43.2, p_note: null, p_suggestion_id: null,
     p_draft_id: ATTRACTION, p_route_id: ATTRACTION, p_photo_id: ATTRACTION, p_description: '', p_visibility: 'public',
     p_travel_mode: 'walk', p_stops: [], p_polyline: null, p_distance_m: null, p_duration_s: null, p_cover_photo_key: null,
-    p_good_for: null, p_text_language: 'pt',
+    p_good_for: null, p_text_language: 'pt', p_import_id: ATTRACTION,
   }
   for (const [fn, keys] of Object.entries(CONTRACT_WRITES)) {
     const args = Object.fromEntries(keys.map((k) => [k, sample[k]]))
@@ -1130,7 +1134,7 @@ const saveArgs = (over: Record<string, unknown> = {}) => ({
 })
 
 test('#1433 BR-ROTA-006 item 1: the reads and writes of Roteiros are on both lists, by name and never by a portal_ prefix', () => {
-  const reads = ['can_publish_routes', 'get_my_route_list', 'get_my_route_draft', 'get_my_route_revision', 'search_route_stop_pois']
+  const reads = ['can_publish_routes', 'get_my_route_list', 'get_my_route_draft', 'get_my_route_revision', 'search_route_stop_pois', 'get_my_route_import']
   for (const list of [token.PORTAL_VIEW_READS, token.PORTAL_VIEW_PARTNER_READS]) {
     for (const fn of reads) assert.ok((list as readonly string[]).includes(fn), fn)
   }
