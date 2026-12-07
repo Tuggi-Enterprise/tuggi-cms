@@ -56,6 +56,9 @@ export const POST = withAuth<{ id: string }>({ roles: ['admin', 'client'] }, asy
       targetLanguage: language,
       voiceGender:    gender,
       generateAudio,
+      // #1481: the curator's "generate" translates from Portuguese again over the stored text. The
+      // app's request for the audio does not send it and keeps the text the language already has.
+      retranslate:    true,
     }),
   })
 

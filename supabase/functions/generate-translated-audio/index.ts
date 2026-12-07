@@ -66,6 +66,10 @@ interface RequestBody {
   routeId?: string;
   originalName?: string;    // route name to translate (route mode) / override (POI mode)
   generateAudio?: boolean;  // default: true
+  // Route mode, CMS route: translate from Portuguese again over a text already `ready` in that
+  // language. Only the curator's "generate" in the CMS sends it; without it the stored text is
+  // kept and only narrated (#1481).
+  retranslate?: boolean;
 
   // ─── Common ───────────────────────────────────────────────────────────
   targetLanguage: string;
@@ -384,6 +388,38 @@ const upsertRouteDescription = async (
   if (error) throw new Error(`Failed to upsert route description: ${error.message}`);
 };
 
+/** What the lock writes in `description` while a translation runs; never a text to keep. */
+const GENERATING_PLACEHOLDER = '[GENERATING]';
+
+/**
+ * #1481, BR-CONTEUDO-001: a CMS route that already has its text in the language (a `ready` row
+ * with name and description, written by the pipeline or reviewed by hand) keeps that text; asking
+ * for the audio narrates it and never translates over it, so the name and the slug of the site do
+ * not move. The row of the asked voice first, then the other one (the text does not change with
+ * the voice). `null` when there is nothing to keep.
+ */
+const getReadyRouteText = async (
+  routeId: string,
+  language: string,
+  gender: 'male' | 'female',
+): Promise<{ name: string; description: string; sameGender: boolean } | null> => {
+  const { data, error } = await supabaseAdmin
+    .schema('core')
+    .from('custom_route_descriptions')
+    .select('gender, name, description')
+    .eq('route_id', routeId)
+    .eq('language', language)
+    .eq('status', 'ready');
+  if (error) throw new Error(`custom_route_descriptions read failed: ${error.code}`);
+  const rows = (Array.isArray(data) ? data : []) as Array<{ gender: string; name: unknown; description: unknown }>;
+  const usable = rows.filter((r) =>
+    typeof r.name === 'string' && r.name.trim() !== '' &&
+    typeof r.description === 'string' && r.description.trim() !== '' && r.description !== GENERATING_PLACEHOLDER
+  );
+  const row = usable.find((r) => r.gender === gender) ?? usable[0];
+  return row ? { name: row.name as string, description: row.description as string, sameGender: row.gender === gender } : null;
+};
+
 /** Set route translation status (for optimistic locking) */
 const setRouteTranslationStatus = async (
   routeId: string,
@@ -399,7 +435,7 @@ const setRouteTranslationStatus = async (
       language,
       gender,
       status,
-      description: status === 'generating' ? '[GENERATING]' : null,
+      description: status === 'generating' ? GENERATING_PLACEHOLDER : null,
       updated_at:  new Date().toISOString(),
     }, { onConflict: 'route_id,language,gender' });
 };
@@ -509,20 +545,40 @@ const produceRouteTranslation = async (
     originalDescription?: string;
     /** Already read by the caller (route mode reads it to refuse before the lock). */
     routeData?: RouteData;
+    /** The CMS curator asked to translate again over the stored text (#1481). */
+    retranslate?: boolean;
   },
 ): Promise<RouteProduction> => {
   // Step 1: Fetch route name + description (or use overrides from body)
   const routeData = opts.routeData ?? await getRouteData(routeId);
 
+  // #1481: a CMS route keeps the text it already has in the language. A user route always reads the
+  // version on the air (its annotation stops are translated with it), and a body override is a text
+  // the caller wants translated.
+  const kept = !routeData.userRoute && !opts.retranslate &&
+      opts.originalName === undefined && opts.originalDescription === undefined
+    ? await getReadyRouteText(routeId, targetLanguage, voiceGender)
+    : null;
+  if (kept && !opts.generateAudio) {
+    // nothing to produce: the stored row stays as it is, audio included
+    return { name: kept.name, description: kept.description, audioUrl: null, stops: 0, stopsFailed: 0 };
+  }
+  // The lock writes a placeholder over the row of this voice; it never goes over the text being kept.
+  const lock = !kept?.sameGender;
+
   // Optimistic lock
-  await setRouteTranslationStatus(routeId, targetLanguage, voiceGender, 'generating');
+  if (lock) await setRouteTranslationStatus(routeId, targetLanguage, voiceGender, 'generating');
 
   try {
     let translatedName: string;
     let translatedText: string | null;
     let stops: AnnotationText[] = [];
 
-    if (routeData.userRoute) {
+    if (kept) {
+      translatedName = kept.name;
+      translatedText = kept.description;
+      console.log(`[${requestId}] Kept the ${targetLanguage} text already ready (same voice: ${kept.sameGender})`);
+    } else if (routeData.userRoute) {
       // #1106, BR-ROTA-006 item 3 and BR-ROTA-008 item 5: the stored text of the version on the air,
       // never a body override (nobody approves one text and publishes another). No description:
       // the name alone is translated (BR-ROTA-006, edge case "rota sem descrição").
@@ -580,8 +636,8 @@ const produceRouteTranslation = async (
     console.log(`[${requestId}] Route description saved (status=ready, gender=${voiceGender})`);
     return { name: translatedName, description: translatedText, audioUrl, stops: stops.length, stopsFailed };
   } catch (routeError) {
-    // Release lock with failed status
-    await setRouteTranslationStatus(routeId, targetLanguage, voiceGender, 'failed').catch(() => {});
+    // Release lock with failed status; a kept text of this voice was never locked and stays ready
+    if (lock) await setRouteTranslationStatus(routeId, targetLanguage, voiceGender, 'failed').catch(() => {});
     throw routeError;
   }
 };
@@ -781,6 +837,7 @@ serve(async (req) => {
         originalName: body.originalName,
         originalDescription: body.originalDescription,
         routeData,
+        retranslate: body.retranslate === true,
       });
       return new Response(
         JSON.stringify({ success: true, data: {
