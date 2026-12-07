@@ -1,0 +1,48 @@
+{
+ "title": "Paraty em um dia",
+ "text_language": "pt-br",
+ "transcript": "Hoje eu vou te levar pela Igreja Matriz e depois a gente para na Cachoeira do Tobogã, que é gelada mas vale.",
+ "on_screen_text": "Café do Cais",
+ "places": [
+  {
+   "name": "Igreja Matriz",
+   "locality": "Paraty",
+   "admin_area": "Rio de Janeiro",
+   "country_code": "br",
+   "author_text": "vá cedo antes das excursões.",
+   "point_type": "attraction",
+   "establishment_type": null,
+   "evidence": "caption"
+  },
+  {
+   "name": "Café do Cais",
+   "locality": "Paraty",
+   "admin_area": "Rio de Janeiro",
+   "country_code": "BR",
+   "author_text": "tem o melhor pão de queijo",
+   "point_type": "establishment",
+   "establishment_type": "cafe",
+   "evidence": "caption"
+  },
+  {
+   "name": "Cachoeira do Tobogã",
+   "locality": "Paraty",
+   "admin_area": "Rio de Janeiro",
+   "country_code": "BR",
+   "author_text": "que é gelada mas vale",
+   "point_type": "attraction",
+   "establishment_type": null,
+   "evidence": "speech"
+  },
+  {
+   "name": "Museu do Amanhã",
+   "locality": "Rio de Janeiro",
+   "admin_area": "Rio de Janeiro",
+   "country_code": "BR",
+   "author_text": "imperdível",
+   "point_type": "attraction",
+   "establishment_type": null,
+   "evidence": "caption"
+  }
+ ]
+}

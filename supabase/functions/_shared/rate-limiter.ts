@@ -200,6 +200,13 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitConfig> = {
     windowSeconds: 3600,
   },
 
+  // One route import per call (#1479). The database counts the real cap (BR-ROTA-006 item 2.h.viii,
+  // `drive.claim_route_import_as`) and a retry of the same import is free; this only stops a burst.
+  'import-route-draft': {
+    maxRequests: 30,
+    windowSeconds: 3600,
+  },
+
   // One Vision call per profile photo (#1130). A person trying a few photos in a row stays far
   // below; a 429 only asks to try later.
   'register-profile-photo': {

@@ -1,0 +1,15 @@
+[
+ {
+  "inputUrl": "https://www.instagram.com/p/AbC123/",
+  "type": "Sidecar",
+  "shortCode": "AbC123",
+  "caption": "Três cafés em Paraty.",
+  "ownerUsername": "ana.ig",
+  "displayUrl": "https://scontent.cdninstagram.test/1.jpg",
+  "images": [
+   "https://scontent.cdninstagram.test/1.jpg",
+   "https://scontent.cdninstagram.test/3.jpg"
+  ],
+  "childPosts": []
+ }
+]

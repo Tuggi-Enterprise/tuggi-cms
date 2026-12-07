@@ -1,0 +1,28 @@
+{
+ "results_number": 3,
+ "url_list": [],
+ "post_info": {
+  "owner_username": "ana.ig",
+  "owner_fullname": "Ana",
+  "is_verified": false,
+  "is_private": false,
+  "likes": 3,
+  "is_ad": false,
+  "caption": "Três cafés em Paraty."
+ },
+ "media_details": [
+  {
+   "type": "image",
+   "url": "https://scontent.cdninstagram.test/1.jpg"
+  },
+  {
+   "type": "video",
+   "url": "https://scontent.cdninstagram.test/2.mp4",
+   "thumbnail": "https://scontent.cdninstagram.test/2.jpg"
+  },
+  {
+   "type": "image",
+   "url": "https://scontent.cdninstagram.test/3.jpg"
+  }
+ ]
+}
