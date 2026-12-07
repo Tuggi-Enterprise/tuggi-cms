@@ -5,6 +5,7 @@ import { CheckCircle, XCircle, Clock, AlertTriangle, Loader2 } from 'lucide-reac
 import { useTranslations } from 'next-intl'
 import { cn } from '@/lib/utils'
 import type { ClientStatus } from '@/types/clients'
+import { PILOT_MONTHS_MISSING } from '@/lib/partnerships/no-place-pilot'
 
 /** The status pill of a record header — this one and the validation's (`ValidationDecision`, #890). */
 export const STATUS_PILL =
@@ -84,7 +85,7 @@ export function ApprovalHeaderControls({
       })
       const data = await res.json()
       if (!res.ok) {
-        setError(data.error ?? t('errors.approveFailed'))
+        setError(data.code === PILOT_MONTHS_MISSING ? t('errors.pilotMonthsMissing') : (data.error ?? t('errors.approveFailed')))
         return
       }
       onChanged({ status: 'approved', approved_at: new Date().toISOString() })

@@ -59,6 +59,7 @@ import {
   type DocumentChangeRow,
   type PartnerDocument,
 } from '@/lib/partner-requests/document-changes'
+import { PILOT_MONTHS_MISSING } from '@/lib/partnerships/no-place-pilot'
 
 export interface QueueNotice {
   tone: 'ok' | 'error'
@@ -741,7 +742,8 @@ export function PartnerRequestsBand({ onDecided }: { onDecided?: () => void }) {
         })
         const body = (await res.json().catch(() => ({}))) as { outcome?: DocumentChangeOutcome; error?: string }
         if (!res.ok || !body.outcome) {
-          const key = body.error === 'not_found' || body.error === 'invalid_reason' ? body.error : 'failed'
+          const key =
+            body.error === 'not_found' || body.error === 'invalid_reason' || body.error === PILOT_MONTHS_MISSING ? body.error : 'failed'
           setNotice({ tone: 'error', text: tc(`outcomes.${key}`) })
           if (key === 'not_found') await loadChanges()
           return

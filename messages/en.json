@@ -4701,7 +4701,8 @@
         "approveFailed": "Failed to approve",
         "rejectFailed": "Failed to reject",
         "networkApprove": "Network error approving",
-        "networkReject": "Network error rejecting"
+        "networkReject": "Network error rejecting",
+        "pilotMonthsMissing": "Not approved: the number of months of the pilot of a partner without a place is not configured (Hours granted, \"Piloto do parceiro sem local: meses desde a aprovação\"). Nothing was saved. Configure it and approve again."
       },
       "status": {
         "approved": "Approved",

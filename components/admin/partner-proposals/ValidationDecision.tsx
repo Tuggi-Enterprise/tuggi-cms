@@ -38,6 +38,7 @@ import { placeToolHref } from '@/lib/partnerships/place-tool'
 import type { PortalSubmissionReview } from '@/lib/services/portal-submission-review-service'
 import { formatShortDate } from './format'
 import { FIELD } from './surface'
+import { PILOT_MONTHS_MISSING } from '@/lib/partnerships/no-place-pilot'
 
 export type DecisionResult =
   /**
@@ -186,6 +187,7 @@ export function ValidationDecision({
     if (outcome.failed) {
       if (outcome.error === 'approval_in_progress') setError({ text: t('dialogs.approveBusy') })
       else if (outcome.error === 'tax_id_other_client_type') setError({ text: t('dialogs.approveTaxIdOtherType') })
+      else if (outcome.error === PILOT_MONTHS_MISSING) setError({ text: t('dialogs.approvePilotMonthsMissing') })
       else if (outcome.attractionId) setError({ text: t('dialogs.approvePartial'), attractionId: outcome.attractionId, detail: outcome.error })
       else setError({ text: t('dialogs.approveError') })
       return

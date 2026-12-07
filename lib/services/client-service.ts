@@ -11,6 +11,7 @@ import {
   LinkCmsUserRequest,
   ClientCmsUser
 } from '@/types/clients'
+import { isPilotMonthsMissing, PilotMonthsMissingError } from '@/lib/partnerships/no-place-pilot'
 
 const getSupabase = () => getSupabaseService()
 
@@ -186,6 +187,9 @@ export class ClientService {
       .single()
 
     if (clientError) {
+      // #1482, BR-B2B-070 9.g.iii: a partner without a place is approved with its pilot, and the
+      // database refuses when the months of the pilot are not configured. Nothing was approved.
+      if (isPilotMonthsMissing(clientError)) throw new PilotMonthsMissingError()
       throw new Error(`Failed to approve client: ${clientError.message}`)
     }
 

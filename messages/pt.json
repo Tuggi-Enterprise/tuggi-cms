@@ -5160,7 +5160,8 @@
         "approveFailed": "Falha ao aprovar",
         "rejectFailed": "Falha ao rejeitar",
         "networkApprove": "Erro de rede ao aprovar",
-        "networkReject": "Erro de rede ao rejeitar"
+        "networkReject": "Erro de rede ao rejeitar",
+        "pilotMonthsMissing": "Não aprovado: falta configurar quantos meses dura o piloto do parceiro sem local (Horas concedidas, \"Piloto do parceiro sem local: meses desde a aprovação\"). Nada foi gravado. Configure e aprove de novo."
       },
       "status": {
         "approved": "Aprovado",
@@ -5588,6 +5589,7 @@
           "not_in_review": "Este pedido já foi decidido. A lista foi atualizada.",
           "not_found": "Este pedido não existe mais. A lista foi atualizada.",
           "invalid_reason": "Escreva um motivo de 1 a 500 caracteres.",
+          "pilot_months_missing": "Não aprovado: falta configurar quantos meses dura o piloto do parceiro sem local (Horas concedidas, \"Piloto do parceiro sem local: meses desde a aprovação\"). Nada foi gravado. Configure e aprove de novo.",
           "failed": "Não deu para registrar a decisão. Nada mudou. Tente de novo."
         }
       },
@@ -6755,6 +6757,7 @@
       "approveError": "Não foi possível aprovar. Nada foi criado — tente de novo.",
       "approvePartial": "O local foi criado, mas a aprovação não terminou. Tente de novo — o que já foi feito não se repete.",
       "approveBusy": "A aprovação já está em andamento. Espere um minuto e recarregue.",
+      "approvePilotMonthsMissing": "Não aprovado: falta configurar quantos meses dura o piloto do parceiro sem local (Horas concedidas, \"Piloto do parceiro sem local: meses desde a aprovação\"). Nada foi gravado. Configure e aprove de novo.",
       "approveTaxIdOtherType": "Não aprovado: o CNPJ informado já é de um parceiro de outro tipo no cadastro. Nada foi gravado. Peça ajuste ao parceiro ou confira o CNPJ.",
       "openPlace": "Abrir a ficha do local",
       "changesTitle": "Pedir ajuste a {name}",

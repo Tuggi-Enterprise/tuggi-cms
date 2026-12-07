@@ -58,6 +58,8 @@ interface World {
   rpcArgs: Record<string, unknown>[]
   /** The client `findClientByTaxId` finds by the CNPJ the partner typed; null = none. */
   existingClient: Record<string, unknown> | null
+  /** #1482: what `ClientService.approveClient` throws; null = it approves. */
+  approveThrows: Error | null
 }
 let w: World
 
@@ -70,6 +72,7 @@ function reset(answers: Record<string, string> = GUIDE, over: Partial<World> = {
     copyError: null,
     rpcArgs: [],
     existingClient: null,
+    approveThrows: null,
     ...over,
   }
 }
@@ -191,6 +194,7 @@ before(async () => {
     namedExports: {
       ClientService: {
         approveClient: async () => {
+          if (w.approveThrows) throw w.approveThrows
           w.calls.push('approve_client')
           return { status: 'approved' }
         },
@@ -389,6 +393,21 @@ test('BR-B2B-065 items 2 and 3: the transfer without a base is approved as a dri
   assert.deepEqual(out, { ok: true, status: 'approved', clientId: CLIENT })
   assert.deepEqual(w.calls, ['claim', 'create_client:driver', 'write_client_id', 'approve_client', 'transition:approved'])
   assert.equal(w.clientInsert?.commission_rate, 0)
+})
+
+test('#1482 · BR-B2B-070 9.g.iii: without the months of the pilot the guide and the transfer are not approved, and the curator is told why', async () => {
+  const { PilotMonthsMissingError } = await import('@/lib/partnerships/no-place-pilot')
+  for (const answers of [GUIDE, TRANSFER]) {
+    reset(answers, { approveThrows: new PilotMonthsMissingError() })
+    const out = await validation.approvePortalSubmission(SUB, operator, 'op', CMS_OP, NOW)
+    assert.deepEqual(out, { ok: false, httpStatus: 409, error: 'pilot_months_missing' })
+    assert.ok(!w.calls.some((c) => c.startsWith('transition:')), 'the submission stays in review')
+    assert.ok(!w.calls.includes('apply_default_commission'))
+    assert.equal(w.calls[w.calls.length - 1], 'release', 'the claim goes back, so the next click converges')
+  }
+  reset(GUIDE, { approveThrows: new Error('Failed to approve client: boom') })
+  const other = await validation.approvePortalSubmission(SUB, operator, 'op', CMS_OP, NOW)
+  assert.deepEqual(other, { ok: false, httpStatus: 503, error: 'client_approval_failed' })
 })
 
 test('#936: the decision route takes publish_guide', () => {

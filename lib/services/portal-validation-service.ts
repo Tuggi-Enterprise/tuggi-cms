@@ -40,6 +40,7 @@ import { PLAN_CHOICES, type PlanChoice } from '@/lib/partner-form/fields'
 import { createPromotedClient, findClientByTaxId } from '@/lib/services/partner-proposal-admin-service'
 import { hasCommissionInTerms } from '@/lib/finance/payouts'
 import { ClientService } from '@/lib/services/client-service'
+import { PILOT_MONTHS_MISSING, PilotMonthsMissingError } from '@/lib/partnerships/no-place-pilot'
 import ptMessages from '@/messages/pt.json'
 import {
   clientTypeOfKind,
@@ -357,7 +358,7 @@ async function approveClaimed(
   // client attributable (BR-MONETIZACAO-027) and creates its CMS user — the SAME function as the
   // record's `Aprovar`, so there is one definition of "approved client".
   const approval = await approveRelationship(client.clientId, approverCmsUserId)
-  if (!approval.ok) return { ok: false, httpStatus: 503, error: approval.error, attractionId }
+  if (!approval.ok) return { ok: false, httpStatus: approval.httpStatus, error: approval.error, attractionId }
 
   const outcome = await transition(submission.id, 'approved', actorUserId, null)
   return outcome.ok ? { ...outcome, attractionId, clientId: client.clientId } : { ...outcome, attractionId }
@@ -422,7 +423,7 @@ async function approveWithoutPlace(
   }
 
   const approval = await approveRelationship(clientId, approverCmsUserId)
-  if (!approval.ok) return { ok: false, httpStatus: 503, error: approval.error }
+  if (!approval.ok) return { ok: false, httpStatus: approval.httpStatus, error: approval.error }
 
   // BR-B2B-064 item 2, BR-MONETIZACAO-039 item 6.c (#1184): the guide's rate and mark, by the one
   // writer, now that the client is approved (the function refuses any other status). The
@@ -597,7 +598,7 @@ async function reservedSlugOf(submissionId: string): Promise<{ ok: true; slug: s
 async function approveRelationship(
   clientId: string,
   approverCmsUserId: string
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true } | { ok: false; httpStatus: number; error: string }> {
   const { data, error } = await partner()
     .from('clients')
     .select('email, name')
@@ -608,14 +609,17 @@ async function approveRelationship(
   const name = row?.name?.trim() ?? ''
   if (error || !email || !name) {
     console.error('[portal-validation] client read for approval failed', error?.code ?? 'no_email_or_name')
-    return { ok: false, error: 'client_approval_failed' }
+    return { ok: false, httpStatus: 503, error: 'client_approval_failed' }
   }
   try {
     await ClientService.approveClient(clientId, approverCmsUserId, email, name)
     return { ok: true }
   } catch (err) {
     console.error('[portal-validation] client approval failed', err instanceof Error ? err.message : err)
-    return { ok: false, error: 'client_approval_failed' }
+    // #1482 (BR-B2B-070 9.g.iii): the guide and the transfer are approved with their pilot; without
+    // its months the database approved nothing, and the curator is told why instead of "try again".
+    if (err instanceof PilotMonthsMissingError) return { ok: false, httpStatus: 409, error: PILOT_MONTHS_MISSING }
+    return { ok: false, httpStatus: 503, error: 'client_approval_failed' }
   }
 }
 

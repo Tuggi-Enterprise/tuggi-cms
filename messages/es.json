@@ -4684,7 +4684,8 @@
         "approveFailed": "Error al aprobar",
         "rejectFailed": "Error al rechazar",
         "networkApprove": "Error de red al aprobar",
-        "networkReject": "Error de red al rechazar"
+        "networkReject": "Error de red al rechazar",
+        "pilotMonthsMissing": "No aprobado: falta configurar cuántos meses dura el piloto del socio sin local (Horas concedidas, \"Piloto do parceiro sem local: meses desde a aprovação\"). No se guardó nada. Configúralo y aprueba de nuevo."
       },
       "status": {
         "approved": "Aprobado",

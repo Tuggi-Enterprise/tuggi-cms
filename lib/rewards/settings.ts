@@ -144,7 +144,8 @@ export function programOf(key: string): RewardProgram {
 
 export function ruleOf(key: string): string | null {
   if (key.startsWith('wallet.')) return 'BR-MONETIZACAO-089'
-  if (key === 'partner_brand.days') return 'BR-B2B-070'
+  // `partner_brand.days` (item 7) and, since #1482, `partner_brand.pilot_months` (item 9.g.iii).
+  if (key.startsWith('partner_brand.')) return 'BR-B2B-070'
   // Both validities are BR-MONETIZACAO-086 (items 2.c and 2.d), not the program's rule.
   if (key === 'welcome.validity_days' || key === 'planned_trip.validity_days') return 'BR-MONETIZACAO-086'
   return PROGRAM_RULE[programOf(key)]
@@ -180,6 +181,8 @@ const NAMED: Record<string, string> = {
   'podium.min_trips': 'Antiabuso: viagens na semana para receber prêmio',
   // #1257: also edited on /admin/partner-brand, the same key and the same write.
   'partner_brand.days': 'Marca do parceiro no app: dias desde a atribuição',
+  // #1482: the pilot of a partner without a place, written by the database at the approval.
+  'partner_brand.pilot_months': 'Piloto do parceiro sem local: meses desde a aprovação',
 }
 
 /**

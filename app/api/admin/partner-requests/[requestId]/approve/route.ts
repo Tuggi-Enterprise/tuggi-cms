@@ -13,10 +13,17 @@
 import { NextResponse } from 'next/server'
 import { withAuth, withRateLimit } from '@/lib/auth-middleware'
 import { logAuditEvent } from '@/lib/services/audit-service'
-import { approvePartnerRequest } from '@/lib/services/partner-request-service'
+import { approvePartnerRequest, type DecisionFailure } from '@/lib/services/partner-request-service'
+import { PILOT_MONTHS_MISSING } from '@/lib/partnerships/no-place-pilot'
 import { requestIdOf } from '@/lib/partner-requests/queue'
 
 export const dynamic = 'force-dynamic'
+
+/**
+ * An unknown request is 404. #1482: an approval the database refused because the months of the
+ * pilot are not configured (BR-B2B-070 9.g.iii) is 409, the request stays in review. The rest is 503.
+ */
+const APPROVAL_FAILURE_STATUS: Partial<Record<DecisionFailure, number>> = { not_found: 404, [PILOT_MONTHS_MISSING]: 409 }
 
 export const POST = withRateLimit(30, 60_000)(
   withAuth<{ requestId: string }>({ roles: ['admin'] }, async (req, ctx, auth) => {
@@ -28,7 +35,7 @@ export const POST = withRateLimit(30, 60_000)(
     if (!result.ok) {
       return NextResponse.json(
         { error: result.error },
-        { status: result.error === 'not_found' ? 404 : 503 }
+        { status: APPROVAL_FAILURE_STATUS[result.error] ?? 503 }
       )
     }
 

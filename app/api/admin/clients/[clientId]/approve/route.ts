@@ -16,6 +16,7 @@ import { getSupabaseRouteHandler } from '@/lib/core/supabase-client'
 import { cookies } from 'next/headers'
 import { ClientService } from '@/lib/services/client-service'
 import { logAuditEvent } from '@/lib/services/audit-service'
+import { PilotMonthsMissingError } from '@/lib/partnerships/no-place-pilot'
 
 export async function POST(
   request: NextRequest,
@@ -93,6 +94,10 @@ export async function POST(
 
   } catch (error) {
     console.error('❌ Error approving client:', error)
+    // #1482 (BR-B2B-070 9.g.iii): nothing was approved; the screen tells the curator why by `code`.
+    if (error instanceof PilotMonthsMissingError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 409 })
+    }
     return NextResponse.json(
       {
         error: 'Failed to approve client',

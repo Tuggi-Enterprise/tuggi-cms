@@ -15,8 +15,9 @@ import {
   type PartnerRequestRow,
   type RefusalOutcome,
 } from '@/lib/partner-requests/queue'
+import { isPilotMonthsMissing, PILOT_MONTHS_MISSING } from '@/lib/partnerships/no-place-pilot'
 
-export type DecisionFailure = 'not_found' | 'invalid_reason' | 'failed'
+export type DecisionFailure = 'not_found' | 'invalid_reason' | typeof PILOT_MONTHS_MISSING | 'failed'
 
 export type DecisionResult<T> = { ok: true; outcome: T } | { ok: false; error: DecisionFailure }
 
@@ -31,8 +32,9 @@ export async function listPartnerRequests(): Promise<PartnerRequestRow[] | null>
   return parsePartnerRequestRows(data)
 }
 
-function failureOf(error: { code?: string }): DecisionFailure {
+function failureOf(error: { code?: string; details?: string | null }): DecisionFailure {
   if (error.code === 'P0002') return 'not_found'
+  if (isPilotMonthsMissing(error)) return PILOT_MONTHS_MISSING
   if (error.code === '22023') return 'invalid_reason'
   return 'failed'
 }
