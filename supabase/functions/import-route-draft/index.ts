@@ -19,6 +19,7 @@
 // Deploy (the operator, after the migrations 20261207100000, 20261207110000, 20261207120000):
 //   npx supabase functions deploy import-route-draft
 
+import { corsHeaders } from '../_shared/cors.ts';
 import { createAdminClient } from '../_shared/supabase-client.ts';
 import { isOwnMachineKey } from '../_shared/auth-middleware.ts';
 import { checkRateLimit, RATE_LIMIT_CONFIG } from '../_shared/rate-limiter.ts';
@@ -61,7 +62,7 @@ const GEOCODE_BUDGET_MS = 45_000;
 const PROBE_MAX = 30;
 
 const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -201,6 +202,8 @@ async function probe(body: unknown): Promise<Response> {
 }
 
 Deno.serve(async (req: Request) => {
+  // The Portal calls from the browser (tuggi-places auth-client postImport), like route-preview.
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' });
   const apiKey = Deno.env.get('GEMINI_API_KEY') || Deno.env.get('GOOGLE_GEMINI_API_KEY') || '';
   const db = createAdminClient();
