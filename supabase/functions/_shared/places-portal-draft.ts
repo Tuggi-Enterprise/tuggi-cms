@@ -58,6 +58,9 @@ export const DRAFT_RPCS = [
   // #1426: the partner person changes its document with a new acceptance (`parceiro-sem-local.md`
   // §9.14.4). The user and the session come from the verified JWT, like the `claim`.
   'portal_document_change_accept',
+  // #1482 (BR-B2B-070 9.g.iv, `parceiro-sem-local.md` §4.6): the months of the pilot of a partner
+  // without a place, read at the call, for the acceptance page. Takes no argument and returns a number.
+  'no_place_pilot_months',
 ] as const;
 export type DraftRpc = (typeof DRAFT_RPCS)[number];
 
@@ -439,6 +442,21 @@ function pickState(data: unknown, keys: string[]): Result {
   return { status: 200, body: Object.fromEntries(keys.filter((k) => row[k] !== undefined).map((k) => [k, row[k]])) };
 }
 
+/**
+ * #1482 (BR-B2B-070 9.g.iii and iv, contract `parceiro-sem-local.md` §4.6): the months of the pilot
+ * that the acceptance page of the terms without a place shows, read at the call. `null` = the key
+ * is not configured, and the page does not open the acceptance. A failed read is a failure (502),
+ * never `null`: the person gets "try again", not "unavailable".
+ */
+export function pilotMonthsOf(data: unknown): number | null {
+  return typeof data === 'number' && Number.isInteger(data) && data > 0 ? data : null;
+}
+
+async function readPilotMonths(deps: Deps): Promise<{ ok: true; months: number | null } | { ok: false; result: Result }> {
+  const r = await call(deps, 'no_place_pilot_months', {});
+  return r.ok ? { ok: true, months: pilotMonthsOf(r.data) } : r;
+}
+
 /** A `TABLE(terms_version, body_html, sha256)` answer → the page's terms. */
 function termsResult(data: unknown): Result {
   const row = firstRow(data);
@@ -540,7 +558,7 @@ export async function handle(deps: Deps, raw: unknown, jwt: string): Promise<Res
   if (!b) return bad('body');
   const action = b.action;
   const token = typeof b.token_sha256 === 'string' && HEX64.test(b.token_sha256) ? b.token_sha256 : null;
-  const needsToken = action !== 'request_link' && action !== 'claim' && action !== 'document_change_accept';
+  const needsToken = action !== 'request_link' && action !== 'claim' && action !== 'document_change_accept' && action !== 'no_place_pilot';
   if (needsToken && !token) return bad('token_sha256');
 
   switch (action) {
@@ -749,8 +767,20 @@ export async function handle(deps: Deps, raw: unknown, jwt: string): Promise<Res
     }
     case 'app_request_get': {
       // #1138 (BR-B2B-066 item 5.c): `invalid` | `accepted` (date only) | `open` with the request.
+      // #1482: `open` also carries `pilot_months` (BR-B2B-070 9.g.iv), read at the call.
       const r = await call(deps, 'partner_request_link_get', { p_token_sha256: token });
-      return r.ok ? pickState(r.data, APP_REQUEST_GET_KEYS) : r.result;
+      if (!r.ok) return r.result;
+      const view = pickState(r.data, APP_REQUEST_GET_KEYS);
+      if (view.status !== 200 || view.body.state !== 'open') return view;
+      const pilot = await readPilotMonths(deps);
+      return pilot.ok ? { status: 200, body: { ...view.body, pilot_months: pilot.months } } : pilot.result;
+    }
+    case 'no_place_pilot': {
+      // #1482 (BR-B2B-070 9.g.iv): the cadastro of the guide and the transfer of the Portal, signed in
+      // or not, reads the months for the acceptance step of the terms without a place. No token:
+      // the number is the same for everyone and says nothing about anybody.
+      const pilot = await readPilotMonths(deps);
+      return pilot.ok ? { status: 200, body: { pilot_months: pilot.months } } : pilot.result;
     }
     case 'app_request_terms': {
       // #1138: the terms without a place, v2 on, filled with the request. `TGP33` until the operator

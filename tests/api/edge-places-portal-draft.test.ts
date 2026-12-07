@@ -477,6 +477,8 @@ test('#872 (BR-B2B-056): the three link actions are behind x-places-draft-secret
 // ---- #1138 — aceite do pedido de parceiro sem local feito no app (parceiro-sem-local.md §3) ------
 
 const APP_ACCEPT = { action: 'app_request_accept', token_sha256: TOKEN, accept: { terms_version: 'parceiros-sem-local-2026-11-v2', terms_sha256: 'c'.repeat(64) }, ip: '203.0.113.9', user_agent: 'UA' }
+/** #1482: the months of the pilot without a place, as the configuration answers them. */
+const PILOT = { no_place_pilot_months: { data: 2 } }
 const APP_ACTIONS = [{ action: 'app_request_get', token_sha256: TOKEN }, { action: 'app_request_terms', token_sha256: TOKEN }, APP_ACCEPT]
 
 test('#1138 (BR-B2B-066 item 5.b): app_request_get hands the Worker only the keys of §3.2, never the request id, the user or the hash', async () => {
@@ -492,9 +494,12 @@ test('#1138 (BR-B2B-066 item 5.b): app_request_get hands the Worker only the key
     whatsapp: '5524999998888',
     contact_email: 'ana@example.com',
   }
-  const f = fake({ partner_request_link_get: { data: { ...open, request_id: 12, user_id: USER, link_token_sha256: TOKEN, publishes_at: '@ana' } } })
-  assert.deepEqual(await mod.handle(f.deps, APP_ACTIONS[0], ''), { status: 200, body: open })
-  assert.deepEqual(f.calls, [{ fn: 'partner_request_link_get', args: { p_token_sha256: TOKEN } }])
+  const f = fake({ partner_request_link_get: { data: { ...open, request_id: 12, user_id: USER, link_token_sha256: TOKEN, publishes_at: '@ana' } }, ...PILOT })
+  assert.deepEqual(await mod.handle(f.deps, APP_ACTIONS[0], ''), { status: 200, body: { ...open, pilot_months: 2 } })
+  assert.deepEqual(f.calls, [
+    { fn: 'partner_request_link_get', args: { p_token_sha256: TOKEN } },
+    { fn: 'no_place_pilot_months', args: {} },
+  ])
   const accepted = await mod.handle(fake({ partner_request_link_get: { data: { state: 'accepted', accepted_at: '2026-11-08T12:00:00Z', user_id: USER } } }).deps, APP_ACTIONS[0], '')
   assert.deepEqual(accepted, { status: 200, body: { state: 'accepted', accepted_at: '2026-11-08T12:00:00Z' } })
   const none = await mod.handle(fake({ partner_request_link_get: { data: null } }).deps, APP_ACTIONS[0], '')
@@ -570,11 +575,11 @@ test('#1423 (BR-B2B-066 item 5.b): app_request_get hands the Worker the document
     contact_email: 'anne@example.com',
     bilingual: true,
   }
-  const f = fake({ partner_request_link_get: { data: { ...company, request_id: 41, user_id: USER, link_token_sha256: TOKEN, nationality: 'BE' } } })
-  assert.deepEqual(await mod.handle(f.deps, APP_ACTIONS[0], ''), { status: 200, body: company })
+  const f = fake({ partner_request_link_get: { data: { ...company, request_id: 41, user_id: USER, link_token_sha256: TOKEN, nationality: 'BE' } }, ...PILOT })
+  assert.deepEqual(await mod.handle(f.deps, APP_ACTIONS[0], ''), { status: 200, body: { ...company, pilot_months: 2 } })
   // CPF and CNPJ: the new keys come null and `bilingual` false, and the page reads them as they came.
   const cpf = { state: 'open', expires_at: '2026-12-10T12:00:00Z', partner_type: 'driver', document_type: 'cpf', document: '52998224725', document_country: null, document_country_name: null, full_name: 'Ana Souza', legal_name: null, representative_cpf: null, representative_document_type: null, representative_document: null, representative_document_country: null, representative_document_country_name: null, whatsapp: '5524999998888', contact_email: 'ana@example.com', bilingual: false }
-  assert.deepEqual(await mod.handle(fake({ partner_request_link_get: { data: cpf } }).deps, APP_ACTIONS[0], ''), { status: 200, body: cpf })
+  assert.deepEqual(await mod.handle(fake({ partner_request_link_get: { data: cpf }, ...PILOT }).deps, APP_ACTIONS[0], ''), { status: 200, body: { ...cpf, pilot_months: 2 } })
 })
 
 test('#1423 (BR-B2B-066 item 5.d): TGP33 with DETAIL document_type answers the same conflict tgp33, and TGT01 body_html_en a read error, neither with the DETAIL', async () => {
@@ -588,4 +593,36 @@ test('#1423 (BR-B2B-066 item 5.d): TGP33 with DETAIL document_type answers the s
   const pair = '<div class="terms-pair"><div lang="pt-BR"><h1>TERMO</h1></div><div lang="en"><h1>TERMS</h1></div></div>'
   const ok = await mod.handle(fake({ partner_request_link_terms: { data: [{ terms_version: 'parceiros-sem-local-2026-11-v6', body_html: pair, sha256: 'd'.repeat(64), body_html_en: '<h1>TERMS</h1>' }] } }).deps, APP_ACTIONS[1], '')
   assert.deepEqual(ok, { status: 200, body: { terms_version: 'parceiros-sem-local-2026-11-v6', body_html: pair, sha256: 'd'.repeat(64) } })
+})
+
+// ---- #1482 — the months of the pilot without a place on the acceptance page (parceiro-sem-local.md §4.6) ----
+
+test('#1482 · BR-B2B-070 9.g.iv: the open app request carries pilot_months read at the call; accepted and invalid do not read it', async () => {
+  const open = { state: 'open', partner_type: 'driver', document_type: 'cpf', document: '52998224725', full_name: 'Ana Souza' }
+  const withKey = fake({ partner_request_link_get: { data: open }, no_place_pilot_months: { data: 3 } })
+  assert.deepEqual(await mod.handle(withKey.deps, APP_ACTIONS[0], ''), { status: 200, body: { ...open, pilot_months: 3 } })
+
+  // BR-B2B-070 9.g.iii: without the key the number is null, and the page does not open the acceptance.
+  const noKey = await mod.handle(fake({ partner_request_link_get: { data: open }, no_place_pilot_months: { data: null } }).deps, APP_ACTIONS[0], '')
+  assert.deepEqual(noKey, { status: 200, body: { ...open, pilot_months: null } })
+
+  // A failed read is a failure, never a null that would read as "not configured".
+  const failed = await mod.handle(fake({ partner_request_link_get: { data: open }, no_place_pilot_months: { error: { code: '42501', message: 'x' } } }).deps, APP_ACTIONS[0], '')
+  assert.notEqual(failed.status, 200)
+
+  const accepted = fake({ partner_request_link_get: { data: { state: 'accepted', accepted_at: '2026-11-08T12:00:00Z' } }, ...PILOT })
+  await mod.handle(accepted.deps, APP_ACTIONS[0], '')
+  assert.deepEqual(accepted.calls.map((c) => c.fn), ['partner_request_link_get'])
+})
+
+test('#1482 · BR-B2B-070 9.g.iv: no_place_pilot answers the months without a token, and only a positive integer is a number', async () => {
+  const f = fake(PILOT)
+  assert.deepEqual(await mod.handle(f.deps, { action: 'no_place_pilot' }, ''), { status: 200, body: { pilot_months: 2 } })
+  assert.deepEqual(f.calls, [{ fn: 'no_place_pilot_months', args: {} }])
+  for (const data of [null, 0, -1, 1.5, '2']) {
+    assert.deepEqual(await mod.handle(fake({ no_place_pilot_months: { data } }).deps, { action: 'no_place_pilot' }, ''), { status: 200, body: { pilot_months: null } }, String(data))
+  }
+  const failed = await mod.handle(fake({ no_place_pilot_months: { error: { code: 'PGRST202', message: 'x' } } }).deps, { action: 'no_place_pilot' }, '')
+  assert.notEqual(failed.status, 200)
+  assert.ok(mod.DRAFT_RPCS.includes('no_place_pilot_months'))
 })
