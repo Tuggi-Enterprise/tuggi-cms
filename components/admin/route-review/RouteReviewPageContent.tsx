@@ -67,6 +67,7 @@ import { RejectForm } from './RejectForm'
 import { PromoteForm, type PromoteValues } from './PromoteForm'
 import { RevisionMap } from './RevisionMap'
 import { PlaceDetailsList, RouteGoodFor } from './PlaceDetails'
+import { categoryLabel } from '@/lib/shared/poi-taxonomy'
 
 export interface PhotoVerdict {
   key: string
@@ -317,7 +318,7 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
                       <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-gray-700 dark:text-gray-300">
                         {t('creator_categories')}
                         {s.categories.map((c) => (
-                          <span key={c} className="rounded bg-gray-100 px-1.5 font-mono text-[11px] text-gray-800 dark:bg-gray-800 dark:text-gray-200">{c}</span>
+                          <span key={c} title={c} className="rounded bg-gray-100 px-1.5 text-[11px] text-gray-800 dark:bg-gray-800 dark:text-gray-200">{categoryLabel(c)}</span>
                         ))}
                       </p>
                     )}

@@ -82,6 +82,40 @@ export const SPECIFIC_TO_GROUP: Record<string, CategoryGroup> = {
   quarter: 'place',
 }
 
+/**
+ * #1497: the Portuguese label of each category of SPECIFIC_TO_GROUP, for the curator, who reads the
+ * categories a creator marked on a POI stop (BR-ROTA-009 item 7.a) and the category suggestions
+ * (BR-ROTA-010 item 2.d) by name, never by id. The same words the creator picked in the portal
+ * (`tuggi-places/src/messages/pt.ts`, `categoryValues`), so both sides name a category alike. The
+ * CMS reads these screens only in Portuguese; a parity test keeps one label per category.
+ */
+export const CATEGORY_LABELS_PT: Record<string, string> = {
+  canyon: 'Cânion', cave: 'Caverna', cliff: 'Falésia', desert: 'Deserto', dune: 'Duna', forest: 'Floresta', glacier: 'Geleira',
+  hill: 'Morro', island: 'Ilha', mountain: 'Montanha', peak: 'Pico', peninsula: 'Península', plateau: 'Planalto', ridge: 'Serra',
+  rock_formation: 'Formação rochosa', saddle: 'Colo de montanha', valley: 'Vale', viewpoint: 'Mirante', volcano: 'Vulcão',
+  basin: 'Bacia', bay: 'Baía', beach: 'Praia', canal: 'Canal', cape: 'Cabo', coast: 'Costa', fountain: 'Fonte', geyser: 'Gêiser',
+  hot_spring: 'Fonte termal', lagoon: 'Laguna', lake: 'Lago', moat: 'Fosso', oxbow: 'Meandro', pond: 'Lagoa', reservoir: 'Represa',
+  river: 'Rio', spring: 'Nascente', stream: 'Riacho', water_body: "Corpo d'água", waterfall: 'Cachoeira', wetland: 'Área alagada',
+  garden: 'Jardim', national_park: 'Parque nacional', nature_reserve: 'Reserva natural', park: 'Parque',
+  archaeological_site: 'Sítio arqueológico', artwork: 'Obra de arte', attraction: 'Atração', cemetery: 'Cemitério', gallery: 'Galeria',
+  historic_site: 'Lugar histórico', library: 'Biblioteca', memorial: 'Memorial', monument: 'Monumento', museum: 'Museu', theatre: 'Teatro',
+  cathedral: 'Catedral', chapel: 'Capela', church: 'Igreja', monastery: 'Mosteiro', mosque: 'Mesquita', shrine: 'Santuário',
+  synagogue: 'Sinagoga', temple: 'Templo',
+  civic: 'Prédio público', courthouse: 'Fórum', education: 'Escola ou universidade', marketplace: 'Mercado', square: 'Praça', townhall: 'Prefeitura',
+  amusement_park: 'Parque de diversões', campsite: 'Camping', picnic_site: 'Área de piquenique', playground: 'Parquinho', sports: 'Esporte',
+  stadium: 'Estádio', zoo: 'Zoológico',
+  aerialway: 'Teleférico', airport: 'Aeroporto', bridge: 'Ponte', dam: 'Barragem', lighthouse: 'Farol', marina: 'Marina', pier: 'Píer',
+  road: 'Estrada', tower: 'Torre', windmill: 'Moinho',
+  apartment: 'Apartamento', chalet: 'Chalé', hotel: 'Hotel', mountain_hut: 'Refúgio de montanha',
+  borough: 'Distrito', city: 'Cidade', hamlet: 'Povoado', locality: 'Localidade', neighbourhood: 'Bairro', quarter: 'Bairro histórico',
+  suburb: 'Bairro afastado', town: 'Cidade pequena', village: 'Vila',
+}
+
+/** The label of a category; an id off the list (a raw OSM value on an old POI) shows as it is. */
+export function categoryLabel(category: string): string {
+  return Object.prototype.hasOwnProperty.call(CATEGORY_LABELS_PT, category) ? CATEGORY_LABELS_PT[category] : category
+}
+
 /** Ordered macro groups (UI order). The authoritative set of `category_group`. */
 export const CATEGORY_GROUPS: CategoryGroup[] = [
   'nature', 'water', 'parks', 'culture', 'religious',

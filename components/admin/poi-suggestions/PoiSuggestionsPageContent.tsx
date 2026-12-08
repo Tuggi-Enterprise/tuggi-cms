@@ -54,6 +54,7 @@ import { RejectForm } from '@/components/admin/route-review/RejectForm'
 import { usePlaceDetailLabels } from '@/components/admin/route-review/PlaceDetails'
 import { useCmsUser } from '@/lib/hooks/useCmsUser'
 import type { PlaceDetailValue } from '@/lib/routes/route-revisions'
+import { categoryLabel } from '@/lib/shared/poi-taxonomy'
 import {
   KIND_FILTERS,
   SUGGESTION_TEXT_MAX,
@@ -497,7 +498,7 @@ function CategorySides({ item, chosen, onChoose, busy }: { item: QueueItem; chos
     <div className="grid gap-4 md:grid-cols-2">
       <Side title={t('before')}>
         {item.current_category ? (
-          <p className="font-mono text-sm text-gray-900 dark:text-white">{item.current_category}</p>
+          <p title={item.current_category} className="text-sm text-gray-900 dark:text-white">{categoryLabel(item.current_category)}</p>
         ) : (
           <p className="text-sm text-gray-500 dark:text-gray-400">{t('category_none')}</p>
         )}
@@ -507,9 +508,9 @@ function CategorySides({ item, chosen, onChoose, busy }: { item: QueueItem; chos
           <legend className="mb-2 text-xs text-gray-600 dark:text-gray-400">{t('category_pick')}</legend>
           <div className="flex flex-col gap-1">
             {suggested.map((c) => (
-              <label key={c} className="flex items-center gap-2 font-mono text-sm text-gray-900 dark:text-white">
+              <label key={c} title={c} className="flex items-center gap-2 text-sm text-gray-900 dark:text-white">
                 <input type="radio" name={`category-${item.suggestion_id}`} value={c} checked={chosen === c} onChange={() => onChoose(c)} />
-                {c}
+                {categoryLabel(c)}
               </label>
             ))}
           </div>
