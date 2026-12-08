@@ -4439,6 +4439,7 @@
       "state_inactive": "Inactiva",
       "state_expired": "Vencida",
       "state_review": "En revisión",
+      "state_paused": "Inactiva por el autor",
       "state_removed_author": "Eliminada por el autor",
       "state_removed_moderation": "Eliminada por moderación",
       "visibility_link_badge": "Solo enlace",

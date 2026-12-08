@@ -4816,6 +4816,7 @@
       "state_inactive": "Inativa",
       "state_expired": "Expirada",
       "state_review": "Em revisão",
+      "state_paused": "Inativa pelo autor",
       "state_removed_author": "Removida pelo autor",
       "state_removed_moderation": "Removida pela moderação",
       "visibility_link_badge": "Só link",

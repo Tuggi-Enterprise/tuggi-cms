@@ -37,7 +37,7 @@ import { mustRegenerate, storedSnapToRoads } from '@/lib/services/routing/route-
 import { TRAVEL_MODES, type TravelMode, type RoutePartner } from '@/lib/routes/route-ownership'
 import {
   ROUTE_VISIBILITIES, ROUTE_LINK_BASE, dateInputToInstant, hasPublicationColumns, instantToDateInput,
-  isUserRoute, isValidRouteSlug, routeAvailability, routeLink,
+  isLiveRouteStatus, isUserRoute, isValidRouteSlug, routeBadgeState, routeLink,
   type ModerationAction, type RouteVisibility,
 } from '@/lib/routes/route-publication'
 import { appUserLabel } from '@/lib/format/user-identity'
@@ -1340,15 +1340,15 @@ function RouteEditorModalInner({
 
                     {/* PUBLICATION (#945, spec 8.2): only on an existing route, after migration 20261019110000 */}
                     {pubAvailable && effectiveIsEditing && (() => {
-                      const availability = routeAvailability({
+                      const badge = routeBadgeState({
                         status: routeStatus, is_active: isActive,
                         valid_from: dateInputToInstant(validFrom, 'start'), valid_until: dateInputToInstant(validUntil, 'end'),
                       })
                       const stateKey = {
                         ok: 'state_active', not_yet_valid: 'state_active', expired: 'state_expired',
-                        pending_review: 'state_review', removed_by_author: 'state_removed_author',
+                        pending_review: 'state_review', paused: 'state_paused', removed_by_author: 'state_removed_author',
                         removed_by_moderation: 'state_removed_moderation',
-                      }[availability]
+                      }[badge]
                       const userRoute = initialData ? isUserRoute(initialData) : false
                       const tripDate = initialData?.source_trip_started_at
                         ? new Date(initialData.source_trip_started_at).toLocaleDateString(locale)
@@ -1433,7 +1433,7 @@ function RouteEditorModalInner({
                           <p className="text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">{tp('state_label')}</p>
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="inline-flex px-2.5 py-1 rounded-full text-xs font-bold bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200">{tp(stateKey)}</span>
-                            {isAdmin && userRoute && (routeStatus === 'active' || routeStatus === 'pending_review') && (
+                            {isAdmin && userRoute && isLiveRouteStatus(routeStatus) && (
                               <button type="button" disabled={isModerating} onClick={() => moderateRoute('remove')}
                                 className="px-3 py-1 rounded-lg text-xs font-bold bg-red-700 text-white hover:bg-red-800 disabled:opacity-50">
                                 {tp('remove')}

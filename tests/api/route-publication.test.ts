@@ -9,7 +9,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   classifyPublicationError, dateInputToInstant, hasPublicationColumns, instantToDateInput, isUserRoute,
-  moderationStatus, openReports, parseRoutePublication, reviewQueueIds, routeAvailability, routeLink,
+  isLiveRouteStatus, moderationStatus, openReports, parseRoutePublication, reviewQueueIds, routeAvailability,
+  routeBadgeState, routeLink, ROUTE_STATUSES,
 } from '@/lib/routes/route-publication'
 
 const NOW = new Date('2026-10-18T12:00:00.000Z')
@@ -103,4 +104,29 @@ test('BR-ROTA-006: the queue is pending_review plus live routes with open report
   ]
   const reports = ['live', 'approved', 'gone', 'p'].map((route_id) => ({ route_id, reason: 'x', created_at: '2026-10-17T00:00:00Z' }))
   assert.deepEqual(reviewQueueIds(pending, reported, reports).sort(), ['live', 'p'])
+})
+
+test('BR-ROTA-006 item 5.a (#1494): a paused route is unavailable to the public as removed_by_author, and the badge says paused', () => {
+  const paused = { status: 'paused', is_active: true, valid_from: null, valid_until: '2026-10-17T00:00:00Z' }
+  assert.ok((ROUTE_STATUSES as readonly string[]).includes('paused'))
+  assert.equal(routeAvailability(paused, NOW), 'removed_by_author', 'the availability list stays closed (BR-ROTA-007 item 3)')
+  assert.equal(routeBadgeState(paused, NOW), 'paused')
+  assert.equal(routeBadgeState({ ...paused, status: 'removed_by_author' }, NOW), 'removed_by_author')
+  assert.equal(routeBadgeState({ ...paused, status: 'active' }, NOW), 'expired')
+  assert.equal(routeBadgeState({ ...paused, is_active: false }, NOW), 'removed_by_author')
+})
+
+test('BR-ROTA-006 item 6 (#1494): a paused route is still live for the moderation; removed ones are not', () => {
+  assert.ok(isLiveRouteStatus('paused'))
+  assert.ok(isLiveRouteStatus('active'))
+  assert.ok(isLiveRouteStatus('pending_review'))
+  assert.ok(!isLiveRouteStatus('removed_by_author'))
+  assert.ok(!isLiveRouteStatus('removed_by_moderation'))
+  assert.ok(!isLiveRouteStatus(null))
+  const reported = [
+    { id: 'paused', status: 'paused', moderation_reviewed_at: null },
+    { id: 'deleted', status: 'removed_by_author', moderation_reviewed_at: null },
+  ]
+  const reports = ['paused', 'deleted'].map((route_id) => ({ route_id, reason: 'x', created_at: '2026-10-17T00:00:00Z' }))
+  assert.deepEqual(reviewQueueIds([], reported, reports), ['paused'])
 })

@@ -22,8 +22,8 @@ import { useRouter as useLocalizedRouter } from '@/navigation'
 import { appUserLabel } from '@/lib/format/user-identity'
 import { UNKNOWN_VALUE } from '@/lib/format/unknown'
 import {
-  isUserRoute, routeAvailability, routeLink,
-  type ModerationAction, type ReportSummary, type RouteAvailability,
+  isUserRoute, routeAvailability, routeBadgeState, routeLink,
+  type ModerationAction, type ReportSummary, type RouteBadgeState,
 } from '@/lib/routes/route-publication'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -55,11 +55,12 @@ interface Route {
 }
 
 /** Badge of the state (spec 8.1): text always next to the color. */
-const AVAILABILITY_BADGE: Record<RouteAvailability, { key: string; className: string }> = {
+const AVAILABILITY_BADGE: Record<RouteBadgeState, { key: string; className: string }> = {
   ok:                    { key: 'state_active',             className: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' },
   not_yet_valid:         { key: 'state_active',             className: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' },
   expired:               { key: 'state_expired',            className: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' },
   pending_review:        { key: 'state_review',             className: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300' },
+  paused:                { key: 'state_paused',             className: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300' },
   removed_by_author:     { key: 'state_removed_author',     className: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300' },
   removed_by_moderation: { key: 'state_removed_moderation', className: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' },
 }
@@ -596,8 +597,8 @@ export default function RoutesPage() {
                       <td className={cn(CELL, 'whitespace-nowrap')}>
                         {publication && route.status && (isUserRoute(route) || route.status !== 'active' || routeAvailability(route) === 'expired') ? (
                           <span className={cn('inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold',
-                            AVAILABILITY_BADGE[routeAvailability(route)].className)}>
-                            {tp(AVAILABILITY_BADGE[routeAvailability(route)].key)}
+                            AVAILABILITY_BADGE[routeBadgeState(route)].className)}>
+                            {tp(AVAILABILITY_BADGE[routeBadgeState(route)].key)}
                           </span>
                         ) : (
                         <button

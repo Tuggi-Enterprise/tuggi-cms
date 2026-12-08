@@ -104,6 +104,28 @@ Deno.test('BR-ROTA-006 edge case (#1106): a user route without description trans
   assert(scenario.writes.some((w) => w.table === 'custom_route_stop_descriptions'));
 });
 
+Deno.test('BR-ROTA-006 item 10 (#1494): a paused user route is still translated, for whoever saved it and for the version approved during the pause', async () => {
+  userRoute('paused');
+  scriptProviders({ name: 'Seafront route', description: 'Along the beach.', stops: [{ ref: ANNOTATION, title: 'Lookout', description: 'View.' }] });
+  const response = await handler(request(BODY));
+  const body = await response.json();
+  reset();
+
+  assertEquals(response.status, 200, JSON.stringify(body));
+  assert(scenario.writes.some((w) => w.table === 'custom_route_descriptions' && (w.values as { status?: string }).status === 'ready'));
+});
+
+Deno.test('BR-ROTA-006 item 5.c (#1494): a user route its author deleted gets 422 and nothing paid runs', async () => {
+  userRoute('removed_by_author');
+  const response = await handler(request(BODY));
+  const body = await response.json();
+  reset();
+
+  assertEquals(response.status, 422);
+  assertEquals(body.error, 'route_unavailable');
+  assertEquals(fetchCalls, []);
+});
+
 Deno.test('BR-ROTA-006 item 3 (#1106): a user route still in review gets 422 and nothing paid runs, even for the CMS', async () => {
   userRoute('pending_review');
   const response = await handler(request(BODY));

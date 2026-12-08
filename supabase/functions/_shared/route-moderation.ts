@@ -220,16 +220,19 @@ export async function screenPendingRevision(revision: UserRouteText, deps: Scree
 }
 
 /**
- * Who gets a translation of a user route (#945, #1106): only a route on the air, whoever asks. A
- * route still `pending_review` has no approved text yet, and a removed route serves nothing, so
- * no LLM is spent on either. `null` means go on.
+ * Who gets a translation of a user route (#945, #1106): only a route with an approved version that
+ * still serves someone, whoever asks. A route still `pending_review` has no approved text yet, and
+ * a removed route serves nothing, so no LLM is spent on either. A paused route (#1494) still opens
+ * for its owner and whoever saved it (BR-ROTA-007 item 3.a), and a version approved during the
+ * pause goes on the air (BR-ROTA-006 item 10), so it is translated like an active one. `null`
+ * means go on.
  */
 export function refuseUserRouteRequest(
   route: { userRoute: boolean; status?: string | null },
 ): 'route_under_review' | 'route_unavailable' | null {
   if (!route.userRoute) return null
   if (route.status === 'pending_review') return 'route_under_review'
-  if (route.status && route.status !== 'active') return 'route_unavailable'
+  if (route.status && route.status !== 'active' && route.status !== 'paused') return 'route_unavailable'
   return null
 }
 

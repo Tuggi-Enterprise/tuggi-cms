@@ -4456,6 +4456,7 @@
       "state_inactive": "Inactive",
       "state_expired": "Expired",
       "state_review": "Under review",
+      "state_paused": "Paused by author",
       "state_removed_author": "Removed by author",
       "state_removed_moderation": "Removed by moderation",
       "visibility_link_badge": "Link only",

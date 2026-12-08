@@ -10,7 +10,8 @@ import {
  *
  * BR-ROTA-006: moderation of a route that is already decided. `remove` writes `removed_by_moderation`
  * and never DELETEs (BR-ROTA-002); `approve` keeps a reported route on the air and `restore` brings a
- * moderation removal back, both writing `active`. All three go through `core.upsert_custom_route`
+ * moderation removal back, both writing `active`. On a route its owner paused (#1494, item 6) the
+ * database keeps `paused`: only the owner resumes. All three go through `core.upsert_custom_route`
  * with `p_status`, on the operator's cookie client: the RPC is the one that refuses a non-admin, a
  * `removed_by_author` route (TGW10, BR-ROTA-007), and that stamps `moderation_reviewed_at`, which
  * closes the open reports of the route.
