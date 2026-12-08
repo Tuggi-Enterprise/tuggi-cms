@@ -146,6 +146,7 @@ function pipeline(db: Admin, job: ImportJob, apiKey: string) {
         sleep,
         now: Date.now,
         deadline: Date.now() + GEOCODE_BUDGET_MS,
+        log: (line) => console.warn(`${TAG} import=${job.importId} ${line}`),
       });
       const located = await locatePlaces(places, {
         geocoder,
@@ -159,7 +160,7 @@ function pipeline(db: Admin, job: ImportJob, apiKey: string) {
           return Array.isArray(data) ? (data as MatchRow[]) : [];
         },
       });
-      return { ...located, geocodeCalls: geocoder.calls() };
+      return { ...located, geocodeCalls: geocoder.calls(), geocodeOutcomes: geocoder.outcomes() };
     },
     log: (line: string) => console.log(`${TAG} ${line}`),
   };

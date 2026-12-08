@@ -13,6 +13,7 @@
 import { assert, assertEquals } from './assert.ts';
 import { fetchBodies, fetchCalls, loadHandler, network, request, scenario } from './harness.ts';
 import {
+  bareCityName,
   type ClaimArgs,
   type ClaimRow,
   classifySourceUrl,
@@ -20,11 +21,14 @@ import {
   ExtractError,
   type ExtractionInput,
   type FinishArgs,
+  GEOCODE_OUTCOMES,
+  type GeocodeOutcome,
   geocodeQueryKey,
   handleImportRequest,
   IMPORT_TEXT_MAX_CHARS,
   type ImportJob,
   locatePlaces,
+  type MatchPois,
   readCandidates,
   matchBox,
   nominatimGeocoder,
@@ -305,13 +309,14 @@ function pipelineFakes(opts: {
     },
     locate: (places) => {
       trail.located.push(places);
-      return Promise.resolve({ places: places.map((p) => ({ ...p, match: { kind: 'none' } })), osm: false, geocodeCalls: 2 });
+      return Promise.resolve({ places: places.map((p) => ({ ...p, match: { kind: 'none' } })), osm: false, geocodeCalls: 2, geocodeOutcomes: noOutcomes() });
     },
     log: (line) => trail.logs.push(line),
   };
   return { deps, trail };
 }
 
+const noOutcomes = () => Object.fromEntries(GEOCODE_OUTCOMES.map((o) => [o, 0])) as Record<GeocodeOutcome, number>;
 const job = (source: ImportJob['source']): ImportJob => ({ userId: USER, importId: IMPORT, source, limits: LIMITS });
 const tiktokJob = () => job({ kind: 'url', url: TIKTOK_URL, platform: 'tiktok' });
 
@@ -608,10 +613,11 @@ const ACERVO = [
   { attraction_id: '1f0d0000-0000-4000-8000-000000001492', name: 'Ponte Vecchio', lat: 43.768, lng: 11.2531 },
   { attraction_id: '1f0d0000-0000-4000-8000-000000001493', name: 'Grand-Place', lat: 50.8467, lng: 4.3524 },
 ];
+type MatchInput = Parameters<MatchPois>[0][number];
 const insideBox = (b: { south: number; north: number; west: number; east: number }, lat: number, lng: number) =>
   lat >= b.south && lat <= b.north && lng >= b.west && lng <= b.east;
 
-function tuscanyLocate(trail: { cities: string[]; boxes: Array<Record<string, unknown>> }): PipelineDeps['locate'] {
+function tuscanyLocate(trail: { cities: string[]; boxes: MatchInput[] }): PipelineDeps['locate'] {
   return async (places) => {
     const out = await locatePlaces(places, {
       match: (rows) => {
@@ -630,16 +636,16 @@ function tuscanyLocate(trail: { cities: string[]; boxes: Array<Record<string, un
         calls: () => 0,
       },
     });
-    return { ...out, geocodeCalls: 0 };
+    return { ...out, geocodeCalls: 0, geocodeOutcomes: noOutcomes() };
   };
 }
 
 Deno.test('BR-ROTA-006 item 2.h.vii (#1491): a route of Florence imported by a partner of Brussels is searched in the box of Florence, and the Uffizi and the Ponte Vecchio match', async () => {
   const { deps, trail } = pipelineFakes({ raw: tuscanyRaw({ locality: 'Florence', admin_area: 'Toscane', country_code: 'it' }) });
-  const seen = { cities: [] as string[], boxes: [] as Array<Record<string, unknown>> };
+  const seen = { cities: [] as string[], boxes: [] as MatchInput[] };
   assertEquals(await runRouteImport(job({ kind: 'text', text: TUSCANY_TEXT }), { ...deps, locate: tuscanyLocate(seen) }), 'ready');
   assertEquals(seen.cities, ['Florence', 'San Gimignano'], 'the cities come from the text; Brussels is never searched');
-  const box = (i: number) => seen.boxes.find((r) => r.index === i) as { south: number; north: number; west: number; east: number };
+  const box = (i: number) => seen.boxes.find((r) => r.index === i)!;
   for (const i of [0, 1, 2]) {
     assert(insideBox(box(i), 43.7698, 11.2556), `place ${i} is searched around Florence`);
     assert(!insideBox(box(i), 50.8467, 4.3525), `place ${i} is not searched around Brussels`);
@@ -656,7 +662,7 @@ Deno.test('BR-ROTA-006 item 2.h.vii (#1491): a route of Florence imported by a p
 
 Deno.test('BR-ROTA-006 item 2.h.vii (#1491): with no city in the source a place gets no box and no position, never a city that is not in it', async () => {
   const { deps, trail } = pipelineFakes({ raw: tuscanyRaw(null) });
-  const seen = { cities: [] as string[], boxes: [] as Array<Record<string, unknown>> };
+  const seen = { cities: [] as string[], boxes: [] as MatchInput[] };
   assertEquals(await runRouteImport(job({ kind: 'text', text: TUSCANY_TEXT }), { ...deps, locate: tuscanyLocate(seen) }), 'ready');
   assertEquals(seen.cities, ['San Gimignano']);
   assertEquals(seen.boxes.map((r) => r.index), [3]);
@@ -694,6 +700,7 @@ Deno.test('#1479 §13.6: the geocoder answers from the cache first, asks the slo
       sleep: () => Promise.resolve(),
       now: () => now,
       deadline: now + 45_000,
+      log: () => {},
     });
   const hit = make({ lat: -23.2, lng: -44.7, label: 'Paraty', precision_level: 'city', bbox_south: -23.4, bbox_west: -45, bbox_north: -22.9, bbox_east: -44.4, queried_at: '2020-01-01T00:00:00Z' }, 0);
   assertEquals((await hit.city({ city: 'Paraty', state: null, countryCode: 'BR' }) as { label: string }).label, 'Paraty');
@@ -710,6 +717,158 @@ Deno.test('#1479 §13.6: the geocoder answers from the cache first, asks the slo
   const full = make(null, null);
   assertEquals(await full.city({ city: 'Paraty', state: null, countryCode: null }), 'skip');
   assertEquals(requests.length, 1, 'no request without a slot');
+});
+
+// #1479, measured in production 2026-12-08 on a post of Luxembourg: the model wrote "Luxembourg City", the structured
+// search of Nominatim found no such city, and the 13 places stayed with no box, no match and no geocoder search.
+const LUX_TEXT = [
+  'Luxemburgo em um dia.',
+  'Casemates du Bock: chegue cedo, antes dos grupos.',
+  'Palais Grand-Ducal: veja a troca da guarda.',
+  'Cidade Alta: suba a pé pelo Chemin de la Corniche.',
+].join('\n');
+const luxRaw = () => ({
+  title: 'Luxemburgo em um dia', text_language: 'pt-br', transcript: null, on_screen_text: null,
+  area: { locality: 'Luxembourg City', admin_area: null, country_code: 'lu' },
+  places: [
+    { name: 'Casemates du Bock', locality: 'Luxembourg City', country_code: 'lu', author_text: 'chegue cedo, antes dos grupos.', point_type: 'attraction', evidence: 'text' },
+    { name: 'Palais Grand-Ducal', locality: 'Luxembourg City', country_code: 'lu', author_text: 'veja a troca da guarda.', point_type: 'attraction', evidence: 'text' },
+    { name: 'Cidade Alta', locality: 'Luxembourg City', country_code: 'lu', author_text: 'suba a pé pelo Chemin de la Corniche.', point_type: 'attraction', evidence: 'text' },
+  ],
+});
+const LUX_CITY = { name: 'Luxembourg', lat: '49.6112768', lon: '6.129799', display_name: 'Luxembourg', osm_type: 'relation', osm_id: 407489, place_rank: 15, boundingbox: ['49.5609875', '49.6548682', '6.0691700', '6.2036491'] };
+const LUX_POIS: Record<string, Record<string, unknown>> = {
+  'Casemates du Bock': { lat: '49.6116', lon: '6.1372', display_name: 'Casemates du Bock, Luxembourg', osm_type: 'way', osm_id: 1, place_rank: 30 },
+  'Palais Grand-Ducal': { lat: '49.6105', lon: '6.1324', display_name: 'Palais Grand-Ducal, Luxembourg', osm_type: 'way', osm_id: 2, place_rank: 30 },
+};
+
+/** A Nominatim that answers like the real one did on 2026-12-08, or refuses everything with `status`. */
+function luxNominatim(opts: { cityFound: boolean; status?: number }) {
+  const requests: URLSearchParams[] = [];
+  const fetchFn = ((url: string) => {
+    const qs = new URL(url).searchParams;
+    requests.push(qs);
+    if (opts.status) return Promise.resolve(new Response('blocked', { status: opts.status }));
+    const city = qs.get('city');
+    if (city !== null) return Promise.resolve(Response.json(city === 'Luxembourg' && opts.cityFound ? [LUX_CITY] : []));
+    const q = qs.get('q') ?? '';
+    // like the real one: a query with "City" in it finds nothing; the name alone inside the box does
+    if (/\bcity\b/i.test(q)) return Promise.resolve(Response.json([]));
+    const poi = Object.entries(LUX_POIS).find(([name]) => q === name || q === `${name}, Luxembourg`);
+    return Promise.resolve(Response.json(poi ? [poi[1]] : []));
+  }) as typeof fetch;
+  return { fetchFn, requests };
+}
+
+function luxLocate(fetchFn: typeof fetch, trail: { boxes: MatchInput[]; logs: string[] }, slot: () => number | null = () => 0): PipelineDeps['locate'] {
+  const cache = new Map<string, Record<string, unknown>>();
+  const now = Date.parse('2026-12-08T10:00:00Z');
+  return async (places) => {
+    const geocoder = nominatimGeocoder({
+      cacheGet: (k) => Promise.resolve((cache.get(k) as never) ?? null),
+      cachePut: (k, row) => {
+        cache.set(k, row);
+        return Promise.resolve();
+      },
+      takeSlot: () => Promise.resolve(slot()),
+      fetch: fetchFn,
+      sleep: () => Promise.resolve(),
+      now: () => now,
+      deadline: now + 45_000,
+      log: (line) => trail.logs.push(line),
+    });
+    const out = await locatePlaces(places, {
+      geocoder,
+      match: (rows) => {
+        trail.boxes.push(...rows);
+        return Promise.resolve([]);
+      },
+    });
+    return { ...out, geocodeCalls: geocoder.calls(), geocodeOutcomes: geocoder.outcomes() };
+  };
+}
+
+Deno.test('#1479: the bare name of a city drops the words a writer adds around it, and keeps a name that is only that', () => {
+  assertEquals(
+    ['Luxembourg City', 'Ciudad de Panamá', 'Cidade de Goiás', 'City of London', 'Ville de Québec', 'Paris', ' Bruxelles ', 'City'].map(bareCityName),
+    ['Luxembourg', 'Panamá', 'Goiás', 'London', 'Québec', 'Paris', 'Bruxelles', 'City'],
+  );
+});
+
+Deno.test('BR-ROTA-006 item 2.h.vii (#1479): a city the structured search misses is asked again by its bare name, and its places get the box and go to route_import_match', async () => {
+  const { deps, trail } = pipelineFakes({ raw: luxRaw() });
+  const nominatim = luxNominatim({ cityFound: true });
+  const seen = { boxes: [] as MatchInput[], logs: trail.logs };
+  assertEquals(await runRouteImport(job({ kind: 'text', text: LUX_TEXT }), { ...deps, locate: luxLocate(nominatim.fetchFn, seen) }), 'ready');
+  const cityAsks = nominatim.requests.filter((r) => r.has('city')).map((r) => [r.get('city'), r.get('countrycodes')]);
+  assertEquals(cityAsks, [['Luxembourg City', 'lu'], ['Luxembourg', 'lu']], 'one city, asked twice: as written, then bare');
+  assertEquals(seen.boxes.map((r) => r.index), [0, 1, 2], 'every place goes to route_import_match');
+  for (const b of seen.boxes) {
+    assert(insideBox(b, 49.6116, 6.1372), 'inside the box of Luxembourg');
+  }
+  const placeAsks = nominatim.requests.filter((r) => r.has('q'));
+  assertEquals(placeAsks.map((r) => r.get('q')), ['Casemates du Bock', 'Palais Grand-Ducal', 'Cidade Alta'], 'inside the box the name alone');
+  assert(placeAsks.every((r) => r.get('bounded') === '1' && r.has('viewbox')));
+  const m = (trail.finishes[0].result!.places as Array<Record<string, unknown>>).map((p) => p.match as Record<string, unknown>);
+  assertEquals(m.map((x) => [x.kind, x.precision, x.confirmed]), [['geocoded', 'poi', true], ['geocoded', 'poi', true], ['none', undefined, undefined]]);
+  assertEquals(trail.finishes[0].geocodeCalls, 5);
+  const ready = trail.logs.find((l) => l.includes('outcome=ready'))!;
+  assert(ready.includes('geo=cached:0,hit:3,empty:2,skip_slot:0,skip_deadline:0,http_error:0,fetch_error:0'), ready);
+});
+
+Deno.test('BR-ROTA-006 item 2.h.vii (#1479): a city found by no search leaves its places with no box, and each is still searched by name in the country, never in a viewbox', async () => {
+  const { deps, trail } = pipelineFakes({ raw: luxRaw() });
+  const nominatim = luxNominatim({ cityFound: false });
+  const seen = { boxes: [] as MatchInput[], logs: trail.logs };
+  assertEquals(await runRouteImport(job({ kind: 'text', text: LUX_TEXT }), { ...deps, locate: luxLocate(nominatim.fetchFn, seen) }), 'ready');
+  assertEquals(seen.boxes, [], 'no box, so nothing for route_import_match');
+  const placeAsks = nominatim.requests.filter((r) => r.has('q'));
+  assertEquals(placeAsks.map((r) => [r.get('q'), r.get('countrycodes')]), [
+    ['Casemates du Bock, Luxembourg', 'lu'], ['Palais Grand-Ducal, Luxembourg', 'lu'], ['Cidade Alta, Luxembourg', 'lu'],
+  ]);
+  assert(placeAsks.every((r) => !r.has('viewbox') && !r.has('bounded')), 'the country bounds the search, not a box');
+  const m = (trail.finishes[0].result!.places as Array<Record<string, unknown>>).map((p) => p.match as Record<string, unknown>);
+  assertEquals(m.map((x) => [x.kind, x.precision, x.confirmed]), [['geocoded', 'poi', true], ['geocoded', 'poi', true], ['none', undefined, undefined]]);
+});
+
+Deno.test('BR-ROTA-006 item 2.h.vii (#1479): a point of city precision found with no box is never confirmed, the same rule as inside a box', async () => {
+  const fetchFn = ((url: string) => {
+    const qs = new URL(url).searchParams;
+    return Promise.resolve(Response.json(qs.has('city') ? [] : [{ ...LUX_CITY, place_rank: 16 }]));
+  }) as typeof fetch;
+  const { deps, trail } = pipelineFakes({ raw: luxRaw() });
+  const seen = { boxes: [] as MatchInput[], logs: trail.logs };
+  assertEquals(await runRouteImport(job({ kind: 'text', text: LUX_TEXT }), { ...deps, locate: luxLocate(fetchFn, seen) }), 'ready');
+  const m = (trail.finishes[0].result!.places as Array<Record<string, unknown>>).map((p) => p.match as Record<string, unknown>);
+  assert(m.every((x) => x.kind === 'geocoded' && x.precision === 'city' && x.confirmed === false));
+});
+
+Deno.test('#1479: a request Nominatim refuses is logged with its status and the kind of search, never the text, and counted in the line outcome=ready', async () => {
+  const { deps, trail } = pipelineFakes({ raw: luxRaw() });
+  const nominatim = luxNominatim({ cityFound: true, status: 403 });
+  const seen = { boxes: [] as MatchInput[], logs: trail.logs };
+  assertEquals(await runRouteImport(job({ kind: 'text', text: LUX_TEXT }), { ...deps, locate: luxLocate(nominatim.fetchFn, seen) }), 'ready');
+  assertEquals(trail.logs.filter((l) => l.startsWith('geocode_http')), [
+    'geocode_http status=403 kind=city',
+    'geocode_http status=403 kind=place_country',
+    'geocode_http status=403 kind=place_country',
+    'geocode_http status=403 kind=place_country',
+  ], 'a refused city is not asked again bare: the provider failed, it did not answer empty');
+  assert(!trail.logs.some((l) => /casemates|palais|luxembourg/i.test(l)), 'no place nor city in the log');
+  const ready = trail.logs.find((l) => l.includes('outcome=ready'))!;
+  assert(ready.includes('hit:0,empty:0,skip_slot:0,skip_deadline:0,http_error:4,fetch_error:0'), ready);
+});
+
+Deno.test('#1479: a full queue and a thrown request are told apart in the count', async () => {
+  const { deps, trail } = pipelineFakes({ raw: luxRaw() });
+  const thrower = (() => Promise.reject(new TypeError('network'))) as typeof fetch;
+  let n = 0;
+  const seen = { boxes: [] as MatchInput[], logs: trail.logs };
+  // the first request gets a slot and throws; the queue is full for the rest
+  assertEquals(await runRouteImport(job({ kind: 'text', text: LUX_TEXT }), { ...deps, locate: luxLocate(thrower, seen, () => (n++ === 0 ? 0 : null)) }), 'ready');
+  assert(trail.logs.includes('geocode_fetch error=TypeError kind=city'));
+  const ready = trail.logs.find((l) => l.includes('outcome=ready'))!;
+  assert(ready.includes('skip_slot:3,skip_deadline:0,http_error:0,fetch_error:1'), ready);
 });
 
 // ── the readers, on the fixtures of each network ───────────────────────────────────────────────

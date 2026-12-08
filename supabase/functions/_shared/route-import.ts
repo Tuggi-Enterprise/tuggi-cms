@@ -511,10 +511,13 @@ export interface GeoHit {
   box: Box | null;
 }
 
-/** A search that found nothing is `null`; `skip` is a search not made (the queue of the app is full, or no time). */
+/**
+ * A search that found nothing is `null`; `skip` is a search not made (the queue of the app is full, no time, or the
+ * provider failed). `place` searches inside the box of the city, or, when the city was not found, in its country.
+ */
 export interface Geocoder {
   city(q: { city: string; state: string | null; countryCode: string | null }): Promise<GeoHit | null | 'skip'>;
-  place(q: { text: string; box: Box; countryCode: string | null }): Promise<GeoHit | null | 'skip'>;
+  place(q: { name: string; city: string; box: Box | null; countryCode: string | null }): Promise<GeoHit | null | 'skip'>;
   /** Requests that went to the provider (the cache answers count nothing). */
   calls(): number;
 }
@@ -609,8 +612,9 @@ const unconfirmedEvidence = (e: Evidence) => e === 'speech' || e === 'on_screen'
 
 /**
  * Study 4.2 and item 2.h.vii: the city of each place (one search per distinct city), then the POIs of the Tuggi
- * that can be a stop inside its box, then the geocoder for what did not match. A place with no city stays without
- * position (the author marks the pin). `confirmed` is false for a suggestion the author confirms: a POI scored
+ * that can be a stop inside its box, then the geocoder for what did not match. A city the geocoder does not find
+ * leaves its places without a box, and they are still searched by name in the country of the city. A place with no
+ * city stays without position (the author marks the pin, #1491). `confirmed` is false for a suggestion the author confirms: a POI scored
  * between 0.4 and 0.6, a point of city precision, and anything only the speech or the screen told (item 2.h.v).
  * Each place also carries `candidates` (#1490, item 2.h.ix): the POIs the editor offers in place of the pin.
  */
@@ -658,8 +662,8 @@ export async function locatePlaces(
         score: poi.score,
         confirmed: poi.confirmed && !shaky,
       };
-    } else if (box) {
-      const hit = await deps.geocoder.place({ text: `${p.name}, ${p.locality}`, box, countryCode: p.country_code });
+    } else if (p.locality) {
+      const hit = await deps.geocoder.place({ name: p.name, city: p.locality, box, countryCode: p.country_code });
       if (hit && hit !== 'skip') {
         osm = true;
         match = {
@@ -703,6 +707,30 @@ export interface NominatimDeps {
   now: () => number;
   /** No search starts past this instant (the function has 400 s, and the model already took its part). */
   deadline: number;
+  /** One line, no PII: why a request failed (the HTTP status, the kind of error), never the text searched. */
+  log: (line: string) => void;
+}
+
+/** What each search came to, counted for the log of the import. */
+export const GEOCODE_OUTCOMES = ['cached', 'hit', 'empty', 'skip_slot', 'skip_deadline', 'http_error', 'fetch_error'] as const;
+export type GeocodeOutcome = typeof GEOCODE_OUTCOMES[number];
+
+/** `hit:3,empty:10,...`, every outcome in a fixed order, for the line `outcome=ready`. */
+export function formatGeocodeOutcomes(counts: Record<GeocodeOutcome, number>): string {
+  return GEOCODE_OUTCOMES.map((o) => `${o}:${counts[o] ?? 0}`).join(',');
+}
+
+/**
+ * The name of a city without the words a writer adds around it ("Luxembourg City", "Ciudad de Panamá"). OSM keeps
+ * the bare name, and Nominatim finds no city nor any place whose query carries the extra word (#1479, measured
+ * 2026-12-08: `city=Luxembourg City` is empty, `city=Luxembourg` is the city).
+ */
+export function bareCityName(city: string): string {
+  const bare = city.trim()
+    .replace(/^(city of|ciudad de|cidade de|ville de|città di)\s+/i, '')
+    .replace(/\s+(city|\(city\))$/i, '')
+    .trim();
+  return bare || city.trim();
 }
 
 export const NOMINATIM_SEARCH = 'https://nominatim.openstreetmap.org/search';
@@ -751,28 +779,42 @@ export function hitFromNominatim(body: unknown): (GeoHit & { osmType: string | n
   return { lat, lng, label, precision: precisionOfRank(first.place_rank), box, osmType, osmId };
 }
 
-export function nominatimGeocoder(deps: NominatimDeps): Geocoder {
+type SearchKind = 'city' | 'city_bare' | 'place' | 'place_country';
+
+export function nominatimGeocoder(deps: NominatimDeps): Geocoder & { outcomes(): Record<GeocodeOutcome, number> } {
   let calls = 0;
-  const search = async (key: string, params: Record<string, string>): Promise<GeoHit | null | 'skip'> => {
+  const counts = Object.fromEntries(GEOCODE_OUTCOMES.map((o) => [o, 0])) as Record<GeocodeOutcome, number>;
+  const done = <T>(outcome: GeocodeOutcome, value: T): T => {
+    counts[outcome] += 1;
+    return value;
+  };
+  const search = async (kind: SearchKind, key: string, params: Record<string, string>): Promise<GeoHit | null | 'skip'> => {
     const cached = await deps.cacheGet(key).catch(() => null);
     if (cached && (cached.lat !== null || deps.now() - Date.parse(cached.queried_at) < GEOCODE_EMPTY_RETRY_MS)) {
-      return hitFromCache(cached);
+      return done('cached', hitFromCache(cached));
     }
-    if (deps.now() >= deps.deadline) return 'skip';
+    if (deps.now() >= deps.deadline) return done('skip_deadline', 'skip');
     const wait = await deps.takeSlot().catch(() => null);
-    if (wait === null || deps.now() + wait >= deps.deadline) return 'skip';
+    if (wait === null) return done('skip_slot', 'skip');
+    if (deps.now() + wait >= deps.deadline) return done('skip_deadline', 'skip');
     if (wait > 0) await deps.sleep(wait);
     calls += 1;
     let body: unknown;
     try {
       const qs = new URLSearchParams({ format: 'jsonv2', limit: '1', ...params });
       const res = await deps.fetch(`${NOMINATIM_SEARCH}?${qs}`, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(10_000) });
-      if (!res.ok) return 'skip';
+      if (!res.ok) {
+        // a refusal is not cached: the next import asks again
+        deps.log(`geocode_http status=${res.status} kind=${kind}`);
+        return done('http_error', 'skip');
+      }
       body = await res.json();
-    } catch {
-      return 'skip';
+    } catch (err) {
+      deps.log(`geocode_fetch error=${err instanceof Error ? err.name : 'unknown'} kind=${kind}`);
+      return done('fetch_error', 'skip');
     }
     const hit = hitFromNominatim(body);
+    counts[hit ? 'hit' : 'empty'] += 1;
     await deps.cachePut(key, {
       lat: hit?.lat ?? null,
       lng: hit?.lng ?? null,
@@ -788,20 +830,38 @@ export function nominatimGeocoder(deps: NominatimDeps): Geocoder {
     }).catch(() => {});
     return hit ? { lat: hit.lat, lng: hit.lng, label: hit.label, precision: hit.precision, box: hit.box } : null;
   };
+  const structuredCity = (kind: SearchKind, city: string, state: string | null, countryCode: string | null) => {
+    const params: Record<string, string> = { city };
+    if (state) params.state = state;
+    if (countryCode) params.countrycodes = countryCode.toLowerCase();
+    return search(kind, geocodeQueryKey(['city', city, state, countryCode]), params);
+  };
   return {
-    city: ({ city, state, countryCode }) => {
-      const params: Record<string, string> = { city };
-      if (state) params.state = state;
-      if (countryCode) params.countrycodes = countryCode.toLowerCase();
-      return search(geocodeQueryKey(['city', city, state, countryCode]), params);
+    // The structured search first. Found nothing: once more with the bare name and no state, because the model
+    // writes "Luxembourg City" or a state in its own language, and a free text query is no city (it gave a bar).
+    city: async ({ city, state, countryCode }) => {
+      const hit = await structuredCity('city', city, state, countryCode);
+      const bare = bareCityName(city);
+      if (hit !== null || (bare === city && !state)) return hit;
+      return await structuredCity('city_bare', bare, null, countryCode);
     },
-    place: ({ text, box, countryCode }) => {
-      const viewbox = [box.west, box.north, box.east, box.south].map((n) => n.toFixed(3)).join(',');
-      const params: Record<string, string> = { q: text, viewbox, bounded: '1' };
-      if (countryCode) params.countrycodes = countryCode.toLowerCase();
-      return search(geocodeQueryKey(['place', text, countryCode, viewbox]), params);
+    // Inside the box of the city the name alone: the box is the city, and a city word Nominatim does not know
+    // empties the answer. Without a box, the name and the bare city in the country, never the whole world.
+    place: ({ name, city, box, countryCode }) => {
+      const cc = countryCode ? countryCode.toLowerCase() : null;
+      if (box) {
+        const viewbox = [box.west, box.north, box.east, box.south].map((n) => n.toFixed(3)).join(',');
+        const params: Record<string, string> = { q: name, viewbox, bounded: '1' };
+        if (cc) params.countrycodes = cc;
+        return search('place', geocodeQueryKey(['place', name, countryCode, viewbox]), params);
+      }
+      const text = `${name}, ${bareCityName(city)}`;
+      const params: Record<string, string> = { q: text };
+      if (cc) params.countrycodes = cc;
+      return search('place_country', geocodeQueryKey(['place', text, countryCode, null]), params);
     },
     calls: () => calls,
+    outcomes: () => ({ ...counts }),
   };
 }
 
@@ -860,7 +920,12 @@ export interface PipelineDeps {
   fetchPage: (url: string) => Promise<string>;
   /** The model reads the source (Gemini), asking once more when the answer is not JSON (study C3). Throws `ExtractError`. */
   extract: (input: ExtractionInput) => Promise<ExtractionOutput>;
-  locate: (places: ValidPlace[]) => Promise<{ places: Array<Record<string, unknown>>; osm: boolean; geocodeCalls: number }>;
+  locate: (places: ValidPlace[]) => Promise<{
+    places: Array<Record<string, unknown>>;
+    osm: boolean;
+    geocodeCalls: number;
+    geocodeOutcomes: Record<GeocodeOutcome, number>;
+  }>;
   /** One line, no PII: the import id, the step and the outcome. */
   log: (line: string) => void;
 }
@@ -1000,7 +1065,10 @@ export async function runRouteImport(job: ImportJob, deps: PipelineDeps): Promis
       deps.log(`${tag} outcome=lost step=finish`);
       return 'lost';
     }
-    deps.log(`${tag} outcome=ready places=${valid.places.length} geocode=${cost.geocodeCalls} in=${cost.tokensIn} out=${cost.tokensOut}`);
+    deps.log(
+      `${tag} outcome=ready places=${valid.places.length} geocode=${cost.geocodeCalls} ` +
+        `geo=${formatGeocodeOutcomes(located.geocodeOutcomes)} in=${cost.tokensIn} out=${cost.tokensOut}`,
+    );
     return 'ready';
   } catch {
     // a move the database refused (the import timed out, or was finished) or a broken dependency
