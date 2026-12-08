@@ -512,12 +512,12 @@ export interface GeoHit {
 }
 
 /**
- * A search that found nothing is `null`; `skip` is a search not made (no key, no time, or the
- * provider failed). `place` searches biased to the box of the city, or, when the city was not found, to its country.
+ * A search that found nothing is `null`; `skip` is a search not made (no key, no time, or the provider failed).
+ * Each search is billed, so a place is searched once, by its name and city in its country, and a city is never
+ * searched on its own (operator, 2026-12-08).
  */
 export interface Geocoder {
-  city(q: { city: string; state: string | null; countryCode: string | null }): Promise<GeoHit | null | 'skip'>;
-  place(q: { name: string; city: string; box: Box | null; countryCode: string | null }): Promise<GeoHit | null | 'skip'>;
+  place(q: { name: string; city: string; countryCode: string | null }): Promise<GeoHit | null | 'skip'>;
   /** Requests that went to the provider. */
   calls(): number;
 }
@@ -586,21 +586,27 @@ export function readCandidates(raw: unknown): PoiCandidate[] {
   return out;
 }
 
-/** `core.route_import_match` (§13.7): one call for all the places with a box. */
+/** `core.route_import_match` (§13.7): one call for all the places the geocoder found. */
 export type MatchPois = (places: Array<{ index: number; name: string } & Box>) => Promise<MatchRow[]>;
 
 /** The database takes a city box of at most 1 degree per side (`route_import_match`). */
 export const MATCH_BOX_MAX_DEG = 1;
-/** A city that came back as a point gets a box of this half side. */
-const POINT_BOX_HALF_DEG = 0.05;
+/**
+ * The least half side of the box around a place: the POI of the Tuggi and the point of Google are rarely the same
+ * coordinate, and the viewport Google gives a monument is a few hundred metres.
+ */
+export const POINT_BOX_HALF_DEG = 0.05;
 
-/** The box of a city, made fit for `route_import_match`: never empty, never over 1 degree per side. */
+/**
+ * The box `route_import_match` searches around a place the geocoder found: its viewport, never under the point with
+ * a half side of `POINT_BOX_HALF_DEG`, never over 1 degree per side.
+ */
 export function matchBox(hit: GeoHit): Box {
   const b = hit.box ?? { south: hit.lat, north: hit.lat, west: hit.lng, east: hit.lng };
   const fit = (lo: number, hi: number, center: number, min: number, maxAbs: number): [number, number] => {
     let a = lo, z = hi;
     if (z - a > MATCH_BOX_MAX_DEG) [a, z] = [center - MATCH_BOX_MAX_DEG / 2, center + MATCH_BOX_MAX_DEG / 2];
-    if (z - a < 1e-6) [a, z] = [center - POINT_BOX_HALF_DEG, center + POINT_BOX_HALF_DEG];
+    if (z - a < 2 * POINT_BOX_HALF_DEG) [a, z] = [center - POINT_BOX_HALF_DEG, center + POINT_BOX_HALF_DEG];
     return [Math.max(min, a), Math.min(maxAbs, z)];
   };
   const [south, north] = fit(b.south, b.north, hit.lat, -90, 90);
@@ -611,34 +617,44 @@ export function matchBox(hit: GeoHit): Box {
 const unconfirmedEvidence = (e: Evidence) => e === 'speech' || e === 'on_screen';
 
 /**
- * Study 4.2 and item 2.h.vii: the city of each place (one search per distinct city), then the POIs of the Tuggi
- * that can be a stop inside its box, then the geocoder for what did not match. A city the geocoder does not find
- * leaves its places without a box, and they are still searched by name in the country of the city. A place with no
- * city stays without position (the author marks the pin, #1491). `confirmed` is false for a suggestion the author confirms: a POI scored
- * between 0.4 and 0.6, a point of city precision, and anything only the speech or the screen told (item 2.h.v).
- * Each place also carries `candidates` (#1490, item 2.h.ix): the POIs the editor offers in place of the pin.
+ * The place is its own city, region or country ("Paris" in Paris, "Luxembourg City" in Luxembourg City): searching
+ * it would pay for the city, and a city is not a stop (item 2.h.vii). Only an equal name counts, after folding.
+ */
+export function isOwnArea(p: Pick<ValidPlace, 'name' | 'locality' | 'admin_area'>): boolean {
+  const name = foldForName(p.name);
+  return [p.locality, p.admin_area].some((a) => a !== null && foldForName(a) === name);
+}
+
+/**
+ * Study 4.2 and item 2.h.vii. Each place with a city is searched once, by its name and city in its country
+ * (operator, 2026-12-08: the least search Google bills). Then one call to `route_import_match` for every place
+ * found, in the box around the point Google gave (`matchBox`): a POI of the Tuggi there is the stop, at the position
+ * of the Tuggi; else the place stays at the point of Google. A place with no city is not searched and stays without
+ * position (the author marks the pin, #1491); a place that is its own city or country (`isOwnArea`) is not searched
+ * either, and stays in the panel for the author to drop. `confirmed` is false for a suggestion the author confirms:
+ * a POI scored between 0.4 and 0.6, a point of city precision, and anything only the speech or the screen told
+ * (item 2.h.v). Each place also carries `candidates` (#1490, item 2.h.ix): the POIs the editor offers in place of
+ * the pin.
  */
 export async function locatePlaces(
   places: ValidPlace[],
   deps: { match: MatchPois; geocoder: Geocoder },
-): Promise<{ places: Array<Record<string, unknown>> }> {
-  const cityKey = (p: ValidPlace) => p.locality ? JSON.stringify([foldForName(p.locality), foldForName(p.admin_area ?? ''), p.country_code]) : null;
-  const cities = new Map<string, GeoHit | null>();
+): Promise<{ places: Array<Record<string, unknown>>; skippedArea: number }> {
+  const hits = new Map<number, GeoHit>();
+  let skippedArea = 0;
   for (const p of places) {
-    const key = cityKey(p);
-    if (!key || cities.has(key)) continue;
-    const hit = await deps.geocoder.city({ city: p.locality!, state: p.admin_area, countryCode: p.country_code });
-    cities.set(key, hit === 'skip' ? null : hit);
+    if (!p.locality) continue;
+    if (isOwnArea(p)) {
+      skippedArea += 1;
+      continue;
+    }
+    const hit = await deps.geocoder.place({ name: p.name, city: p.locality, countryCode: p.country_code });
+    if (hit && hit !== 'skip') hits.set(p.index, hit);
   }
-  const boxOf = (p: ValidPlace): Box | null => {
-    const key = cityKey(p);
-    const hit = key ? cities.get(key) : null;
-    return hit ? matchBox(hit) : null;
-  };
 
-  const withBox = places.map((p) => ({ p, box: boxOf(p) })).filter((x): x is { p: ValidPlace; box: Box } => x.box !== null);
-  const rows = withBox.length > 0
-    ? await deps.match(withBox.map(({ p, box }) => ({ index: p.index, name: p.name, ...box })))
+  const found = places.filter((p) => hits.has(p.index));
+  const rows = found.length > 0
+    ? await deps.match(found.map((p) => ({ index: p.index, name: p.name, ...matchBox(hits.get(p.index)!) })))
     : [];
   const byIndex = new Map(rows.filter(isMatched).map((r) => [r.index, r]));
   const candidatesByIndex = new Map(rows.map((r) => [r.index, readCandidates(r.candidates)]));
@@ -648,9 +664,9 @@ export async function locatePlaces(
     const shaky = unconfirmedEvidence(p.evidence);
     let match: Record<string, unknown> = { kind: 'none' };
     const poi = byIndex.get(p.index);
+    const hit = hits.get(p.index);
     // #1490: every place carries its list, `[]` when the database had none or did not send it
     const candidates = candidatesByIndex.get(p.index) ?? [];
-    const box = boxOf(p);
     if (poi) {
       match = {
         kind: 'poi',
@@ -661,24 +677,21 @@ export async function locatePlaces(
         score: poi.score,
         confirmed: poi.confirmed && !shaky,
       };
-    } else if (p.locality) {
-      const hit = await deps.geocoder.place({ name: p.name, city: p.locality, box, countryCode: p.country_code });
-      if (hit && hit !== 'skip') {
-        match = {
-          kind: 'geocoded',
-          lat: hit.lat,
-          lng: hit.lng,
-          precision: hit.precision,
-          provider: 'google',
-          label: hit.label,
-          confirmed: hit.precision !== 'city' && !shaky,
-        };
-      }
+    } else if (hit) {
+      match = {
+        kind: 'geocoded',
+        lat: hit.lat,
+        lng: hit.lng,
+        precision: hit.precision,
+        provider: 'google',
+        label: hit.label,
+        confirmed: hit.precision !== 'city' && !shaky,
+      };
     }
     const { index: _i, ...rest } = p;
     out.push({ index: p.index, ...rest, match, candidates });
   }
-  return { places: out };
+  return { places: out, skippedArea };
 }
 
 // ── Google Places API (New), Text Search: it finds the place, and nothing of it is cached ───────
@@ -698,9 +711,12 @@ export interface GoogleGeocoderDeps {
 export const GEOCODE_OUTCOMES = ['hit', 'empty', 'skip_no_key', 'skip_deadline', 'http_error', 'fetch_error'] as const;
 export type GeocodeOutcome = typeof GEOCODE_OUTCOMES[number];
 
-/** `hit:3,empty:10,...`, every outcome in a fixed order, for the line `outcome=ready`. */
-export function formatGeocodeOutcomes(counts: Record<GeocodeOutcome, number>): string {
-  return GEOCODE_OUTCOMES.map((o) => `${o}:${counts[o] ?? 0}`).join(',');
+/**
+ * `hit:3,empty:10,...,skipped_area:1`, every outcome in a fixed order, for the line `outcome=ready`. The last one is
+ * no request: the places not searched because they are their own city or country (`isOwnArea`).
+ */
+export function formatGeocodeOutcomes(counts: Record<GeocodeOutcome, number>, skippedArea: number): string {
+  return [...GEOCODE_OUTCOMES.map((o) => `${o}:${counts[o] ?? 0}`), `skipped_area:${skippedArea}`].join(',');
 }
 
 export const PLACES_SEARCH_TEXT = 'https://places.googleapis.com/v1/places:searchText';
@@ -738,7 +754,7 @@ const latLng = (v: unknown): { lat: number; lng: number } | null => {
   return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
 };
 
-/** The first place of a `places:searchText` answer, or `null`. The viewport is the box of a city (`matchBox`). */
+/** The first place of a `places:searchText` answer, or `null`. Its viewport is the box `matchBox` starts from. */
 export function hitFromGooglePlaces(body: unknown): GeoHit | null {
   const first = isPlainObject(body) && Array.isArray(body.places) ? body.places[0] : null;
   if (!isPlainObject(first)) return null;
@@ -761,8 +777,6 @@ async function refusalReason(res: Response): Promise<string | null> {
   return typeof reason === 'string' && /^[A-Z_]{1,64}$/.test(reason) ? reason : null;
 }
 
-type SearchKind = 'city' | 'place' | 'place_country';
-
 /**
  * BR-ROTA-006 item 2.h.vii. Google finds the place; the position goes into the import as the point the author
  * confirms, and no answer is kept in `core.geocode_search_cache` (the terms of Places, and a volume the free tier
@@ -776,7 +790,7 @@ export function googleGeocoder(deps: GoogleGeocoderDeps): Geocoder & { outcomes(
     counts[outcome] += 1;
     return value;
   };
-  const search = async (kind: SearchKind, body: Record<string, unknown>): Promise<GeoHit | null | 'skip'> => {
+  const search = async (body: Record<string, unknown>): Promise<GeoHit | null | 'skip'> => {
     if (!deps.apiKey) return done('skip_no_key', 'skip');
     if (deps.now() >= deps.deadline) return done('skip_deadline', 'skip');
     calls += 1;
@@ -790,12 +804,12 @@ export function googleGeocoder(deps: GoogleGeocoderDeps): Geocoder & { outcomes(
       });
       if (!res.ok) {
         const reason = await refusalReason(res);
-        deps.log(`geocode_http status=${res.status} kind=${kind}${reason ? ` reason=${reason}` : ''}`);
+        deps.log(`geocode_http status=${res.status}${reason ? ` reason=${reason}` : ''}`);
         return done('http_error', 'skip');
       }
       answer = await res.json();
     } catch (err) {
-      deps.log(`geocode_fetch error=${err instanceof Error ? err.name : 'unknown'} kind=${kind}`);
+      deps.log(`geocode_fetch error=${err instanceof Error ? err.name : 'unknown'}`);
       return done('fetch_error', 'skip');
     }
     const hit = hitFromGooglePlaces(answer);
@@ -803,18 +817,9 @@ export function googleGeocoder(deps: GoogleGeocoderDeps): Geocoder & { outcomes(
   };
   const region = (countryCode: string | null) => (countryCode ? { regionCode: countryCode.toUpperCase() } : {});
   return {
-    city: ({ city, state, countryCode }) =>
-      search('city', { textQuery: state ? `${city}, ${state}` : city, ...region(countryCode) }),
-    // Inside the box of the city the box biases the search; without it the country does. The city goes in the
-    // text either way, because a name alone ("Cidade Alta") is a place in many cities.
-    place: ({ name, city, box, countryCode }) => {
-      const textQuery = `${name}, ${city}`;
-      if (!box) return search('place_country', { textQuery, ...region(countryCode) });
-      const locationBias = {
-        rectangle: { low: { latitude: box.south, longitude: box.west }, high: { latitude: box.north, longitude: box.east } },
-      };
-      return search('place', { textQuery, ...region(countryCode), locationBias });
-    },
+    // The city goes in the text, because a name alone ("Cidade Alta") is a place in many cities; the country biases
+    // the search. No box: finding one would be a second request.
+    place: ({ name, city, countryCode }) => search({ textQuery: `${name}, ${city}`, ...region(countryCode) }),
     calls: () => calls,
     outcomes: () => ({ ...counts }),
   };
@@ -877,6 +882,8 @@ export interface PipelineDeps {
   extract: (input: ExtractionInput) => Promise<ExtractionOutput>;
   locate: (places: ValidPlace[]) => Promise<{
     places: Array<Record<string, unknown>>;
+    /** Places not searched because they are their own city or country (`isOwnArea`). */
+    skippedArea: number;
     geocodeCalls: number;
     geocodeOutcomes: Record<GeocodeOutcome, number>;
   }>;
@@ -1021,7 +1028,7 @@ export async function runRouteImport(job: ImportJob, deps: PipelineDeps): Promis
     }
     deps.log(
       `${tag} outcome=ready places=${valid.places.length} geocode=${cost.geocodeCalls} ` +
-        `geo=${formatGeocodeOutcomes(located.geocodeOutcomes)} in=${cost.tokensIn} out=${cost.tokensOut}`,
+        `geo=${formatGeocodeOutcomes(located.geocodeOutcomes, located.skippedArea)} in=${cost.tokensIn} out=${cost.tokensOut}`,
     );
     return 'ready';
   } catch {

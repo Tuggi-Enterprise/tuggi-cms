@@ -138,7 +138,7 @@ function pipeline(db: Admin, job: ImportJob, apiKey: string) {
         match: async (rows) => {
           const { data, error } = await core.rpc('route_import_match', { p_places: rows });
           if (error) {
-            // without the POIs the places still go to the geocoder, with no candidates; the author picks in the editor (#1490)
+            // without the POIs the places keep the point Google gave, with no candidates; the author picks in the editor (#1490)
             console.warn(`${TAG} import=${job.importId} match_failed code=${error.code ?? ''}`);
             return [];
           }

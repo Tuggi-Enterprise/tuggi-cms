@@ -26,13 +26,16 @@ import {
   handleImportRequest,
   IMPORT_TEXT_MAX_CHARS,
   type ImportJob,
+  isOwnArea,
   locatePlaces,
   type MatchPois,
+  type MatchRow,
   readCandidates,
   matchBox,
   parseClaimRow,
   PLACES_FIELD_MASK,
   PLACES_SEARCH_TEXT,
+  POINT_BOX_HALF_DEG,
   precisionOfTypes,
   type PipelineDeps,
   runRouteImport,
@@ -310,7 +313,7 @@ function pipelineFakes(opts: {
     },
     locate: (places) => {
       trail.located.push(places);
-      return Promise.resolve({ places: places.map((p) => ({ ...p, match: { kind: 'none' } })), geocodeCalls: 2, geocodeOutcomes: noOutcomes() });
+      return Promise.resolve({ places: places.map((p) => ({ ...p, match: { kind: 'none' } })), skippedArea: 0, geocodeCalls: 2, geocodeOutcomes: noOutcomes() });
     },
     log: (line) => trail.logs.push(line),
   };
@@ -524,12 +527,11 @@ Deno.test('BR-ROTA-006 item 2.h.v and vii (#1479): what only the speech told is 
       ]);
     },
     geocoder: {
-      city: () => Promise.resolve(PARATY),
       place: () => Promise.resolve({ lat: -23.219, lng: -44.7131, label: 'Café do Cais, Paraty', precision: 'poi', box: null }),
-      calls: () => 2,
+      calls: () => 3,
     },
   });
-  assertEquals(matched.length, 3, 'one call for all the places with a box');
+  assertEquals(matched.length, 3, 'one call for all the places Google found');
   const m = out.places.map((p) => p.match as Record<string, unknown>);
   assertEquals([m[0].kind, m[0].confirmed], ['poi', true]);
   assertEquals([m[1].kind, m[1].provider, m[1].confirmed], ['geocoded', 'google', true]);
@@ -548,7 +550,7 @@ async function locateParaty(rows: unknown[]) {
   })!;
   return await locatePlaces(v.places, {
     match: () => Promise.resolve(rows as never),
-    geocoder: { city: () => Promise.resolve(PARATY), place: () => Promise.resolve(null), calls: () => 1 },
+    geocoder: { place: () => Promise.resolve(PARATY), calls: () => 3 },
   });
 }
 
@@ -564,8 +566,8 @@ Deno.test('BR-ROTA-006 item 2.h.ix (#1490): every place carries the candidates o
   assertEquals((a.candidates as unknown[])[0], candidate(1, 0.81), 'the nine keys of the contract, as sent');
   assertEquals((a.match as Record<string, unknown>).kind, 'poi');
   assertEquals(b.candidates, [candidate(4, 0.35)], 'an element without a uuid or a position is dropped');
-  assertEquals((b.match as Record<string, unknown>).kind, 'none', 'candidates alone are no match');
-  assertEquals((c.match as Record<string, unknown>).kind, 'none', 'a null attraction_id is no match');
+  assertEquals((b.match as Record<string, unknown>).kind, 'geocoded', 'candidates alone are no POI match: the point of Google stays');
+  assertEquals((c.match as Record<string, unknown>).kind, 'geocoded', 'a null attraction_id is no POI match');
   assertEquals(c.candidates, []);
 });
 
@@ -578,9 +580,9 @@ Deno.test('#1490: before the migration route_import_match sends no candidates, a
   assertEquals([readCandidates(undefined), readCandidates(null), readCandidates({})], [[], [], []]);
 });
 
-Deno.test('#1490: a failed route_import_match leaves every place with [] and goes on to the geocoder', async () => {
+Deno.test('#1490: a failed route_import_match leaves every place with [] and the point Google gave', async () => {
   const out = await locateParaty([]);
-  assertEquals(out.places.map((p) => [p.candidates, (p.match as Record<string, unknown>).kind]), [[[], 'none'], [[], 'none'], [[], 'none']]);
+  assertEquals(out.places.map((p) => [p.candidates, (p.match as Record<string, unknown>).kind]), [[[], 'geocoded'], [[], 'geocoded'], [[], 'geocoded']]);
 });
 
 // #1491: a route of Tuscany written by an agency of Brussels. The text names Brussels only as the departure.
@@ -617,7 +619,7 @@ type MatchInput = Parameters<MatchPois>[0][number];
 const insideBox = (b: { south: number; north: number; west: number; east: number }, lat: number, lng: number) =>
   lat >= b.south && lat <= b.north && lng >= b.west && lng <= b.east;
 
-function tuscanyLocate(trail: { cities: string[]; boxes: MatchInput[] }): PipelineDeps['locate'] {
+function tuscanyLocate(trail: { searches: string[]; boxes: MatchInput[] }): PipelineDeps['locate'] {
   return async (places) => {
     const out = await locatePlaces(places, {
       match: (rows) => {
@@ -627,12 +629,14 @@ function tuscanyLocate(trail: { cities: string[]; boxes: MatchInput[] }): Pipeli
           return poi ? [{ index: r.index, ...poi, score: 1, confirmed: true }] : [];
         }));
       },
+      // Google finds a monument it knows as a point, and else answers the city
       geocoder: {
-        city: ({ city }) => {
-          trail.cities.push(city);
+        place: ({ name, city }) => {
+          trail.searches.push(`${name}, ${city}`);
+          const known = ACERVO.find((a) => a.name === name);
+          if (known) return Promise.resolve({ lat: known.lat, lng: known.lng, label: name, precision: 'poi' as const, box: null });
           return Promise.resolve(CITY_HITS.find(([re]) => re.test(city))?.[1] ?? null);
         },
-        place: () => Promise.resolve(null),
         calls: () => 0,
       },
     });
@@ -642,9 +646,10 @@ function tuscanyLocate(trail: { cities: string[]; boxes: MatchInput[] }): Pipeli
 
 Deno.test('BR-ROTA-006 item 2.h.vii (#1491): a route of Florence imported by a partner of Brussels is searched in the box of Florence, and the Uffizi and the Ponte Vecchio match', async () => {
   const { deps, trail } = pipelineFakes({ raw: tuscanyRaw({ locality: 'Florence', admin_area: 'Toscane', country_code: 'it' }) });
-  const seen = { cities: [] as string[], boxes: [] as MatchInput[] };
+  const seen = { searches: [] as string[], boxes: [] as MatchInput[] };
   assertEquals(await runRouteImport(job({ kind: 'text', text: TUSCANY_TEXT }), { ...deps, locate: tuscanyLocate(seen) }), 'ready');
-  assertEquals(seen.cities, ['Florence', 'San Gimignano'], 'the cities come from the text; Brussels is never searched');
+  assertEquals(seen.searches, ['Galleria degli Uffizi, Florence', 'Ponte Vecchio, Florence', 'Duomo, Florence', 'Gelateria Dondoli, San Gimignano'],
+    'one search per place, with the city of the text; Brussels is never searched');
   const box = (i: number) => seen.boxes.find((r) => r.index === i)!;
   for (const i of [0, 1, 2]) {
     assert(insideBox(box(i), 43.7698, 11.2556), `place ${i} is searched around Florence`);
@@ -662,39 +667,67 @@ Deno.test('BR-ROTA-006 item 2.h.vii (#1491): a route of Florence imported by a p
 
 Deno.test('BR-ROTA-006 item 2.h.vii (#1491): with no city in the source a place gets no box and no position, never a city that is not in it', async () => {
   const { deps, trail } = pipelineFakes({ raw: tuscanyRaw(null) });
-  const seen = { cities: [] as string[], boxes: [] as MatchInput[] };
+  const seen = { searches: [] as string[], boxes: [] as MatchInput[] };
   assertEquals(await runRouteImport(job({ kind: 'text', text: TUSCANY_TEXT }), { ...deps, locate: tuscanyLocate(seen) }), 'ready');
-  assertEquals(seen.cities, ['San Gimignano']);
+  assertEquals(seen.searches, ['Gelateria Dondoli, San Gimignano']);
   assertEquals(seen.boxes.map((r) => r.index), [3]);
   const places = trail.finishes[0].result!.places as Array<Record<string, unknown>>;
   assertEquals(places.slice(0, 3).map((p) => [p.locality, (p.match as Record<string, unknown>).kind]), [[null, 'none'], [null, 'none'], [null, 'none']]);
 });
 
-Deno.test('#1479 §13.7: the city box sent to route_import_match is never over 1 degree per side nor empty', () => {
+Deno.test('#1479 §13.7: the box sent to route_import_match is never over 1 degree per side, nor under the point with its least half side', () => {
   const big = matchBox({ ...PARATY, box: { south: -25, north: -20, west: -48, east: -42 } });
   assert(big.north - big.south <= 1 && big.east - big.west <= 1);
   const point = matchBox({ ...PARATY, box: null });
-  assert(point.north > point.south && point.east > point.west);
+  assertEquals([point.south, point.west, point.north, point.east], [PARATY.lat - POINT_BOX_HALF_DEG, PARATY.lng - POINT_BOX_HALF_DEG, PARATY.lat + POINT_BOX_HALF_DEG, PARATY.lng + POINT_BOX_HALF_DEG]);
+  const monument = matchBox({ ...PARATY, box: { south: -23.219, north: -23.2166, west: -44.7143, east: -44.7119 } });
+  assertEquals(monument, point, 'the viewport of a monument is widened to the point box');
+  const { south, west, north, east } = PARATY.box;
+  assertEquals(matchBox(PARATY), { south, west, north, east }, 'a city viewport is kept as it came');
 });
 
 // #1479, measured in production 2026-12-08: Nominatim refuses (403) every request from the Supabase Edge, and no
-// imported place ever got a position. Google Places API (New), Text Search, finds the place now (decision of the
-// operator, 2026-12-08). The fake answers like the real one: a city as `locality` with its viewport, a monument as
-// `tourist_attraction`, and nothing for a name it does not know.
+// imported place ever got a position. Google Places API (New), Text Search, finds the place now, one billed search
+// per place and none for a city (operator, 2026-12-08). The fake answers like the real one: a monument as
+// `tourist_attraction`, a city as `locality` with its viewport, and nothing for a name it does not know.
 const LUX_TEXT = [
   'Luxemburgo em um dia.',
   'Casemates du Bock: chegue cedo, antes dos grupos.',
   'Palais Grand-Ducal: veja a troca da guarda.',
   'Cidade Alta: suba a pé pelo Chemin de la Corniche.',
 ].join('\n');
+const luxPlace = (name: string, author_text: string, locality = 'Luxembourg City', country_code = 'lu') =>
+  ({ name, locality, country_code, author_text, point_type: 'attraction', evidence: 'text' });
 const luxRaw = () => ({
   title: 'Luxemburgo em um dia', text_language: 'pt-br', transcript: null, on_screen_text: null,
   area: { locality: 'Luxembourg City', admin_area: null, country_code: 'lu' },
   places: [
-    { name: 'Casemates du Bock', locality: 'Luxembourg City', country_code: 'lu', author_text: 'chegue cedo, antes dos grupos.', point_type: 'attraction', evidence: 'text' },
-    { name: 'Palais Grand-Ducal', locality: 'Luxembourg City', country_code: 'lu', author_text: 'veja a troca da guarda.', point_type: 'attraction', evidence: 'text' },
-    { name: 'Cidade Alta', locality: 'Luxembourg City', country_code: 'lu', author_text: 'suba a pé pelo Chemin de la Corniche.', point_type: 'attraction', evidence: 'text' },
+    luxPlace('Casemates du Bock', 'chegue cedo, antes dos grupos.'),
+    luxPlace('Palais Grand-Ducal', 'veja a troca da guarda.'),
+    luxPlace('Cidade Alta', 'suba a pé pelo Chemin de la Corniche.'),
   ],
+});
+// The route of the operator's test, 2026-12-08: ten places, the city itself, the country by its Portuguese name, and
+// a neighbour country the model wrote as its own city.
+const LUX13_PLACES: Array<[string, string, string?, string?]> = [
+  ['Casemates du Bock', 'chegue cedo, antes dos grupos.'],
+  ['Palais Grand-Ducal', 'veja a troca da guarda.'],
+  ['Cidade Alta', 'suba a pé pelo Chemin de la Corniche.'],
+  ['Pont Adolphe', 'a melhor foto do vale.'],
+  ['Cathédrale Notre-Dame', 'entrada livre.'],
+  ['Place Guillaume II', 'feira aos sábados.'],
+  ['Chemin de la Corniche', 'o balcão mais bonito da Europa.'],
+  ['Grund', 'desça de elevador.'],
+  ['Musée National', 'fecha às segundas.'],
+  ['Philharmonie', 'veja a agenda antes.'],
+  ['Luxembourg City', 'comece pelo centro.'],
+  ['Luxemburgo', 'o país inteiro cabe num fim de semana.', 'Luxemburgo'],
+  ['Alemanha', 'a fronteira fica a meia hora.', 'Alemanha', 'de'],
+];
+const LUX13_TEXT = ['Luxemburgo em um dia.', ...LUX13_PLACES.map(([n, t]) => `${n}: ${t}`)].join('\n');
+const lux13Raw = () => ({
+  ...luxRaw(),
+  places: LUX13_PLACES.map(([n, t, locality, cc]) => luxPlace(n, t, locality, cc)),
 });
 const TEST_KEY = 'test-google-places-key';
 const LUX_CITY = {
@@ -711,13 +744,16 @@ const LUX_POIS: Record<string, Record<string, unknown>> = {
   'Palais Grand-Ducal': {
     id: 'ChIJpalais', displayName: { text: 'Palais Grand-Ducal' }, formattedAddress: '17 Rue du Marché-aux-Herbes, 1728 Luxembourg',
     location: { latitude: 49.6105, longitude: 6.1324 }, types: ['tourist_attraction', 'point_of_interest', 'establishment'],
+    viewport: { low: { latitude: 49.6092, longitude: 6.1311 }, high: { latitude: 49.6118, longitude: 6.1337 } },
   },
 };
+// the POI of the Tuggi for the palace, a few metres from the point of Google
+const TUGGI_PALAIS = { attraction_id: '1f0d0000-0000-4000-8000-000000001479', name: 'Palácio Grão-Ducal', lat: 49.6103, lng: 6.1318 };
 
 interface GoogleAsk { url: string; headers: Headers; body: Record<string, unknown> }
 
 /** A Places Text Search that answers like the real one, or refuses everything with `status` and `reason`. */
-function luxGoogle(opts: { cityFound: boolean; status?: number; reason?: string }) {
+function luxGoogle(opts: { status?: number; reason?: string } = {}) {
   const asks: GoogleAsk[] = [];
   const fetchFn = ((url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
@@ -727,17 +763,23 @@ function luxGoogle(opts: { cityFound: boolean; status?: number; reason?: string 
       return Promise.resolve(Response.json({ error: { code: opts.status, message: 'Places API (New) has not been used', status: 'PERMISSION_DENIED', details } }, { status: opts.status }));
     }
     const q = String(body.textQuery);
-    if (q === 'Luxembourg City') return Promise.resolve(Response.json(opts.cityFound ? { places: [LUX_CITY] } : {}));
+    if (/^(Luxembourg City|Luxemburgo|Alemanha)(, |$)/.test(q)) return Promise.resolve(Response.json({ places: [LUX_CITY] }));
     const poi = Object.entries(LUX_POIS).find(([name]) => q === `${name}, Luxembourg City`);
     return Promise.resolve(Response.json(poi ? { places: [poi[1]] } : {}));
   }) as typeof fetch;
   return { fetchFn, asks };
 }
 
+/** `route_import_match` over the acervo: a POI that can be a stop inside the box of a place, by its name in Google. */
+const luxMatch = (rows: MatchInput[]) =>
+  rows.flatMap((r) => (r.name === 'Palais Grand-Ducal' && insideBox(r, TUGGI_PALAIS.lat, TUGGI_PALAIS.lng)
+    ? [{ index: r.index, ...TUGGI_PALAIS, score: 0.92, confirmed: true }]
+    : []));
+
 function luxLocate(
   fetchFn: typeof fetch,
-  trail: { boxes: MatchInput[]; logs: string[] },
-  opts: { apiKey?: string; deadlineMs?: number } = {},
+  trail: { boxes: MatchInput[]; logs: string[]; matchCalls?: number },
+  opts: { apiKey?: string; deadlineMs?: number; match?: (rows: MatchInput[]) => MatchRow[] } = {},
 ): PipelineDeps['locate'] {
   const now = Date.parse('2026-12-08T10:00:00Z');
   return async (places) => {
@@ -751,8 +793,9 @@ function luxLocate(
     const out = await locatePlaces(places, {
       geocoder,
       match: (rows) => {
+        trail.matchCalls = (trail.matchCalls ?? 0) + 1;
         trail.boxes.push(...rows);
-        return Promise.resolve([]);
+        return Promise.resolve(opts.match ? opts.match(rows) : []);
       },
     });
     return { ...out, geocodeCalls: geocoder.calls(), geocodeOutcomes: geocoder.outcomes() };
@@ -762,51 +805,76 @@ function luxLocate(
 const matchesOf = (trail: { finishes: FinishArgs[] }) =>
   (trail.finishes[0].result!.places as Array<Record<string, unknown>>).map((p) => p.match as Record<string, unknown>);
 
-Deno.test('BR-ROTA-006 item 2.h.vii (#1479): Google finds Luxembourg City by its viewport, the places go to route_import_match in that box, and a monument becomes a geocoded point of poi precision', async () => {
+Deno.test('BR-ROTA-006 item 2.h.vii (#1479): each place is one Google search by name and city in its country, with no search for the city, and a monument becomes a geocoded point of poi precision', async () => {
   const { deps, trail } = pipelineFakes({ raw: luxRaw() });
-  const google = luxGoogle({ cityFound: true });
+  const google = luxGoogle();
   const seen = { boxes: [] as MatchInput[], logs: trail.logs };
   assertEquals(await runRouteImport(job({ kind: 'text', text: LUX_TEXT }), { ...deps, locate: luxLocate(google.fetchFn, seen) }), 'ready');
-  assertEquals(google.asks[0].body, { textQuery: 'Luxembourg City', regionCode: 'LU', pageSize: 1 }, 'one search for the city, as written');
-  const box = matchBox({ lat: 49.6112768, lng: 6.129799, label: null, precision: 'city', box: { south: 49.5609875, west: 6.06917, north: 49.6548682, east: 6.2036491 } });
-  assertEquals(seen.boxes.map((r) => r.index), [0, 1, 2], 'every place goes to route_import_match');
-  for (const b of seen.boxes) assertEquals([b.south, b.west, b.north, b.east], [box.south, box.west, box.north, box.east]);
-  const placeAsks = google.asks.slice(1).map((a) => a.body);
-  assertEquals(placeAsks.map((b) => b.textQuery), ['Casemates du Bock, Luxembourg City', 'Palais Grand-Ducal, Luxembourg City', 'Cidade Alta, Luxembourg City']);
-  for (const b of placeAsks) {
-    assertEquals(b.locationBias, { rectangle: { low: { latitude: box.south, longitude: box.west }, high: { latitude: box.north, longitude: box.east } } });
-    assertEquals([b.regionCode, b.pageSize], ['LU', 1]);
-  }
+  assertEquals(google.asks.map((a) => a.body), [
+    { textQuery: 'Casemates du Bock, Luxembourg City', regionCode: 'LU', pageSize: 1 },
+    { textQuery: 'Palais Grand-Ducal, Luxembourg City', regionCode: 'LU', pageSize: 1 },
+    { textQuery: 'Cidade Alta, Luxembourg City', regionCode: 'LU', pageSize: 1 },
+  ], 'no city search, no location bias');
+  assertEquals(seen.boxes.map((r) => r.index), [0, 1], 'only the places Google found go to route_import_match');
+  const casemates = matchBox({ lat: 49.6116, lng: 6.1372, label: null, precision: 'poi', box: null });
+  assertEquals(seen.boxes[0], { index: 0, name: 'Casemates du Bock', ...casemates }, 'the box is around the point Google gave');
   const m = matchesOf(trail);
   assertEquals(m[0], {
     kind: 'geocoded', lat: 49.6116, lng: 6.1372, precision: 'poi', provider: 'google',
     label: 'Montée de Clausen, 1343 Luxembourg', confirmed: true,
   });
   assertEquals(m.map((x) => [x.kind, x.precision, x.confirmed]), [['geocoded', 'poi', true], ['geocoded', 'poi', true], ['none', undefined, undefined]]);
-  assertEquals(trail.finishes[0].geocodeCalls, 4);
+  assertEquals(trail.finishes[0].geocodeCalls, 3);
   const ready = trail.logs.find((l) => l.includes('outcome=ready'))!;
-  assert(ready.includes('geo=hit:3,empty:1,skip_no_key:0,skip_deadline:0,http_error:0,fetch_error:0'), ready);
+  assert(ready.includes('geo=hit:2,empty:1,skip_no_key:0,skip_deadline:0,http_error:0,fetch_error:0,skipped_area:0'), ready);
 });
 
-Deno.test('BR-ROTA-006 item 2.h.vii (#1479): a city Google does not find leaves its places with no box, and each is searched by name and city in the country, with no location bias', async () => {
+Deno.test('BR-ROTA-006 item 2.h.vii (#1479): Luxembourg with 13 places costs at most 10 Google searches, the city and the countries are never searched, and route_import_match runs once', async () => {
+  const { deps, trail } = pipelineFakes({ raw: lux13Raw() });
+  const google = luxGoogle();
+  const seen = { boxes: [] as MatchInput[], logs: trail.logs, matchCalls: 0 };
+  assertEquals(await runRouteImport(job({ kind: 'text', text: LUX13_TEXT }), { ...deps, locate: luxLocate(google.fetchFn, seen, { match: luxMatch }) }), 'ready');
+  assert(google.asks.length <= 10, `${google.asks.length} searches`);
+  assertEquals(google.asks.map((a) => a.body.textQuery), LUX13_PLACES.slice(0, 10).map(([n]) => `${n}, Luxembourg City`));
+  assert(!google.asks.some((a) => /^(Luxembourg City|Luxemburgo|Alemanha)(,|$)/.test(String(a.body.textQuery))), 'no city nor country searched');
+  assertEquals(seen.matchCalls, 1, 'one route_import_match for every place found');
+  const places = trail.finishes[0].result!.places as Array<Record<string, unknown>>;
+  const m = places.map((p) => p.match as Record<string, unknown>);
+  assertEquals(m.slice(10), [{ kind: 'none' }, { kind: 'none' }, { kind: 'none' }], 'the city and the countries stay in the panel for the author to drop');
+  assertEquals(places.slice(10).map((p) => p.candidates), [[], [], []]);
+  assertEquals(trail.finishes[0].geocodeCalls, 10);
+  const ready = trail.logs.find((l) => l.includes('outcome=ready'))!;
+  assert(ready.includes('geo=hit:2,empty:8,skip_no_key:0,skip_deadline:0,http_error:0,fetch_error:0,skipped_area:3'), ready);
+});
+
+Deno.test('BR-ROTA-006 item 2.h.vii (#1479): a place Google found and the Tuggi has inside its box is the POI of the Tuggi, at the position of the Tuggi', async () => {
   const { deps, trail } = pipelineFakes({ raw: luxRaw() });
-  const google = luxGoogle({ cityFound: false });
-  const seen = { boxes: [] as MatchInput[], logs: trail.logs };
-  assertEquals(await runRouteImport(job({ kind: 'text', text: LUX_TEXT }), { ...deps, locate: luxLocate(google.fetchFn, seen) }), 'ready');
-  assertEquals(seen.boxes, [], 'no box, so nothing for route_import_match');
-  const placeAsks = google.asks.slice(1).map((a) => a.body);
-  assertEquals(placeAsks.map((b) => [b.textQuery, b.regionCode]), [
-    ['Casemates du Bock, Luxembourg City', 'LU'], ['Palais Grand-Ducal, Luxembourg City', 'LU'], ['Cidade Alta, Luxembourg City', 'LU'],
-  ]);
-  assert(placeAsks.every((b) => !('locationBias' in b)), 'the country biases the search, not a box');
-  assertEquals(matchesOf(trail).map((x) => [x.kind, x.precision, x.confirmed]), [['geocoded', 'poi', true], ['geocoded', 'poi', true], ['none', undefined, undefined]]);
+  const google = luxGoogle();
+  const seen = { boxes: [] as MatchInput[], logs: trail.logs, matchCalls: 0 };
+  assertEquals(await runRouteImport(job({ kind: 'text', text: LUX_TEXT }), { ...deps, locate: luxLocate(google.fetchFn, seen, { match: luxMatch }) }), 'ready');
+  const palais = seen.boxes.find((r) => r.index === 1)!;
+  assert(insideBox(palais, 49.6105, 6.1324) && insideBox(palais, TUGGI_PALAIS.lat, TUGGI_PALAIS.lng), 'the box holds the point of Google and the POI of the Tuggi');
+  assert(palais.north - palais.south >= 2 * POINT_BOX_HALF_DEG - 1e-9, 'the viewport of the palace is widened to the point box');
+  const m = matchesOf(trail);
+  assertEquals(m[1], {
+    kind: 'poi', attraction_id: TUGGI_PALAIS.attraction_id, name: TUGGI_PALAIS.name,
+    lat: TUGGI_PALAIS.lat, lng: TUGGI_PALAIS.lng, score: 0.92, confirmed: true,
+  });
+  assertEquals([m[0].kind, m[2].kind], ['geocoded', 'none']);
+});
+
+Deno.test('BR-ROTA-006 item 2.h.vii (#1479): a place named as its own city or region is not searched; a different name, or a city in another language, still is', () => {
+  const at = (name: string, locality: string | null, admin_area: string | null = null) => isOwnArea({ name, locality, admin_area });
+  assertEquals(
+    [at('Paris', 'Paris'), at('PARIS', 'paris'), at('São Paulo', 'Sao Paulo'), at('Luxembourg-City', 'Luxembourg City'), at('Toscana', 'Firenze', 'Toscana')],
+    [true, true, true, true, true],
+  );
+  assertEquals([at('Museu de Paris', 'Paris'), at('Bruxelas', 'Brussels'), at('Alemanha', null)], [false, false, false],
+    'only an equal folded name counts; no list of countries is guessed');
 });
 
 Deno.test('BR-ROTA-006 item 2.h.vii (#1479): a Google result of type locality is a point of city precision and is never confirmed', async () => {
-  const fetchFn = ((_url: string, init: RequestInit) => {
-    const q = String(JSON.parse(String(init.body)).textQuery);
-    return Promise.resolve(Response.json(q === 'Luxembourg City' ? {} : { places: [LUX_CITY] }));
-  }) as typeof fetch;
+  const fetchFn = (() => Promise.resolve(Response.json({ places: [LUX_CITY] }))) as typeof fetch;
   const { deps, trail } = pipelineFakes({ raw: luxRaw() });
   const seen = { boxes: [] as MatchInput[], logs: trail.logs };
   assertEquals(await runRouteImport(job({ kind: 'text', text: LUX_TEXT }), { ...deps, locate: luxLocate(fetchFn, seen) }), 'ready');
@@ -836,29 +904,28 @@ Deno.test('BR-ROTA-006 item 2.h.vii (#1479): the types of a Google place map to 
   );
 });
 
-Deno.test('#1479: a request Google refuses is logged with its status, the kind of search and the reason, never the text, and the place stays with no position', async () => {
+Deno.test('#1479: a request Google refuses is logged with its status and the reason, never the text, and the place stays with no position', async () => {
   const { deps, trail } = pipelineFakes({ raw: luxRaw() });
-  const google = luxGoogle({ cityFound: true, status: 403, reason: 'SERVICE_DISABLED' });
+  const google = luxGoogle({ status: 403, reason: 'SERVICE_DISABLED' });
   const seen = { boxes: [] as MatchInput[], logs: trail.logs };
   assertEquals(await runRouteImport(job({ kind: 'text', text: LUX_TEXT }), { ...deps, locate: luxLocate(google.fetchFn, seen) }), 'ready');
   assertEquals(trail.logs.filter((l) => l.startsWith('geocode_http')), [
-    'geocode_http status=403 kind=city reason=SERVICE_DISABLED',
-    'geocode_http status=403 kind=place_country reason=SERVICE_DISABLED',
-    'geocode_http status=403 kind=place_country reason=SERVICE_DISABLED',
-    'geocode_http status=403 kind=place_country reason=SERVICE_DISABLED',
+    'geocode_http status=403 reason=SERVICE_DISABLED',
+    'geocode_http status=403 reason=SERVICE_DISABLED',
+    'geocode_http status=403 reason=SERVICE_DISABLED',
   ]);
   assert(!trail.logs.some((l) => /casemates|palais|luxembourg|has not been used/i.test(l)), 'no place, city nor message of the provider in the log');
   assertEquals(matchesOf(trail).map((x) => x.kind), ['none', 'none', 'none']);
   const ready = trail.logs.find((l) => l.includes('outcome=ready'))!;
-  assert(ready.includes('hit:0,empty:0,skip_no_key:0,skip_deadline:0,http_error:4,fetch_error:0'), ready);
+  assert(ready.includes('hit:0,empty:0,skip_no_key:0,skip_deadline:0,http_error:3,fetch_error:0'), ready);
 });
 
 Deno.test('#1479: the key goes in the X-Goog-Api-Key header and never in the URL nor in a log, with the field mask of Text Search Pro', async () => {
   const { deps, trail } = pipelineFakes({ raw: luxRaw() });
-  const google = luxGoogle({ cityFound: true });
+  const google = luxGoogle();
   const seen = { boxes: [] as MatchInput[], logs: trail.logs };
   assertEquals(await runRouteImport(job({ kind: 'text', text: LUX_TEXT }), { ...deps, locate: luxLocate(google.fetchFn, seen) }), 'ready');
-  assertEquals(google.asks.length, 4);
+  assertEquals(google.asks.length, 3);
   for (const a of google.asks) {
     assertEquals(a.url, PLACES_SEARCH_TEXT);
     assert(!a.url.includes(TEST_KEY) && !a.url.includes('?'), 'no key nor query string in the URL');
@@ -881,9 +948,9 @@ Deno.test('#1479: nothing of Google is written to core.geocode_search_cache, and
 Deno.test('#1479: no key, a thrown request and a spent budget are told apart in the count, and none of them breaks the import', async () => {
   const thrower = (() => Promise.reject(new TypeError('network'))) as typeof fetch;
   for (const [opts, fetchFn, expected] of [
-    [{ apiKey: '' }, luxGoogle({ cityFound: true }).fetchFn, 'hit:0,empty:0,skip_no_key:4,skip_deadline:0,http_error:0,fetch_error:0'],
-    [{}, thrower, 'hit:0,empty:0,skip_no_key:0,skip_deadline:0,http_error:0,fetch_error:4'],
-    [{ deadlineMs: 0 }, luxGoogle({ cityFound: true }).fetchFn, 'hit:0,empty:0,skip_no_key:0,skip_deadline:4,http_error:0,fetch_error:0'],
+    [{ apiKey: '' }, luxGoogle().fetchFn, 'hit:0,empty:0,skip_no_key:3,skip_deadline:0,http_error:0,fetch_error:0'],
+    [{}, thrower, 'hit:0,empty:0,skip_no_key:0,skip_deadline:0,http_error:0,fetch_error:3'],
+    [{ deadlineMs: 0 }, luxGoogle().fetchFn, 'hit:0,empty:0,skip_no_key:0,skip_deadline:3,http_error:0,fetch_error:0'],
   ] as const) {
     const { deps, trail } = pipelineFakes({ raw: luxRaw() });
     const seen = { boxes: [] as MatchInput[], logs: trail.logs };
