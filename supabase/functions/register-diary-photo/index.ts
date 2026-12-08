@@ -34,6 +34,7 @@
 // `drive.add_route_draft_photo_as` (db-tuggiApp 20261203100000). Before that last one, a draft body
 // gets 503 (the RPC does not exist) and nothing is written; the two app bodies are unchanged.
 
+import { corsHeaders } from '../_shared/cors.ts';
 import { createAdminClient } from '../_shared/supabase-client.ts';
 import { isOwnMachineKey } from '../_shared/auth-middleware.ts';
 import { VIEW_AS_HEADER, viewAsUserId } from '../_shared/view-as.ts';
@@ -51,7 +52,7 @@ import { isNotFound } from '../_shared/photo-screening.ts';
 const FUNCTION_NAME = 'register-diary-photo';
 
 const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
 const VISION_API_KEY = Deno.env.get('GOOGLE_VISION_API_KEY') ?? '';
 
@@ -67,6 +68,8 @@ function coverResult(data: unknown, error: { code?: unknown } | null): RegisterC
 }
 
 Deno.serve(async (req) => {
+  // The partner portal calls from the browser (#1492): the preflight needs an answer.
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' });
 
   const db = createAdminClient();
