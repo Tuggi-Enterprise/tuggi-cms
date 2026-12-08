@@ -114,7 +114,7 @@ Deno.serve(async (req) => {
         { db: sliceDb, drive, send, log: (line) => console.log(`[${requestId}] ${line}`) },
         suggestionId,
       );
-      // #1495: an approved category has no variant yet (`no_copy`), 409 like a suggestion not decided
+      // #1495, #1496: an approved category or name without its variant (`no_copy`), 409 like a suggestion not decided
       const status = outcome === 'not_found' ? 404 : outcome === 'not_decided' || outcome === 'no_copy' ? 409 : 200;
       return new Response(JSON.stringify({ outcome }), {
         status, headers: { ...corsHeaders, 'Content-Type': 'application/json' },

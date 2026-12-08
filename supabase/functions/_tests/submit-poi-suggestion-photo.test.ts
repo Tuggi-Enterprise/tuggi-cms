@@ -20,6 +20,7 @@ import {
 import { findPhotoMetadataProblem } from '../_shared/photo-metadata.ts';
 import { parseSafeSearchResponse } from '../_shared/photo-moderation.ts';
 import { RATE_LIMIT_CONFIG } from '../_shared/rate-limiter.ts';
+import { loadHandler, network, request, scenario } from './harness.ts';
 
 const USER = '11111111-2222-4333-8444-555555555555';
 const OTHER = '99999999-2222-4333-8444-555555555555';
@@ -225,4 +226,113 @@ Deno.test('the server metadata check agrees with the app twin on the shared fixt
 Deno.test('the function has its own rate limit', () => {
   const limit = RATE_LIMIT_CONFIG['submit-poi-suggestion-photo'];
   assert(limit && limit.maxRequests > 0 && limit.windowSeconds > 0);
+});
+
+// ── #1496: the photo of an edit of the list of places of the portal ──────────
+
+const EDIT = '66666666-7777-4888-8999-aaaaaaaaaaaa';
+
+/** The submit fake records what reaches `drive.submit_poi_suggestion_photo_as` besides the user. */
+function placesFakes(rpcError?: string) {
+  const seen: Array<{ uid: string; origin: string; editId: string | null }> = [];
+  const { deps } = fakes(rpcError === undefined ? {} : { rpcError });
+  const submit = deps.submit;
+  deps.submit = async (uid, photo, at) => {
+    const p = photo as { origin: string; editId: string | null };
+    seen.push({ uid, origin: p.origin, editId: p.editId });
+    return submit(uid, photo, at);
+  };
+  return { deps, seen };
+}
+
+Deno.test('BR-ROTA-010 item 11 (#1496): origin places with its editId registers under the token user, never the body user', async () => {
+  const { deps, seen } = placesFakes();
+  const res = await handlePoiSuggestionPhoto(body({ origin: 'places', editId: EDIT, userId: OTHER, p_user_id: OTHER }), USER, deps);
+  assertEquals(res.status, 200);
+  assertEquals(seen, [{ uid: USER, origin: 'places', editId: EDIT }]);
+});
+
+Deno.test('BR-ROTA-010 item 2.b (#1496): without origin the photo is the app\'s, with no edit', async () => {
+  const { deps, seen } = placesFakes();
+  assertEquals((await handlePoiSuggestionPhoto(body(), USER, deps)).status, 200);
+  assertEquals(seen, [{ uid: USER, origin: 'app', editId: null }]);
+});
+
+Deno.test('BR-ROTA-010 item 11 (#1496): places without editId, an editId out of shape, an editId on the app, or another origin is 400 and nothing is read', async () => {
+  const { deps, seen } = placesFakes();
+  for (const over of [
+    { origin: 'places' },
+    { origin: 'places', editId: null },
+    { origin: 'places', editId: 'not-a-uuid' },
+    { origin: 'app', editId: EDIT },
+    { editId: EDIT },
+    { origin: 'route' },
+    { origin: 'PLACES', editId: EDIT },
+  ]) {
+    const res = await handlePoiSuggestionPhoto(body(over), USER, deps);
+    assertEquals(res.status, 400, JSON.stringify(over));
+    assertEquals(res.body, { error: 'invalid_body' });
+  }
+  assertEquals(seen, []);
+});
+
+Deno.test('BR-ROTA-009 item 8.b, BR-ROTA-010 item 11 (#1496): TGQ11 is 403 and a fourth photo of one edit (TGQ13) is 409, both with the code', async () => {
+  const forbidden = await handlePoiSuggestionPhoto(body({ origin: 'places', editId: EDIT }), USER, placesFakes('TGQ11').deps);
+  assertEquals([forbidden.status, forbidden.body], [403, { error: 'rpc_refused', code: 'TGQ11' }]);
+  const fourth = await handlePoiSuggestionPhoto(body({ origin: 'places', editId: EDIT }), USER, placesFakes('TGQ13').deps);
+  assertEquals([fourth.status, fourth.body], [409, { error: 'rpc_refused', code: 'TGQ13' }]);
+});
+
+// ── #1496: the handler, as the portal calls it from the browser ───────────────
+
+Deno.env.set('GOOGLE_VISION_API_KEY', 'test-vision-key');
+const handler = await loadHandler('submit-poi-suggestion-photo');
+
+function setUpHandler() {
+  const trail: { rpcArgs: Record<string, unknown> | null } = { rpcArgs: null };
+  scenario.user = { id: USER, is_anonymous: false };
+  scenario.rpcs = {
+    submit_poi_suggestion_photo_as: (args) => {
+      trail.rpcArgs = args ?? null;
+      return { data: [{ suggestion_id: SUGGESTION, status: 'pending', created: true }], error: null };
+    },
+  };
+  scenario.storage = {
+    download: () => ({ data: new Blob([CLEAN_PHOTO]), error: null }),
+    remove: () => ({ data: [], error: null }),
+  };
+  network.reply = () => new Response(JSON.stringify(SAFE), { status: 200 });
+  return trail;
+}
+
+Deno.test('BR-ROTA-010 item 11 (#1496): the portal preflight is answered with CORS, and every answer carries it', async () => {
+  const preflight = await handler(new Request('http://edge.test/fn', { method: 'OPTIONS' }));
+  assertEquals(preflight.status, 200);
+  assertEquals(preflight.headers.get('access-control-allow-origin'), '*');
+  await preflight.body?.cancel();
+  setUpHandler();
+  const res = await handler(request(body({ origin: 'places' })));
+  assertEquals(res.status, 400);
+  assertEquals(res.headers.get('access-control-allow-origin'), '*');
+  await res.body?.cancel();
+});
+
+Deno.test('BR-ROTA-010 item 11 (#1496): p_user_id is the JWT user, never the body\'s; origin and edit reach the RPC', async () => {
+  const trail = setUpHandler();
+  const res = await handler(request(body({ origin: 'places', editId: EDIT, userId: OTHER, p_user_id: OTHER })));
+  assertEquals(res.status, 200, JSON.stringify(await res.clone().json()));
+  await res.body?.cancel();
+  assertEquals(trail.rpcArgs?.p_user_id, USER);
+  assertEquals([trail.rpcArgs?.p_origin, trail.rpcArgs?.p_edit_id], ['places', EDIT]);
+});
+
+Deno.test('#1496: our own machine key is no user and gets 401, nothing registered', async () => {
+  const trail = setUpHandler();
+  const base = request(body({ origin: 'places', editId: EDIT }));
+  const headers = new Headers(base.headers);
+  headers.set('authorization', 'Bearer test-service-role-key');
+  const res = await handler(new Request(base.url, { method: 'POST', headers, body: JSON.stringify(body({ origin: 'places', editId: EDIT })) }));
+  assertEquals(res.status, 401);
+  await res.body?.cancel();
+  assertEquals(trail.rpcArgs, null);
 });

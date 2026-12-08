@@ -204,3 +204,27 @@ Deno.test('BR-ROTA-010 item 4.d (#1495, notificacoes §22): an approved category
   assertEquals(await runPoiSuggestionPush(refused.deps, SUGGESTION), 'sent');
   assertEquals(notification(refused.sends[0]).data.type, 'poi_suggestion_rejected');
 });
+
+// ── #1496: the name suggested from the list of places of the portal ──────────
+
+Deno.test('BR-ROTA-010 items 6 and 11.b (#1496): an approved name without the approved_name variant answers no_copy, sends nothing and writes no Correio row', async () => {
+  const { deps, sends, inserts, logs } = run(rowsOf('approved', 'name'));
+  assertEquals(await runPoiSuggestionPush(deps, SUGGESTION), 'no_copy');
+  assertEquals([sends.length, inserts.length], [0, 0]);
+  assert(logs.some((l) => l.includes('no_copy')), logs.join('\n'));
+  assertEquals(poiSuggestionPiece('approved', 'name'), 'approved_name');
+});
+
+Deno.test('BR-ROTA-010 item 6 (#1496): with approved_name in the campaign, an approved name goes out with that variant, never another kind\'s', async () => {
+  const texts = { ...TEXTS, approved_name: { pt: forms('Seu nome foi aprovado', '{{name}} agora aparece com o nome que você enviou.') } };
+  const { deps, sends } = run(rowsOf('approved', 'name'), bundleAnswer(bundleOf('poi_suggestion', texts)));
+  assertEquals(await runPoiSuggestionPush(deps, SUGGESTION), 'sent');
+  assertEquals(sends[0].campaign, { campaign_id: CAMPAIGN_ID, variant: 'approved_name', language: 'pt' });
+  assertEquals(notification(sends[0]).data, { type: 'poi_suggestion_approved', deeplink: `tuggi://poi?id=${POI}` });
+});
+
+Deno.test('BR-ROTA-010 items 6 and 11.b (#1496): a refused name is the generic refusal, as the app\'s', async () => {
+  const { deps, sends } = run(rowsOf('rejected', 'name'));
+  assertEquals(await runPoiSuggestionPush(deps, SUGGESTION), 'sent');
+  assertEquals(sends[0].campaign, { campaign_id: CAMPAIGN_ID, variant: 'rejected', language: 'pt' });
+});

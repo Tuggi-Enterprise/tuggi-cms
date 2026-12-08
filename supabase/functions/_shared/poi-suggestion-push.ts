@@ -49,20 +49,32 @@ export const POI_SUGGESTION_TYPE = {
   rejected: 'poi_suggestion_rejected',
 } as const;
 
-/** `core.poi_suggestions.kind`; `category` since db-tuggiApp 20261208120000 (#1495, BR-ROTA-010 item 2.d). */
-export type PoiSuggestionKind = 'text' | 'photo' | 'attributes' | 'category';
+/**
+ * `core.poi_suggestions.kind`; `category` since db-tuggiApp 20261208120000 (#1495, BR-ROTA-010 item
+ * 2.d); `name` since 20261208160000 (#1496, item 2.e), only from the list of places of the portal.
+ */
+export type PoiSuggestionKind = 'text' | 'photo' | 'attributes' | 'category' | 'name';
 
 /**
  * The four variants of the campaign (copy, "Push ao autor"): the approval says what was gained, by
  * kind; the refusal is one, without the reason. "O que tem no local" is `facts` in the copy.
  */
-export type PoiSuggestionPiece = 'approved_text' | 'approved_photo' | 'approved_facts' | 'rejected';
+export type PoiSuggestionPiece = 'approved_text' | 'approved_photo' | 'approved_facts' | 'approved_name' | 'rejected';
 
 export function poiSuggestionPiece(decision: 'approved' | 'rejected', kind: PoiSuggestionKind): PoiSuggestionPiece | null {
   if (decision === 'rejected') return 'rejected';
   // #1495 (notificacoes.md §22): an approved category has no variant until the copy writes one
   if (kind === 'category') return null;
   return kind === 'attributes' ? 'approved_facts' : `approved_${kind}`;
+}
+
+/**
+ * #1496: `approved_name` enters the campaign by a later migration of the `data`. Until the bundle
+ * carries it, an approved name answers `no_copy` (409) like an approved category: never another
+ * variant's text, which would tell the author something else was approved.
+ */
+export function pieceMissingFromBundle(piece: PoiSuggestionPiece, bundle: PushCampaignBundle): boolean {
+  return piece === 'approved_name' && !bundle.texts[piece];
 }
 
 /**
@@ -125,7 +137,7 @@ export type PoiSuggestionRead =
   | { ok: true; facts: PoiSuggestionFacts }
   | { ok: false; reason: 'not_found' | 'not_decided' | 'no_copy' | 'read_failed'; code?: string };
 
-const KINDS: ReadonlySet<string> = new Set(['text', 'photo', 'attributes', 'category']);
+const KINDS: ReadonlySet<string> = new Set(['text', 'photo', 'attributes', 'category', 'name']);
 
 /** Reads the suggestion, its POI name and the author's language, past RLS. */
 export async function readPoiSuggestionFacts(db: RouteRevisionDb, suggestionId: string): Promise<PoiSuggestionRead> {
@@ -199,6 +211,11 @@ export async function runPoiSuggestionPush(deps: PoiSuggestionDeps, suggestionId
   if (!campaign.ok) {
     deps.log(`[push-campaign] ${POI_SUGGESTION_PUSH_KIND} not sent: ${campaign.reason}${campaign.code ? ` code=${campaign.code}` : ''}`);
     return campaign.reason;
+  }
+  const piece = poiSuggestionPiece(read.facts.decision, read.facts.kind);
+  if (piece && pieceMissingFromBundle(piece, campaign.bundle)) {
+    deps.log(`[${TAG}] not sent: no_copy`);
+    return 'no_copy';
   }
   const built = poiSuggestionSendBody(read.facts, campaign.bundle);
   if ('skip' in built) {

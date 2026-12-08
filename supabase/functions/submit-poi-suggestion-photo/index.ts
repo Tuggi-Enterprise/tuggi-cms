@@ -10,8 +10,10 @@
 // answers are in `_shared/poi-suggestion-photo-registration.ts` and in
 // `docs/contracts/app-para-banco.md` §13b.
 //
-// Who calls: the app, with the user's session JWT. The user id comes from the token
-// (`auth.getUser`), never from the body. Our own machine keys are not a user and get 401.
+// Who calls: the app, with the user's session JWT, and since #1496 the portal for an edit of the list
+// "Lugares com o seu nome" (`origin: 'places'` with `editId`, docs/contracts/parceiro-sem-local.md
+// §9.6.4). The user id comes from the token (`auth.getUser`), never from the body. Our own machine
+// keys are not a user and get 401.
 //
 // Retry: the suggestion id is the app's. Sending it again answers the same row with
 // `created: false`, so a retry after a lost answer is safe.
@@ -23,6 +25,7 @@
 // Deploy: npx supabase functions deploy submit-poi-suggestion-photo (verify_jwt stays on), after the
 // migration that creates `drive.submit_poi_suggestion_photo_as` (20261130100000).
 
+import { corsHeaders } from '../_shared/cors.ts';
 import { createAdminClient } from '../_shared/supabase-client.ts';
 import { isOwnMachineKey } from '../_shared/auth-middleware.ts';
 import { checkRateLimit, RATE_LIMIT_CONFIG } from '../_shared/rate-limiter.ts';
@@ -33,11 +36,13 @@ import { handlePoiSuggestionPhoto, type PhotoRead } from '../_shared/poi-suggest
 const FUNCTION_NAME = 'submit-poi-suggestion-photo';
 
 const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
 const VISION_API_KEY = Deno.env.get('GOOGLE_VISION_API_KEY') ?? '';
 
 Deno.serve(async (req) => {
+  // #1496: the portal calls from the browser (parceiro-sem-local.md §9.6.4); the preflight needs an answer.
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' });
 
   const db = createAdminClient();
@@ -89,6 +94,9 @@ Deno.serve(async (req) => {
         p_attraction_id: photo.attractionId,
         p_storage_key: photo.storageKey,
         p_screened_at: screenedAt,
+        // #1496 (20261208160000): app by default, places with the edit of the portal
+        p_origin: photo.origin,
+        p_edit_id: photo.editId,
       });
       if (error) return { ok: false, code: typeof error.code === 'string' ? error.code : null };
       const row = (Array.isArray(data) ? data[0] : data) as
