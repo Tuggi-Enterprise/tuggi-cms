@@ -224,6 +224,13 @@ Deno.test('#1479 C4: the links of each network are told apart, and the URL is th
     'https://www.tiktok.com/@ana_tt/video/7301',
   );
   assertEquals(classifySourceUrl('https://instagram.com/p/AbC123')?.platform, 'instagram');
+  assertEquals(
+    classifySourceUrl('https://www.instagram.com/brabelclub/reel/DPzcT3sjBA9/?igsh=x')?.url,
+    'https://www.instagram.com/reel/DPzcT3sjBA9/',
+    'a link copied from a profile is the same post, kept without the account',
+  );
+  assertEquals(classifySourceUrl('https://www.instagram.com/ana.ig/p/AbC123')?.url, 'https://www.instagram.com/p/AbC123');
+  assertEquals(classifySourceUrl('https://www.instagram.com/brabelclub/')?.platform, undefined, 'a profile is not a post');
   assertEquals(classifySourceUrl('https://vm.tiktok.com/ZMabc123/')?.platform, 'tiktok');
   assertEquals(classifySourceUrl('https://www.tiktok.com/t/ZTabc/')?.platform, 'tiktok');
   assertEquals(classifySourceUrl('https://www.tiktok.com/@ana_tt')?.platform, undefined);

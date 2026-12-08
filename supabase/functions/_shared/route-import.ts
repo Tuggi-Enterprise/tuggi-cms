@@ -112,6 +112,9 @@ export function classifySourceUrl(raw: string): { url: string; platform: SocialP
   u.hash = '';
   let platform: SocialPlatform | 'web' | null = 'web';
   if (hostIs(host, 'instagram.com')) {
+    // a link copied from a profile carries the account first (`/brabelclub/reel/<code>/`); the post is the same, so
+    // it is kept in the short form, the one the scraper reads and the claim compares
+    u.pathname = u.pathname.replace(/^\/[A-Za-z0-9._]{1,30}(?=\/(p|reel|reels|tv)\/[A-Za-z0-9_-]+\/?$)/, '');
     platform = /^\/(p|reel|reels|tv)\/[A-Za-z0-9_-]+\/?$/.test(u.pathname) ? 'instagram' : null;
   } else if (host === 'vm.tiktok.com' || host === 'vt.tiktok.com') {
     platform = /^\/[A-Za-z0-9]+\/?$/.test(u.pathname) ? 'tiktok' : null;
