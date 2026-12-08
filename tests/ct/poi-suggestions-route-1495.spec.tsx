@@ -71,7 +71,7 @@ for (const width of [1440, 390]) {
     await expect(category.getByText('Do roteiro Orla de Paraty', { exact: true })).toBeVisible()
     // #1497: the category shows by its Portuguese label, never by its id.
     await expect(category.getByText('Atração', { exact: true })).toBeVisible()
-    await expect(category.getByRole('radio', { name: 'Lugar histórico' })).toBeVisible()
+    await expect(category.getByRole('radio', { name: 'Sítio histórico' })).toBeVisible()
     await expect(category.getByRole('radio')).toHaveCount(3)
     await expect(category.getByText(T.category_effect)).toBeVisible()
     await expect(c.locator(`[data-suggestion="${TEXT_ID}"]`).getByText(T.origin_route_gone, { exact: true })).toBeVisible()

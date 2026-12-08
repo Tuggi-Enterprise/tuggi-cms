@@ -60,7 +60,7 @@ for (const width of [1440, 390]) {
     const stops = c.locator('[aria-labelledby="rr-stops"] li')
     await expect(stops.nth(0)).toContainText(T.creator_content)
     await expect(stops.nth(0)).toContainText('Subi cedo e vi o sol nascer atrás das ilhas.')
-    await expect(stops.nth(0).getByText('Lugar histórico', { exact: true })).toBeVisible()
+    await expect(stops.nth(0).getByText('Sítio histórico', { exact: true })).toBeVisible()
     await expect(stops.nth(0).getByText('Mirante', { exact: true })).toBeVisible()
     await expect(stops.nth(0).getByRole('img')).toHaveCount(1)
     await expect(stops.nth(0)).toContainText(T.creator_to_queue)
