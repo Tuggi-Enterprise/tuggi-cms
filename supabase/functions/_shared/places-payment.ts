@@ -510,8 +510,13 @@ async function startSubscription(
       p_provider_authorization_id: null,
     });
     if (attached.error) {
+      // #1500, BR-B2B-046 item 1 (contract §3.10): a free-until voucher takes no ordinary Pix, because
+      // nothing is charged at the acceptance and only a method the provider accepts lets the review
+      // start. The database refuses it in the attach; the portal offers the card alone in that case.
+      const methodRefused = attached.error.code === 'TGP22' && attached.error.details === 'p_payment_method';
       // A subscription we cannot attach is deleted (and whatever it charged today given back), or it charges on its own.
-      await discardSubscription(deps, created.id, attached.error.code === 'TGP10' ? 'checkout_race' : 'attach_failed');
+      await discardSubscription(deps, created.id, methodRefused ? 'payment_method' : attached.error.code === 'TGP10' ? 'checkout_race' : 'attach_failed');
+      if (methodRefused) return reply(409, { error: 'not_allowed', reason: 'payment_method' });
       if (attached.error.code === 'TGP10' && attached.error.details === 'renewing') return reply(409, { error: 'not_allowed', reason: 'renewing' });
       await deps.alert('attach_failed', { subscription_id: co.subscription_id, provider_subscription_id: created.id, code: attached.error.code });
       return reply(502, { error: 'unavailable' });
@@ -1861,8 +1866,8 @@ type EndingRow = {
 
 /**
  * Contract §3.3 and places-portal-rascunho §8.5, in this order: unfinished refunds, expirations (an
- * expired place must not be charged), commitments that end without renewal, then the amount of the
- * next fee. Each part runs even if the one before failed.
+ * expired place must not be charged), commitments that end without renewal, the day of the first fee
+ * of a free-until voucher (#1500), then the amount of the next fee. Each part runs even if the one before failed.
  */
 export async function runSweep(deps: Deps): Promise<Record<string, unknown>> {
   const summary: Record<string, unknown> = {};
@@ -1931,6 +1936,23 @@ export async function runSweep(deps: Deps): Promise<Record<string, unknown>> {
       if (await endSubscription(deps, r, 'sweep_end_commitment_failed')) n++;
     }
     summary.ended = n;
+  }
+
+  // #1500 (contract §3.10): the first fee of a free-until voucher falls on the database's day.
+  const firstCharges = await deps.admin('partner', 'place_first_charge_schedule', {});
+  if (firstCharges.error) {
+    summary.first_charge_moved = 'db_error';
+    await deps.alert('sweep_first_charge_schedule_failed', { code: firstCharges.error.code });
+  } else {
+    let moved = 0;
+    for (const r of (Array.isArray(firstCharges.data) ? firstCharges.data : []) as FirstChargeRow[]) {
+      try {
+        if (await alignFirstCharge(deps, r)) moved++;
+      } catch (e) {
+        await deps.alert('sweep_first_charge_failed', { subscription_id: r.subscription_id, error: e instanceof Error ? e.message : 'unknown' });
+      }
+    }
+    summary.first_charge_moved = moved;
   }
 
   const schedule = await deps.admin('partner', 'place_renewal_schedule', {});
@@ -2035,6 +2057,59 @@ export async function alignRenewal(deps: Deps, r: ScheduleRow): Promise<boolean>
   const sub = await deps.asaas.getSubscription(r.provider_subscription_id);
   if (toCents(sub.value) === r.renewal_amount_cents) return false;
   await deps.asaas.updateSubscription(r.provider_subscription_id, { value: toReais(r.renewal_amount_cents), updatePendingPayments: true });
+  return true;
+}
+
+/** A row of `partner.place_first_charge_schedule()` (#1500, contract §3.10). */
+export type FirstChargeRow = {
+  subscription_id: string;
+  submission_id: string;
+  submission_status: string;
+  payment_method: string | null;
+  provider_subscription_id: string;
+  provider_authorization_id: string | null;
+  /** The full first fee, = the Asaas `value` of that charge. */
+  amount_cents: number;
+  free_until: string;
+  first_charge_on: string;
+};
+
+/**
+ * #1500, BR-B2B-045 item 5: the first fee of a free-until voucher falls due on the database's
+ * `first_charge_on` (the day after `free_until`, or the approval day when that comes later). Asaas
+ * keeps its own dates, so the sweep moves them when they differ. With no charge generated yet, only
+ * the subscription's `nextDueDate`. With one, the earliest PENDING charge takes the day and the full
+ * fee (`PUT /payments`: `nextDueDate` does not reach a generated charge), the later PENDING ones are
+ * deleted (Asaas generates 40 days ahead) and the next charge to generate is a month after the
+ * first, where the paid month ends. A day already reached is left to Asaas: moving a card charge to
+ * today has no documented outcome, and the charge moved the day before is at most one day late.
+ * Pix Automático cannot get here (no checkout creates it; its journey 3 charges at once): alerted.
+ * Returns true when something was changed.
+ */
+export async function alignFirstCharge(deps: Deps, r: FirstChargeRow): Promise<boolean> {
+  if (!chargedBySubscription(r.payment_method)) {
+    await deps.alert('first_charge_unmovable', { subscription_id: r.subscription_id, payment_method: r.payment_method });
+    return false;
+  }
+  if (r.first_charge_on <= deps.today()) return false;
+  const pending = (await deps.asaas.listSubscriptionPayments(r.provider_subscription_id, 'PENDING'))
+    .filter((p) => !p.deleted && p.status === 'PENDING' && p.dueDate)
+    .sort((a, b) => a.dueDate!.localeCompare(b.dueDate!));
+  if (pending.length === 0) {
+    const sub = await deps.asaas.getSubscription(r.provider_subscription_id);
+    if (sub.nextDueDate === r.first_charge_on) return false;
+    await deps.asaas.updateSubscription(r.provider_subscription_id, { nextDueDate: r.first_charge_on });
+    return true;
+  }
+  const [first, ...later] = pending;
+  if (first.dueDate === r.first_charge_on) return false;
+  await deps.asaas.updatePayment(first.id, {
+    billingType: first.billingType ?? 'CREDIT_CARD',
+    value: toReais(r.amount_cents),
+    dueDate: r.first_charge_on,
+  });
+  for (const p of later) await deps.asaas.deletePayment(p.id);
+  await deps.asaas.updateSubscription(r.provider_subscription_id, { nextDueDate: addMonths(r.first_charge_on, 1) });
   return true;
 }
 

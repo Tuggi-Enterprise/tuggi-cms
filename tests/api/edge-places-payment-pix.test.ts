@@ -529,3 +529,28 @@ test('#811 Pix: the sweep ends the authorization of an expired Pix plan', async 
   assert.equal(s.expired, 1)
   assert.deepEqual(paths(asaas), ['DELETE /subscriptions/sub_px', `DELETE /pix/automatic/authorizations/${AUTH}`])
 })
+
+// ─── #1500: free-until voucher ───────────────────────────────────────────────────────────────
+
+test('#1500 BR-B2B-046 item 1, contract §3.10: an ordinary Pix on a free-until voucher — the attach refuses (TGP22 p_payment_method), the subscription just created is deleted, 409 not_allowed payment_method', async () => {
+  const asaas = fakeAsaas([
+    at('GET', '/subscriptions?', 200, { data: [] }),
+    at('GET', '/customers?', 200, { data: [{ id: 'cus_1', postalCode: '28950000', addressNumber: '12' }] }),
+    at('PUT', '/customers/cus_1', 200, { id: 'cus_1' }),
+    at('POST', '/subscriptions', 200, { id: 'sub_px', status: 'ACTIVE', value: 250 }),
+    at('GET', '/payments?subscription=sub_px', 200, { data: [] }),
+    at('DELETE', '/subscriptions/sub_px', 200, { deleted: true }),
+  ])
+  const free = { ...checkoutRow, billing_period: 1, next_amount_cents: 25000, renewal_amount_cents: 25000, next_due_date: '2027-02-11' }
+  const db = fakeDb({
+    place_payment_checkout: { data: [free] },
+    attach_place_subscription: { error: { code: 'TGP22', details: 'p_payment_method' } },
+  })
+  const links: string[] = []
+  const { d, alerts } = deps(asaas, db, null, { accessLink: async (id: string) => (links.push(id), 'sent') })
+  const r = await pay.checkoutPix(d, { submission_id: SUBMISSION, address: ADDRESS })
+  assert.deepEqual(r, { status: 409, body: { error: 'not_allowed', reason: 'payment_method' } })
+  assert.ok(paths(asaas).includes('DELETE /subscriptions/sub_px'))
+  assert.deepEqual(alerts.map((a) => a.what), ['subscription_discarded:payment_method'])
+  assert.deepEqual(links, [])
+})

@@ -409,6 +409,15 @@ export function asaasClient(cfg: AsaasConfig) {
     deletePayment: (id: string) => call('DELETE', `/payments/${encodeURIComponent(id)}`),
 
     /**
+     * `PUT /v3/payments/{id}` (doc conferred 2026-12-08: https://docs.asaas.com/reference/atualizar-cobranca-existente):
+     * allowed while the charge awaits payment or is overdue; `billingType`, `value` and `dueDate` are
+     * required. The way to move a charge a subscription already generated (#1500), since the
+     * subscription's `nextDueDate` only reaches the ones not generated yet.
+     */
+    updatePayment: (id: string, p: { billingType: string; value: number; dueDate: string }) =>
+      call<AsaasPayment>('PUT', `/payments/${encodeURIComponent(id)}`, p),
+
+    /**
      * #914: the QR of a Pix charge (doc conferred 2026-10-08:
      * https://docs.asaas.com/reference/obter-qr-code-para-pagamentos-via-pix). `encodedImage` is a
      * base64 PNG, `payload` the copy-and-paste code; dynamic QR, paid once.

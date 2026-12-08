@@ -893,7 +893,7 @@ test('#863 BR-B2B-046 item 7, BR-B2B-055: commitment ending without renewal — 
   assert.deepEqual(asaas.calls.map((c) => `${c.method} ${c.path}`), ['DELETE /subscriptions/sub_7'])
   const cancel = db.calls.find((c) => c.fn === 'cancel_place_subscription')!.args
   assert.deepEqual(cancel, { p_event_id: null, p_event_type: null, p_subscription_id: SUB_UUID, p_provider_subscription_id: null, p_actor_kind: 'system' })
-  assert.deepEqual(db.calls.map((c) => c.fn), ['place_pending_refunds', 'expire_place_subscriptions', 'place_commitments_ending', 'cancel_place_subscription', 'place_renewal_schedule'])
+  assert.deepEqual(db.calls.map((c) => c.fn), ['place_pending_refunds', 'expire_place_subscriptions', 'place_commitments_ending', 'cancel_place_subscription', 'place_first_charge_schedule', 'place_renewal_schedule'])
 })
 
 test('#811: the sweep cancels an expired subscription in Asaas and in the database', async () => {
@@ -1174,4 +1174,113 @@ test('#904: confirm_pix_key maps TGP01 → 404 and TGP10 → 409 without e-mail'
     assert.equal(r.status, status)
     assert.equal(x.sent.length, 0)
   }
+})
+
+// ─── #1500: free-until voucher (contract places-pagamento §3.10) ───────────────────────────────
+
+// RESERVEON accepted on 2026-12-08: nothing now, the first fee full (25000) on the day after free_until
+const freeUntilCheckout = {
+  ...checkoutRow, billing_period: 1, external_reference: `com_historia_1m:${SUB_UUID}`,
+  next_amount_cents: 25000, renewal_amount_cents: 25000, next_due_date: '2027-02-11',
+}
+
+test('#1500 BR-B2B-045 item 5, BR-B2B-049 item 4: card with a free-until voucher — subscription of 250,00 due on 2027-02-11, nothing charged now, attached (the database moves it to review), scheduled with that date', async () => {
+  const asaas = fakeAsaas([
+    at('GET', '/subscriptions?', 200, { data: [] }),
+    at('GET', '/customers?', 200, { data: [] }),
+    at('POST', '/customers', 200, { id: 'cus_1' }),
+    at('POST', '/subscriptions', 200, { id: 'sub_free', status: 'ACTIVE', value: 250 }),
+  ])
+  const db = fakeDb({ place_payment_checkout: { data: [freeUntilCheckout] }, attach_place_subscription: { data: 'pending_payment' } })
+  const { d, links } = portal(asaas, db, owner())
+  d.today = () => '2026-12-08'
+  const r = await pay.checkout(d as never, checkoutBody)
+  assert.deepEqual(r, { status: 200, body: { result: 'scheduled', first_charge_on: '2027-02-11' } })
+  const created = asaas.calls.find((c) => c.method === 'POST' && c.path === '/subscriptions')!.body as Record<string, unknown>
+  assert.equal(created.value, 250)
+  assert.equal(created.nextDueDate, '2027-02-11')
+  assert.equal(created.billingType, 'CREDIT_CARD')
+  assert.equal(created.discount, undefined)
+  assert.equal(db.calls[1].args.p_payment_method, 'credit_card')
+  assert.deepEqual(links, [SUBMISSION])
+  assert.ok(!asaas.calls.some((c) => c.method === 'PUT' || c.method === 'DELETE' || c.path.startsWith('/payments')))
+})
+
+const firstChargeRow = {
+  subscription_id: SUB_UUID, submission_id: SUBMISSION, submission_status: 'in_review', payment_method: 'credit_card',
+  provider_subscription_id: 'sub_free', provider_authorization_id: null, amount_cents: 25000,
+  free_until: '2027-02-10', first_charge_on: '2027-02-14',
+}
+const on = (today: string, x: ReturnType<typeof deps>) => {
+  x.d.today = () => today
+  return x
+}
+
+test('#1500 BR-B2B-045 item 5: approval after free_until — the pending first charge moves to first_charge_on with the full fee, the later pending one is deleted and the next charge comes a month after', async () => {
+  const asaas = fakeAsaas([
+    at('GET', '/payments?subscription=sub_free', 200, { data: [
+      { id: 'pay_2', status: 'PENDING', value: 250, billingType: 'CREDIT_CARD', dueDate: '2027-03-11' },
+      { id: 'pay_1', status: 'PENDING', value: 250, billingType: 'CREDIT_CARD', dueDate: '2027-02-11' },
+    ] }),
+    at('PUT', '/payments/pay_1', 200, { id: 'pay_1' }),
+    at('DELETE', '/payments/pay_2', 200, { deleted: true }),
+    at('PUT', '/subscriptions/sub_free', 200, { id: 'sub_free' }),
+  ])
+  const { d } = on('2027-02-13', deps(asaas, fakeDb({})))
+  assert.equal(await pay.alignFirstCharge(d, firstChargeRow), true)
+  assert.deepEqual(asaas.calls.map((c) => `${c.method} ${c.path}`), [
+    'GET /payments?subscription=sub_free&status=PENDING', 'PUT /payments/pay_1', 'DELETE /payments/pay_2', 'PUT /subscriptions/sub_free',
+  ])
+  assert.deepEqual(asaas.calls[1].body, { billingType: 'CREDIT_CARD', value: 250, dueDate: '2027-02-14' })
+  assert.deepEqual(asaas.calls[3].body, { nextDueDate: '2027-03-14' })
+})
+
+test('#1500: the first charge already on first_charge_on is left alone, and a later pending month is kept (the sweep is idempotent)', async () => {
+  const asaas = fakeAsaas([
+    at('GET', '/payments?subscription=sub_free', 200, { data: [
+      { id: 'pay_1', status: 'PENDING', value: 250, billingType: 'CREDIT_CARD', dueDate: '2027-02-11' },
+      { id: 'pay_2', status: 'PENDING', value: 250, billingType: 'CREDIT_CARD', dueDate: '2027-03-11' },
+    ] }),
+  ])
+  const { d } = on('2027-01-31', deps(asaas, fakeDb({})))
+  assert.equal(await pay.alignFirstCharge(d, { ...firstChargeRow, first_charge_on: '2027-02-11' }), false)
+  assert.ok(!asaas.calls.some((c) => c.method !== 'GET'))
+})
+
+test('#1500: no charge generated yet — only the subscription nextDueDate moves, and only when it differs', async () => {
+  const asaas = fakeAsaas([
+    at('GET', '/payments?subscription=sub_free', 200, { data: [] }),
+    at('GET', '/subscriptions/sub_free', 200, { id: 'sub_free', status: 'ACTIVE', value: 250, nextDueDate: '2027-02-11' }),
+    at('PUT', '/subscriptions/sub_free', 200, { id: 'sub_free' }),
+  ])
+  const { d } = on('2026-12-20', deps(asaas, fakeDb({})))
+  assert.equal(await pay.alignFirstCharge(d, { ...firstChargeRow, first_charge_on: '2027-02-11' }), false)
+  assert.equal(await pay.alignFirstCharge(d, firstChargeRow), true)
+  assert.deepEqual(asaas.calls.filter((c) => c.method === 'PUT').map((c) => c.body), [{ nextDueDate: '2027-02-14' }])
+})
+
+test('#1500: a first_charge_on already reached is left to Asaas, and Pix Automático is alerted, never moved', async () => {
+  const asaas = fakeAsaas([])
+  const x = on('2027-02-14', deps(asaas, fakeDb({})))
+  assert.equal(await pay.alignFirstCharge(x.d, firstChargeRow), false)
+  assert.equal(await pay.alignFirstCharge(x.d, { ...firstChargeRow, payment_method: 'pix_automatic' }), false)
+  assert.equal(asaas.calls.length, 0)
+  assert.deepEqual(x.alerts.map((a) => a.what), ['first_charge_unmovable'])
+})
+
+test('#1500 contract §3.10: the sweep reads place_first_charge_schedule and moves each row; a read error alerts and the renewal step still runs', async () => {
+  const asaas = fakeAsaas([
+    at('GET', '/payments?subscription=sub_free', 200, { data: [{ id: 'pay_1', status: 'PENDING', value: 250, billingType: 'CREDIT_CARD', dueDate: '2027-02-11' }] }),
+    at('PUT', '/payments/pay_1', 200, { id: 'pay_1' }),
+    at('PUT', '/subscriptions/sub_free', 200, { id: 'sub_free' }),
+  ])
+  const db = fakeDb({ place_first_charge_schedule: { data: [firstChargeRow] }, place_renewal_schedule: { data: [] } })
+  const { d } = on('2027-02-12', deps(asaas, db))
+  assert.equal((await pay.runSweep(d)).first_charge_moved, 1)
+
+  const failing = fakeDb({ place_first_charge_schedule: { error: { code: 'PGRST202' } }, place_renewal_schedule: { data: [] } })
+  const x = on('2027-02-12', deps(fakeAsaas([]), failing))
+  assert.equal((await pay.runSweep(x.d)).first_charge_moved, 'db_error')
+  assert.ok(x.alerts.some((a) => a.what === 'sweep_first_charge_schedule_failed'))
+  assert.ok(failing.calls.some((c) => c.fn === 'place_renewal_schedule'))
 })
