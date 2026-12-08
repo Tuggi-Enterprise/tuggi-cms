@@ -34,6 +34,7 @@ const ORIGIN = 'https://places.tuggi.app'
 const NOW = new Date('2026-10-10T12:00:00Z')
 const DAY = 24 * 3600 * 1000
 const DRAWN = 'RHJhd25CeVRoZUZ1bmN0aW9uLW5vdC10aGUtV29ya2V'
+const NIL = '00000000-0000-0000-0000-000000000000'
 
 type Mail = { to: string; subject: string; html: string; text: string; fromName?: string }
 type Row = { submissionId: string; email: string | null; plan: string | null; published: boolean; approvedAt: string | null }
@@ -44,7 +45,10 @@ function fake(o: {
   rows?: Row[]
   goLive?: (id: string) => unknown
   record?: (id: string, kind: string) => { data: unknown; error: unknown }
-  sendOk?: boolean
+  sendOk?: boolean | (() => boolean)
+  firstCharges?: unknown[] | (() => never)
+  sent?: string[]
+  now?: Date
 } = {}) {
   const mails: Mail[] = []
   const alerts: string[] = []
@@ -54,7 +58,7 @@ function fake(o: {
     auth: { ensureUser: async () => true, magicLink: async () => ({ tokenHash: 'c'.repeat(56), type: 'magiclink' }) },
     sendEmail: async (to: string, subject: string, html: string, text: string, fromName?: string) => {
       mails.push({ to, subject, html, text, fromName })
-      return o.sendOk ?? true
+      return typeof o.sendOk === 'function' ? o.sendOk() : (o.sendOk ?? true)
     },
     sha256Hex: async (s: string) => `sha(${s})`,
     randomToken: () => DRAWN,
@@ -68,12 +72,17 @@ function fake(o: {
     },
     recordNotice: async (id: string, kind: string) => {
       records.push(`${id}:${kind}`)
-      return o.record ? o.record(id, kind) : { data: true, error: null }
+      if (o.record) return o.record(id, kind)
+      // The kind probe of #1502: a submission that does not exist fails on the foreign key.
+      if (id === NIL) return { data: null, error: { code: '23503' } }
+      return { data: true, error: null }
     },
+    firstChargeRows: async () => (typeof o.firstCharges === 'function' ? o.firstCharges() : (o.firstCharges ?? [])),
+    noticesSent: async (ids: string[], kind: string) => new Set((o.sent ?? []).filter((x) => ids.includes(x) && kind === 'first_charge_notice')),
     alert: async (what: string) => {
       alerts.push(what)
     },
-    now: () => NOW,
+    now: () => o.now ?? NOW,
   }
   return { deps, mails, alerts, live, records }
 }
@@ -364,4 +373,180 @@ test('BR-B2B-064, BR-B2B-065: the kit reminder never goes to no_place, however l
   assert.equal(out.kit_reminder, 1)
   assert.deepEqual(f.records, [`${SID2}:kit_reminder`])
   assert.deepEqual(f.mails.map((m) => m.to), ['dono@local.com'])
+})
+
+// ─── first charge notice (#1502, BR-B2B-046 item 11) ───────────────────────────────────────────
+
+/** A free-until acceptance as `place_first_charge_schedule()` + the runtime give it. 31415: not the list price, so nothing is hardcoded. */
+const CHARGE = {
+  submissionId: SID,
+  status: 'live',
+  email: 'dono@local.com',
+  placeName: 'Pousada do Farol',
+  voucherCode: 'RESERVEON',
+  paymentMethod: 'credit_card',
+  freeUntil: '2027-02-10',
+  firstChargeOn: '2027-02-11',
+  amountCents: 31415,
+}
+/** Noon in São Paulo of a `YYYY-MM-DD`. */
+const spNoon = (day: string) => new Date(`${day}T15:00:00Z`)
+const NOTICE_SUBJECT = 'O seu local continua no Tuggi com o Experiência'
+
+test('BR-B2B-046 item 11.2: the notice goes on first_charge_on - 7 days (São Paulo), recorded after the send, not the day before', async () => {
+  // 2027-02-04 02:00 UTC is still 2027-02-03 in São Paulo: one day early.
+  const early = fake({ firstCharges: [CHARGE], now: new Date('2027-02-04T02:00:00Z') })
+  assert.equal(await mod.runFirstChargeNotices(early.deps), 0)
+  assert.equal(early.mails.length, 0)
+
+  const f = fake({ firstCharges: [CHARGE], now: new Date('2027-02-04T03:30:00Z') })
+  assert.equal(await mod.runFirstChargeNotices(f.deps), 1)
+  assert.deepEqual(f.mails.map((m) => [m.to, m.subject]), [['dono@local.com', NOTICE_SUBJECT]])
+  assert.deepEqual(f.records, [`${NIL}:first_charge_notice`, `${SID}:first_charge_notice`], 'probe, then the record after the send')
+  assert.deepEqual(f.alerts, [])
+})
+
+test('BR-B2B-046 item 11.6: a recorded notice never goes again, not even when first_charge_on moved', async () => {
+  for (const day of ['2027-02-05', '2027-02-10']) {
+    const f = fake({ firstCharges: [CHARGE], sent: [SID], now: spNoon(day) })
+    assert.equal(await mod.runFirstChargeNotices(f.deps), 0)
+    assert.equal(f.mails.length, 0)
+    assert.deepEqual(f.records, [])
+  }
+  const moved = fake({ firstCharges: [{ ...CHARGE, status: 'in_review', firstChargeOn: '2027-02-20' }], sent: [SID], now: spNoon('2027-02-15') })
+  assert.equal(await mod.runFirstChargeNotices(moved.deps), 0)
+  assert.equal(moved.mails.length, 0)
+})
+
+test('BR-B2B-046 item 11.2: an acceptance that qualifies less than 7 days before the charge gets the notice the first day it qualifies', async () => {
+  const f = fake({ firstCharges: [{ ...CHARGE, status: 'in_review' }], now: spNoon('2027-02-08') })
+  assert.equal(await mod.runFirstChargeNotices(f.deps), 1)
+  assert.equal(f.mails[0].subject, NOTICE_SUBJECT)
+  const eve = fake({ firstCharges: [CHARGE], now: spNoon('2027-02-10') })
+  assert.equal(await mod.runFirstChargeNotices(eve.deps), 1, 'the eve is the last day')
+})
+
+test('BR-B2B-046 items 11.2 and 11.8: on the charge day the notice no longer goes; its absence alerts the operator', async () => {
+  const f = fake({ firstCharges: [CHARGE], now: spNoon('2027-02-11') })
+  assert.equal(await mod.runFirstChargeNotices(f.deps), 0)
+  assert.equal(f.mails.length, 0)
+  assert.deepEqual(f.alerts, ['first_charge_notice_missing'])
+})
+
+test('BR-B2B-046 item 11.1: no notice to a submission still awaiting payment or rejected; canceled and charged ones never reach the list', async () => {
+  for (const status of ['awaiting_payment', 'rejected', 'draft']) {
+    const f = fake({ firstCharges: [{ ...CHARGE, status }], now: spNoon('2027-02-05') })
+    assert.equal(await mod.runFirstChargeNotices(f.deps), 0, status)
+    assert.equal(f.mails.length, 0, status)
+  }
+  // Canceled (`canceled_at`, `renews`), charged (`paid_at`) and rejected are dropped by the database list.
+  const src = readFileSync(resolve(FUNCTIONS, '_shared/places-transition-email-runtime.ts'), 'utf8')
+  assert.match(src, /rpc\('place_first_charge_schedule', \{\}\)/)
+})
+
+test('BR-B2B-046 item 11.6: a provider failure records nothing and the next sweep sends it; failing on the eve alerts the operator', async () => {
+  const failed = fake({ firstCharges: [CHARGE], sendOk: false, now: spNoon('2027-02-06') })
+  assert.equal(await mod.runFirstChargeNotices(failed.deps), 0)
+  assert.deepEqual(failed.records, [`${NIL}:first_charge_notice`], 'only the probe, no record')
+  assert.deepEqual(failed.alerts, ['sweep_first_charge_notice_email_failed'])
+
+  const next = fake({ firstCharges: [CHARGE], now: spNoon('2027-02-07') })
+  assert.equal(await mod.runFirstChargeNotices(next.deps), 1)
+  assert.deepEqual(next.records, [`${NIL}:first_charge_notice`, `${SID}:first_charge_notice`])
+
+  const eve = fake({ firstCharges: [CHARGE], sendOk: false, now: spNoon('2027-02-10') })
+  await mod.runFirstChargeNotices(eve.deps)
+  assert.deepEqual(eve.alerts, ['first_charge_notice_missing'])
+})
+
+test('BR-B2B-046 item 11.6: before the database accepts the notice kind (23514), nothing is sent, so nothing can repeat', async () => {
+  const f = fake({
+    firstCharges: [CHARGE],
+    now: spNoon('2027-02-05'),
+    record: () => ({ data: null, error: { code: '23514' } }),
+  })
+  assert.equal(await mod.runFirstChargeNotices(f.deps), 'not_migrated')
+  assert.equal(f.mails.length, 0)
+  assert.deepEqual(f.alerts, [])
+})
+
+test('BR-B2B-046 item 11: a read failure of the list alerts and sends nothing; the sweep reports the notice next to the other e-mails', async () => {
+  const f = fake({
+    firstCharges: () => {
+      throw new Error('first charge schedule 500')
+    },
+    now: spNoon('2027-02-05'),
+  })
+  assert.equal(await mod.runFirstChargeNotices(f.deps), 'db_error')
+  assert.deepEqual(f.alerts, ['sweep_first_charge_notice_read_failed'])
+
+  const sweep = fake({ firstCharges: [CHARGE], now: spNoon('2027-02-05') })
+  const out = await mod.runTransitionEmails(sweep.deps)
+  assert.equal(out.first_charge_notice, 1)
+  assert.equal(out.kit_reminder, 0)
+})
+
+test('BR-B2B-046 item 11.4: the notice carries the server amount, the dd/mm/yyyy date, the place, the card, the recurrence and the cancel link', async () => {
+  const f = fake({ firstCharges: [CHARGE], now: spNoon('2027-02-05') })
+  await mod.runFirstChargeNotices(f.deps)
+  const m = f.mails[0]
+  assert.match(m.text, /a história de Pousada do Farol está no app do Tuggi/)
+  assert.match(m.text, /Com o voucher RESERVEON, o Experiência é grátis até 10\/02\/2027\./)
+  assert.match(m.text, /A 1ª mensalidade, de R\$ 314,15, é cobrada em 11\/02\/2027 no cartão que você cadastrou, e depois todo mês, pelo mesmo valor, sem fidelidade\./)
+  assert.match(m.text, /Ver o meu plano: https:\/\/places\.tuggi\.app\/status\/plano\n/)
+  assert.match(m.text, /Cancelar o plano: https:\/\/places\.tuggi\.app\/status\/cobrancas#cancelar/)
+  assert.ok(m.html.includes('href="https://places.tuggi.app/status/cobrancas#cancelar"'))
+  assert.match(m.text, /Sem fidelidade: cancele quando quiser pelo portal, sem multa\./)
+  assert.match(m.html, /A 1ª mensalidade, de R\$ 314,15, é cobrada em 11\/02\/2027 no cartão cadastrado\./, 'preheader')
+  assert.doesNotMatch(m.text, /aprovado nessa data/, 'a live place has no 11.3 condition')
+  assert.doesNotMatch(m.text, /R\$ 250/)
+})
+
+test('BR-B2B-046 item 11.5: the notice is not the cancellation flow: no "cancel before and pay nothing", no deadline, no offer', async () => {
+  for (const status of ['in_review', 'changes_requested', 'approved', 'live']) {
+    const m = mod.firstChargeNoticeEmail({ ...CHARGE, status })('u', ORIGIN)
+    assert.doesNotMatch(m.text, /nada é cobrado|não pague|sem pagar|cancele antes|cancele até|antes de 11\/02/i, status)
+    assert.doesNotMatch(m.text, /CPF|CNPJ|\d{4} \d{4}|final \d{4}/, status)
+  }
+})
+
+test('BR-B2B-046 item 11.3: a place not approved yet is told that, not approved on that day, the first fee is charged on the approval day', () => {
+  for (const status of ['in_review', 'changes_requested']) {
+    const m = mod.firstChargeNoticeEmail({ ...CHARGE, status })('u', ORIGIN)
+    assert.match(m.text, /o cadastro do seu local, Pousada do Farol, está em validação no Tuggi\./)
+    assert.match(m.text, /Se o seu local ainda não estiver aprovado nessa data, a 1ª mensalidade é cobrada no dia da aprovação\./)
+  }
+  const approved = mod.firstChargeNoticeEmail({ ...CHARGE, status: 'approved' })('u', ORIGIN)
+  assert.match(approved.text, /o seu local, Pousada do Farol, foi aprovado no Tuggi/)
+  assert.doesNotMatch(approved.text, /aprovado nessa data/)
+  const noName = mod.firstChargeNoticeEmail({ ...CHARGE, placeName: null })('u', ORIGIN)
+  assert.match(noName.text, /a história do seu local está no app/)
+})
+
+test('BR-B2B-046 item 11.3: the approval of a place approved after the free-until date says the first fee, with the amount, is charged today', async () => {
+  const target = { submissionId: SID, status: 'approved', email: 'dono@local.com', plan: 'map_and_description', category: null }
+  const f = fake({ target, firstCharges: [{ ...CHARGE, status: 'approved', firstChargeOn: '2027-02-15' }], now: spNoon('2027-02-15') })
+  assert.equal(await mod.notifyApproved(f.deps, SID), 'sent')
+  const m = f.mails[0]
+  assert.equal(m.subject, 'Seu local foi aprovado no Tuggi')
+  assert.match(m.text, /A 1ª mensalidade do Experiência, de R\$ 314,15, é cobrada hoje, 15\/02\/2027, no cartão que você cadastrou, e depois todo mês, pelo mesmo valor, sem fidelidade\./)
+  assert.match(m.text, /Sem fidelidade: cancele quando quiser pelo portal, sem multa\./)
+  assert.match(m.text, /Cancelar o plano: https:\/\/places\.tuggi\.app\/status\/cobrancas#cancelar/)
+
+  // Approved before the free-until date: the charge is not today, the approval says nothing of it.
+  const early = fake({ target, firstCharges: [{ ...CHARGE, status: 'approved' }], now: spNoon('2027-01-20') })
+  await mod.notifyApproved(early.deps, SID)
+  assert.doesNotMatch(early.mails[0].text, /R\$|mensalidade|cancele/)
+})
+
+test('BR-B2B-046 item 11.3: a failed read of the schedule does not hold the approval e-mail; it goes without the line and alerts', async () => {
+  const f = fake({
+    target: { submissionId: SID, status: 'approved', email: 'dono@local.com', plan: 'map_and_description', category: null },
+    firstCharges: () => {
+      throw new Error('first charge schedule 500')
+    },
+  })
+  assert.equal(await mod.notifyApproved(f.deps, SID), 'sent')
+  assert.doesNotMatch(f.mails[0].text, /R\$/)
+  assert.deepEqual(f.alerts, ['approval_first_charge_read_failed'])
 })

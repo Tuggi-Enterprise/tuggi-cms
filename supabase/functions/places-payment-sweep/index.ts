@@ -8,7 +8,9 @@
 //
 // Since #813 it also sends the portal's transition e-mails (`runTransitionEmails`,
 // `_shared/places-transition-email.ts`): published place → `live` + "no ar" e-mail, and the one kit
-// reminder. That part does not need Asaas and runs even when the payment part cannot.
+// reminder. That part does not need Asaas and runs even when the payment part cannot. Since #1502 it
+// also carries the notice before the first charge of a free-until voucher (BR-B2B-046 item 11),
+// summary key `first_charge_notice`.
 //
 // Since #889 it also takes the paid content off when the payment ends, and puts it back when
 // the partner pays again (`reconcilePartnerStories`, `_shared/places-story-suspension.ts`,

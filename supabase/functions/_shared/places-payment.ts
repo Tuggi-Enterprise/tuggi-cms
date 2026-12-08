@@ -2113,7 +2113,7 @@ export async function alignFirstCharge(deps: Deps, r: FirstChargeRow): Promise<b
   return true;
 }
 
-function shiftDays(date: string, days: number): string {
+export function shiftDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
