@@ -176,9 +176,12 @@ const LIST_COLUMNS =
   'metadata, accessibility, drivability, scenic_profile, best_time, ' +
   'road_conditions, photogenic_rating, stops_count, country, region'
 
-/** #945, migration 20261019110000. */
+/**
+ * #945, migration 20261019110000. `removed_at` (same migration) is the hour of the removal: the list shows it on a
+ * route its author deleted (#1497, BR-ROTA-006 item 5.c.i), which past the 30 days only the CMS still sees.
+ */
 const PUBLICATION_COLUMNS =
-  'slug, visibility, status, valid_from, valid_until, owner_user_id, moderation_reason, moderation_reviewed_at'
+  'slug, visibility, status, valid_from, valid_until, owner_user_id, moderation_reason, moderation_reviewed_at, removed_at'
 
 /** Cap of the queue reads: the queue is a working list, not a report. */
 const QUEUE_READ_LIMIT = 1000

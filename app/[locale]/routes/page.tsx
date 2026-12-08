@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { useSearchParams, useRouter, usePathname } from 'next/navigation'
 import {
   Plus, Search, Route as RouteIcon, Edit, Trash2,
@@ -49,6 +49,8 @@ interface Route {
   valid_until?: string | null
   owner_user_id?: string | null
   moderation_reason?: string | null
+  /** #1497: the hour of the removal; on `removed_by_author`, when the author deleted it (BR-ROTA-006 item 5.c.i). */
+  removed_at?: string | null
   owner_nickname?: string | null
   in_review_queue?: boolean
   reports?: ReportSummary
@@ -96,6 +98,7 @@ const SCENIC_OPTIONS = [
 export default function RoutesPage() {
   const t           = useTranslations('CustomRoutes')
   const tp          = useTranslations('CustomRoutes.publication')
+  const locale      = useLocale()
   const searchParams = useSearchParams()
   const router      = useRouter()
   const pathname    = usePathname()
@@ -613,6 +616,11 @@ export default function RoutesPage() {
                           {route.is_active ? <CheckCircle className="h-3 w-3" /> : <XCircle className="h-3 w-3" />}
                           {route.is_active ? 'Ativa' : 'Inativa'}
                         </button>
+                        )}
+                        {route.status === 'removed_by_author' && route.removed_at && (
+                          <span className="mt-1 block text-[11px] text-gray-500">
+                            {tp('removed_author_at', { when: new Date(route.removed_at).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }) })}
+                          </span>
                         )}
                         {route.visibility === 'link_only' && (
                           <span className="ml-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300">

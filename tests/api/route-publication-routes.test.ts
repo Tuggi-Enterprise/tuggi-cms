@@ -253,6 +253,34 @@ test('BR-ROTA-007: a route its author removed is not restored (TGW10 -> 409)', a
   assert.equal(res.status, 409)
 })
 
+test('#1497 BR-ROTA-006 items 5.c and 6: remove on a route its author deleted asks the RPC for removed_by_moderation', async () => {
+  scenario.route = { ...USER_ROUTE, status: 'removed_by_author', removed_at: '2026-12-08T12:00:00.000Z' }
+  const res = await moderation.POST(request('POST', { action: 'remove' }), routeCtx)
+  assert.equal(res.status, 200)
+  assert.equal(upsertArgs()!.p_status, 'removed_by_moderation')
+  assert.equal((await res.json()).route.status, 'removed_by_moderation')
+  assert.ok(!scenario.calls.some((c) => c.op === 'delete' || c.target === 'delete_custom_route'), 'never a DELETE')
+})
+
+test('#1497 BR-ROTA-006 item 6: keep and restore on a route its author deleted stay 409 route_removed_by_author (TGW10)', async () => {
+  for (const action of ['approve', 'restore']) {
+    scenario = fresh()
+    scenario.route = { ...USER_ROUTE, status: 'removed_by_author', live_revision_id: 'rev-1' }
+    scenario.upsertError = { code: 'TGW10', message: 'A route its author removed stays removed' }
+    const res = await moderation.POST(request('POST', { action }), routeCtx)
+    assert.equal(res.status, 409, action)
+    assert.deepEqual(await res.json(), { error: 'route_removed_by_author' }, action)
+  }
+})
+
+test('#1497: before migration 20261208140000 the RPC refuses remove on a deleted route too, and the answer is the same 409', async () => {
+  scenario.route = { ...USER_ROUTE, status: 'removed_by_author' }
+  scenario.upsertError = { code: 'TGW10', message: 'A route its author removed stays removed' }
+  const res = await moderation.POST(request('POST', { action: 'remove' }), routeCtx)
+  assert.equal(res.status, 409)
+  assert.equal(upsertArgs()!.p_status, 'removed_by_moderation')
+})
+
 test('BR-ROTA-006: moderation is admin only, and an unknown action is refused', async () => {
   scenario.role = 'client'
   const forbidden = await moderation.POST(request('POST', { action: 'remove' }), routeCtx)

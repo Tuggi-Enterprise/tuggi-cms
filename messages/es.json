@@ -4457,6 +4457,7 @@
       "state_paused": "Inactiva por el autor",
       "state_removed_author": "Eliminada por el autor",
       "state_removed_moderation": "Eliminada por moderación",
+      "removed_author_at": "Eliminada el {when}",
       "visibility_link_badge": "Solo enlace",
       "owner_user": "Publicada en la app por {nickname}",
       "owner_cms": "Creada en el CMS",

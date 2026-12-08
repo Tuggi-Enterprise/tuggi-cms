@@ -21,7 +21,8 @@ export type RouteVisibility = typeof ROUTE_VISIBILITIES[number]
 /**
  * `core.custom_routes.status`, CHECK in the database. Expired is not a status (BR-ROTA-004).
  * `paused` since 20261208100000 (#1494, BR-ROTA-006 item 5.a): the owner took it off the air and
- * can put it back; `removed_by_author` is the delete, with no way back (item 5.c).
+ * can put it back; `removed_by_author` is the delete, which the owner restores in the portal for 30 days (item 5.c,
+ * #1497) and past them stays in the database, seen only in the CMS.
  */
 export const ROUTE_STATUSES = ['active', 'pending_review', 'paused', 'removed_by_author', 'removed_by_moderation'] as const
 export type RouteStatus = typeof ROUTE_STATUSES[number]

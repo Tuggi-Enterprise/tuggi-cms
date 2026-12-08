@@ -12,9 +12,13 @@ import {
  * and never DELETEs (BR-ROTA-002); `approve` keeps a reported route on the air and `restore` brings a
  * moderation removal back, both writing `active`. On a route its owner paused (#1494, item 6) the
  * database keeps `paused`: only the owner resumes. All three go through `core.upsert_custom_route`
- * with `p_status`, on the operator's cookie client: the RPC is the one that refuses a non-admin, a
- * `removed_by_author` route (TGW10, BR-ROTA-007), and that stamps `moderation_reviewed_at`, which
- * closes the open reports of the route.
+ * with `p_status`, on the operator's cookie client: the RPC is the one that refuses a non-admin, and
+ * that stamps `moderation_reviewed_at`, which closes the open reports of the route.
+ *
+ * #1497 (BR-ROTA-006 items 5.c and 6, migration 20261208140000): on a route its author deleted,
+ * `remove` is accepted and ends the author's 30 days to restore it; `approve` and `restore` are
+ * refused by the RPC with TGW10, answered here as 409 `route_removed_by_author`. Before that
+ * migration the RPC refuses `remove` too, with the same 409.
  *
  * Since #1106 (BR-ROTA-006 item 3) a route in `pending_review` is NOT approved here: that would put
  * its submission on the air without deciding the version. It answers 409 `use_revision_queue`, and

@@ -1433,7 +1433,9 @@ function RouteEditorModalInner({
                           <p className="text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">{tp('state_label')}</p>
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="inline-flex px-2.5 py-1 rounded-full text-xs font-bold bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200">{tp(stateKey)}</span>
-                            {isAdmin && userRoute && isLiveRouteStatus(routeStatus) && (
+                            {/* #1497 BR-ROTA-006 item 6: the moderation also removes a route its author deleted, which
+                                ends the author's 30 days to restore it (item 5.c). Keep and restore stay off it. */}
+                            {isAdmin && userRoute && (isLiveRouteStatus(routeStatus) || routeStatus === 'removed_by_author') && (
                               <button type="button" disabled={isModerating} onClick={() => moderateRoute('remove')}
                                 className="px-3 py-1 rounded-lg text-xs font-bold bg-red-700 text-white hover:bg-red-800 disabled:opacity-50">
                                 {tp('remove')}
