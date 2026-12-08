@@ -127,7 +127,7 @@ function pipeline(db: Admin, job: ImportJob, apiKey: string) {
     locate: async (places: Parameters<typeof locatePlaces>[0]) => {
       // BR-ROTA-006 item 2.h.vii: Google Places finds the place; nothing of its answer is kept (#1479)
       const geocoder = googleGeocoder({
-        apiKey: Deno.env.get('GOOGLE_CLOUD_API_KEY') ?? '',
+        apiKey: Deno.env.get('GOOGLE_ROUTES_KEY') ?? '',
         fetch,
         now: Date.now,
         deadline: Date.now() + GEOCODE_BUDGET_MS,
