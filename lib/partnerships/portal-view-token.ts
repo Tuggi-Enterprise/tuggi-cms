@@ -205,6 +205,11 @@ const ROUTE_READS = {
   get_my_route_import: ['p_import_id'],
   // #1479 (places-cms.md §11.3, portal-roteiros.md §13.8): the owner's imports, no argument.
   get_my_route_imports: [],
+  // #1497 (BR-ROTA-006 item 5.c.i): the owner's deleted routes still inside the 30 days, no argument.
+  get_my_removed_routes: [],
+  // #1497: the closed list of POI categories (`core.poi_category_vocabulary`, BR-ROTA-009 item 7.a). It lives in
+  // `core`, not `drive`; the CMS never picks the schema: `partner.portal_view_call` runs each name by its own CASE.
+  poi_category_vocabulary: [],
 } as const satisfies FnList
 
 /**
@@ -233,6 +238,11 @@ const ROUTE_WRITES = {
   cancel_my_route_revision: ['p_route_id'],
   // #1479 (places-cms.md §11.3): ties a ready import to the draft the view just saved from it.
   mark_route_import_used: ['p_import_id', 'p_draft_id'],
+  // #1497 (BR-ROTA-006 items 5.a, 5.b, 5.c.iii): pause, resume and restore a route of the owner. The database
+  // checks the route is the owner's and in the state each one asks; none is a legal act (BR-B2B-062 item 4.c).
+  restore_my_route: ['p_route_id'],
+  pause_my_route: ['p_route_id'],
+  resume_my_route: ['p_route_id'],
 } as const satisfies FnList
 
 /** #1433: the names of Roteiros, so a refusal of theirs travels with its code (`TGW*`) for the Portal's sentence. */

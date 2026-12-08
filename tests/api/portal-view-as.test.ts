@@ -449,6 +449,9 @@ const PERSON_READS: [string, Record<string, unknown> | undefined][] = [
   // #1479 the route import (places-cms.md §11.3), the same on both lists
   ['get_my_route_import', { p_import_id: 'f1479f14-1479-4147-8147-f14791479f14' }],
   ['get_my_route_imports', {}],
+  // #1497 (BR-ROTA-006 item 5.c.i), the same on both lists
+  ['get_my_removed_routes', {}],
+  ['poi_category_vocabulary', {}],
 ]
 
 test('#1424: an admin gets a 303 for an approved person, the access names the record ("c", never "s"), and the audit row is of the CLIENT', async () => {
@@ -624,7 +627,7 @@ test('#1424: until partner.portal_view_partner_call exists the read of a person 
 
 test('#1424 #1430 BR-B2B-062 item 4.a: PARTNER_READS is exactly the list of the contract, §11.1 item 4 and block #1430', () => {
   assert.deepEqual([...token.PORTAL_VIEW_PARTNER_READS].sort(), [...new Set(PERSON_READS.map(([fn]) => fn))].sort())
-  assert.equal(token.PORTAL_VIEW_PARTNER_READS.length, 22)
+  assert.equal(token.PORTAL_VIEW_PARTNER_READS.length, 24)
 })
 
 test('#1424: the place token of #996, without "c", still signs and verifies as a submission', () => {
@@ -650,6 +653,10 @@ const ROUTE_CONTRACT_WRITES: Record<string, string[]> = {
   cancel_my_route_revision: ['p_route_id'],
   // #1479 (places-cms.md §11.3)
   mark_route_import_used: ['p_import_id', 'p_draft_id'],
+  // #1497 (BR-ROTA-006 items 5.a, 5.b, 5.c.iii)
+  restore_my_route: ['p_route_id'],
+  pause_my_route: ['p_route_id'],
+  resume_my_route: ['p_route_id'],
 }
 
 /** `places-cms.md` §11.1, block #1430: the place writes and their keys. */
@@ -1135,7 +1142,7 @@ const saveArgs = (over: Record<string, unknown> = {}) => ({
 })
 
 test('#1433 BR-ROTA-006 item 1: the reads and writes of Roteiros are on both lists, by name and never by a portal_ prefix', () => {
-  const reads = ['can_publish_routes', 'get_my_route_list', 'get_my_route_draft', 'get_my_route_revision', 'search_route_stop_pois', 'get_my_route_import', 'get_my_route_imports']
+  const reads = ['can_publish_routes', 'get_my_route_list', 'get_my_route_draft', 'get_my_route_revision', 'search_route_stop_pois', 'get_my_route_import', 'get_my_route_imports', 'get_my_removed_routes', 'poi_category_vocabulary']
   for (const list of [token.PORTAL_VIEW_READS, token.PORTAL_VIEW_PARTNER_READS]) {
     for (const fn of reads) assert.ok((list as readonly string[]).includes(fn), fn)
   }
