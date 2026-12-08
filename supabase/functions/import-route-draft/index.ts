@@ -45,15 +45,14 @@ import {
   type SocialProvider,
 } from '../_shared/social-fetch.ts';
 import {
-  type CacheRow,
   classifySourceUrl,
   type FinishArgs,
+  googleGeocoder,
   handleImportRequest,
   IMPORT_BODY_MAX_BYTES,
   type ImportJob,
   locatePlaces,
   type MatchRow,
-  nominatimGeocoder,
   parseClaimRow,
   runRouteImport,
 } from '../_shared/route-import.ts';
@@ -126,24 +125,10 @@ function pipeline(db: Admin, job: ImportJob, apiKey: string) {
     fetchPage: (url: string) => fetchPageText(publicOnlyFetch(fetch), url),
     extract: geminiExtractor({ fetch, apiKey, sleep }),
     locate: async (places: Parameters<typeof locatePlaces>[0]) => {
-      const geocoder = nominatimGeocoder({
-        cacheGet: async (key) => {
-          const { data } = await core.from('geocode_search_cache')
-            .select('lat,lng,label,precision_level,bbox_south,bbox_west,bbox_north,bbox_east,queried_at')
-            .eq('provider', 'nominatim').eq('query_key', key).maybeSingle();
-          return (data as CacheRow | null) ?? null;
-        },
-        cachePut: async (key, row) => {
-          const { error } = await core.from('geocode_search_cache')
-            .upsert({ provider: 'nominatim', query_key: key, ...row }, { onConflict: 'provider,query_key' });
-          if (error) console.warn(`${TAG} import=${job.importId} geocode_cache_write code=${error.code ?? ''}`);
-        },
-        takeSlot: async () => {
-          const { data, error } = await core.rpc('geocode_take_slot', { p_provider: 'nominatim' });
-          return error || typeof data !== 'number' ? null : data;
-        },
+      // BR-ROTA-006 item 2.h.vii: Google Places finds the place; nothing of its answer is kept (#1479)
+      const geocoder = googleGeocoder({
+        apiKey: Deno.env.get('GOOGLE_CLOUD_API_KEY') ?? '',
         fetch,
-        sleep,
         now: Date.now,
         deadline: Date.now() + GEOCODE_BUDGET_MS,
         log: (line) => console.warn(`${TAG} import=${job.importId} ${line}`),

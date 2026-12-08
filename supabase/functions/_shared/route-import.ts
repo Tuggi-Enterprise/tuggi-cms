@@ -512,13 +512,13 @@ export interface GeoHit {
 }
 
 /**
- * A search that found nothing is `null`; `skip` is a search not made (the queue of the app is full, no time, or the
- * provider failed). `place` searches inside the box of the city, or, when the city was not found, in its country.
+ * A search that found nothing is `null`; `skip` is a search not made (no key, no time, or the
+ * provider failed). `place` searches biased to the box of the city, or, when the city was not found, to its country.
  */
 export interface Geocoder {
   city(q: { city: string; state: string | null; countryCode: string | null }): Promise<GeoHit | null | 'skip'>;
   place(q: { name: string; city: string; box: Box | null; countryCode: string | null }): Promise<GeoHit | null | 'skip'>;
-  /** Requests that went to the provider (the cache answers count nothing). */
+  /** Requests that went to the provider. */
   calls(): number;
 }
 
@@ -621,7 +621,7 @@ const unconfirmedEvidence = (e: Evidence) => e === 'speech' || e === 'on_screen'
 export async function locatePlaces(
   places: ValidPlace[],
   deps: { match: MatchPois; geocoder: Geocoder },
-): Promise<{ places: Array<Record<string, unknown>>; osm: boolean }> {
+): Promise<{ places: Array<Record<string, unknown>> }> {
   const cityKey = (p: ValidPlace) => p.locality ? JSON.stringify([foldForName(p.locality), foldForName(p.admin_area ?? ''), p.country_code]) : null;
   const cities = new Map<string, GeoHit | null>();
   for (const p of places) {
@@ -643,7 +643,6 @@ export async function locatePlaces(
   const byIndex = new Map(rows.filter(isMatched).map((r) => [r.index, r]));
   const candidatesByIndex = new Map(rows.map((r) => [r.index, readCandidates(r.candidates)]));
 
-  let osm = false;
   const out: Array<Record<string, unknown>> = [];
   for (const p of places) {
     const shaky = unconfirmedEvidence(p.evidence);
@@ -665,13 +664,12 @@ export async function locatePlaces(
     } else if (p.locality) {
       const hit = await deps.geocoder.place({ name: p.name, city: p.locality, box, countryCode: p.country_code });
       if (hit && hit !== 'skip') {
-        osm = true;
         match = {
           kind: 'geocoded',
           lat: hit.lat,
           lng: hit.lng,
           precision: hit.precision,
-          provider: 'nominatim',
+          provider: 'google',
           label: hit.label,
           confirmed: hit.precision !== 'city' && !shaky,
         };
@@ -680,30 +678,15 @@ export async function locatePlaces(
     const { index: _i, ...rest } = p;
     out.push({ index: p.index, ...rest, match, candidates });
   }
-  return { places: out, osm };
+  return { places: out };
 }
 
-// ── Nominatim, behind the cache and the one-per-second slot of the app (§13.6) ─────────────────
+// ── Google Places API (New), Text Search: it finds the place, and nothing of it is cached ───────
 
-export interface CacheRow {
-  lat: number | null;
-  lng: number | null;
-  label: string | null;
-  precision_level: Precision | null;
-  bbox_south: number | null;
-  bbox_west: number | null;
-  bbox_north: number | null;
-  bbox_east: number | null;
-  queried_at: string;
-}
-
-export interface NominatimDeps {
-  cacheGet: (queryKey: string) => Promise<CacheRow | null>;
-  cachePut: (queryKey: string, row: Record<string, unknown>) => Promise<void>;
-  /** `core.geocode_take_slot('nominatim')`: ms to wait, `null` to give up. */
-  takeSlot: () => Promise<number | null>;
+export interface GoogleGeocoderDeps {
+  /** The key goes in the `X-Goog-Api-Key` header, never in the URL nor in a log. */
+  apiKey: string;
   fetch: typeof fetch;
-  sleep: (ms: number) => Promise<void>;
   now: () => number;
   /** No search starts past this instant (the function has 400 s, and the model already took its part). */
   deadline: number;
@@ -712,7 +695,7 @@ export interface NominatimDeps {
 }
 
 /** What each search came to, counted for the log of the import. */
-export const GEOCODE_OUTCOMES = ['cached', 'hit', 'empty', 'skip_slot', 'skip_deadline', 'http_error', 'fetch_error'] as const;
+export const GEOCODE_OUTCOMES = ['hit', 'empty', 'skip_no_key', 'skip_deadline', 'http_error', 'fetch_error'] as const;
 export type GeocodeOutcome = typeof GEOCODE_OUTCOMES[number];
 
 /** `hit:3,empty:10,...`, every outcome in a fixed order, for the line `outcome=ready`. */
@@ -720,145 +703,117 @@ export function formatGeocodeOutcomes(counts: Record<GeocodeOutcome, number>): s
   return GEOCODE_OUTCOMES.map((o) => `${o}:${counts[o] ?? 0}`).join(',');
 }
 
+export const PLACES_SEARCH_TEXT = 'https://places.googleapis.com/v1/places:searchText';
 /**
- * The name of a city without the words a writer adds around it ("Luxembourg City", "Ciudad de Panamá"). OSM keeps
- * the bare name, and Nominatim finds no city nor any place whose query carries the extra word (#1479, measured
- * 2026-12-08: `city=Luxembourg City` is empty, `city=Luxembourg` is the city).
+ * Every field here is billed as Text Search Pro at most: nothing of Enterprise (rating, hours, photos, site). A
+ * field added to the mask can move the whole request to a dearer SKU.
  */
-export function bareCityName(city: string): string {
-  const bare = city.trim()
-    .replace(/^(city of|ciudad de|cidade de|ville de|città di)\s+/i, '')
-    .replace(/\s+(city|\(city\))$/i, '')
-    .trim();
-  return bare || city.trim();
+export const PLACES_FIELD_MASK = 'places.id,places.displayName,places.formattedAddress,places.location,places.viewport,places.types';
+
+/** An area, not a point: a stop on it never confirms itself (BR-ROTA-006 item 2.h.vii). */
+const CITY_TYPES = new Set([
+  'locality', 'sublocality', 'neighborhood', 'postal_code', 'colloquial_area', 'country', 'political',
+  'administrative_area_level_1', 'administrative_area_level_2', 'administrative_area_level_3',
+  'administrative_area_level_4', 'administrative_area_level_5', 'administrative_area_level_6',
+  'administrative_area_level_7',
+]);
+const STREET_TYPES = new Set(['route', 'street_address', 'premise', 'subpremise', 'intersection']);
+const POI_TYPES = new Set(['establishment', 'point_of_interest']);
+
+/**
+ * The precision of a Google result by its `types`. An area wins over everything, so a doubtful place stays
+ * unconfirmed; an establishment or a point of interest wins over a street; anything else is a point.
+ */
+export function precisionOfTypes(types: unknown): Precision {
+  const list = Array.isArray(types) ? types.filter((t): t is string => typeof t === 'string') : [];
+  if (list.some((t) => CITY_TYPES.has(t) || t.startsWith('sublocality_level_'))) return 'city';
+  if (list.some((t) => POI_TYPES.has(t))) return 'poi';
+  if (list.some((t) => STREET_TYPES.has(t))) return 'street';
+  return 'poi';
 }
 
-export const NOMINATIM_SEARCH = 'https://nominatim.openstreetmap.org/search';
-/** The usage policy asks for an agent and a referer that name the app. */
-export const NOMINATIM_HEADERS = {
-  'User-Agent': 'TuggiRouteImport/1.0 (+https://partner.tuggi.app)',
-  Referer: 'https://partner.tuggi.app/',
+const latLng = (v: unknown): { lat: number; lng: number } | null => {
+  if (!isPlainObject(v)) return null;
+  const lat = Number(v.latitude), lng = Number(v.longitude);
+  return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
 };
-/** §13.6: a search that found nothing is asked again after 30 days; a found one is kept for good. */
-export const GEOCODE_EMPTY_RETRY_MS = 30 * 24 * 3600 * 1000;
 
-/** §13.6: the key the database accepts, lower case, blanks made one space, trimmed. */
-export function geocodeQueryKey(parts: Array<string | number | null>): string {
-  return parts.map((p) => (p === null ? '' : String(p))).join('|').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 500).trim();
-}
-
-/** The precision of a Nominatim result by its `place_rank` (30 a house or a POI, 26 a street, 16 a city). */
-export function precisionOfRank(rank: unknown): Precision {
-  const r = typeof rank === 'number' ? rank : Number(rank);
-  if (r >= 28) return 'poi';
-  if (r >= 26) return 'street';
-  return 'city';
-}
-
-function hitFromCache(row: CacheRow): GeoHit | null {
-  if (row.lat === null || row.lng === null) return null;
-  const box = row.bbox_south !== null && row.bbox_west !== null && row.bbox_north !== null && row.bbox_east !== null
-    ? { south: row.bbox_south, west: row.bbox_west, north: row.bbox_north, east: row.bbox_east }
-    : null;
-  return { lat: row.lat, lng: row.lng, label: row.label, precision: row.precision_level ?? 'city', box };
-}
-
-/** The first result of a `format=jsonv2` answer, or `null`. */
-export function hitFromNominatim(body: unknown): (GeoHit & { osmType: string | null; osmId: number | null }) | null {
-  const first = Array.isArray(body) ? body[0] : null;
+/** The first place of a `places:searchText` answer, or `null`. The viewport is the box of a city (`matchBox`). */
+export function hitFromGooglePlaces(body: unknown): GeoHit | null {
+  const first = isPlainObject(body) && Array.isArray(body.places) ? body.places[0] : null;
   if (!isPlainObject(first)) return null;
-  const lat = Number(first.lat), lng = Number(first.lon);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
-  const bb = Array.isArray(first.boundingbox) ? first.boundingbox.map(Number) : [];
-  const box = bb.length === 4 && bb.every(Number.isFinite) && bb[0] <= bb[1] && bb[2] <= bb[3]
-    ? { south: bb[0], north: bb[1], west: bb[2], east: bb[3] }
-    : null;
-  const osmType = ['node', 'way', 'relation'].includes(String(first.osm_type)) ? String(first.osm_type) : null;
-  const osmId = Number.isSafeInteger(Number(first.osm_id)) && Number(first.osm_id) > 0 ? Number(first.osm_id) : null;
-  const label = typeof first.display_name === 'string' ? first.display_name.slice(0, 500) : null;
-  return { lat, lng, label, precision: precisionOfRank(first.place_rank), box, osmType, osmId };
+  const at = latLng(first.location);
+  if (!at) return null;
+  const vp = isPlainObject(first.viewport) ? first.viewport : null;
+  const low = vp ? latLng(vp.low) : null, high = vp ? latLng(vp.high) : null;
+  const box = low && high && low.lat <= high.lat ? { south: low.lat, west: low.lng, north: high.lat, east: high.lng } : null;
+  const display = isPlainObject(first.displayName) ? textOrNull(first.displayName.text) : null;
+  const label = (textOrNull(first.formattedAddress) ?? display)?.slice(0, 500) ?? null;
+  return { lat: at.lat, lng: at.lng, label, precision: precisionOfTypes(first.types), box };
 }
 
-type SearchKind = 'city' | 'city_bare' | 'place' | 'place_country';
+/** The reason Google gives for a refusal (`SERVICE_DISABLED`, `API_KEY_INVALID`), an upper case code or nothing. */
+async function refusalReason(res: Response): Promise<string | null> {
+  const body = await res.json().catch(() => null);
+  const err = isPlainObject(body) && isPlainObject(body.error) ? body.error : null;
+  const detail = err && Array.isArray(err.details) ? err.details.find((d) => isPlainObject(d) && typeof d.reason === 'string') : null;
+  const reason = isPlainObject(detail) ? detail.reason : err?.status;
+  return typeof reason === 'string' && /^[A-Z_]{1,64}$/.test(reason) ? reason : null;
+}
 
-export function nominatimGeocoder(deps: NominatimDeps): Geocoder & { outcomes(): Record<GeocodeOutcome, number> } {
+type SearchKind = 'city' | 'place' | 'place_country';
+
+/**
+ * BR-ROTA-006 item 2.h.vii. Google finds the place; the position goes into the import as the point the author
+ * confirms, and no answer is kept in `core.geocode_search_cache` (the terms of Places, and a volume the free tier
+ * covers). A refusal or a network error is a search not made (`skip`): the place stays with no position and the
+ * import goes on.
+ */
+export function googleGeocoder(deps: GoogleGeocoderDeps): Geocoder & { outcomes(): Record<GeocodeOutcome, number> } {
   let calls = 0;
   const counts = Object.fromEntries(GEOCODE_OUTCOMES.map((o) => [o, 0])) as Record<GeocodeOutcome, number>;
   const done = <T>(outcome: GeocodeOutcome, value: T): T => {
     counts[outcome] += 1;
     return value;
   };
-  const search = async (kind: SearchKind, key: string, params: Record<string, string>): Promise<GeoHit | null | 'skip'> => {
-    const cached = await deps.cacheGet(key).catch(() => null);
-    if (cached && (cached.lat !== null || deps.now() - Date.parse(cached.queried_at) < GEOCODE_EMPTY_RETRY_MS)) {
-      return done('cached', hitFromCache(cached));
-    }
+  const search = async (kind: SearchKind, body: Record<string, unknown>): Promise<GeoHit | null | 'skip'> => {
+    if (!deps.apiKey) return done('skip_no_key', 'skip');
     if (deps.now() >= deps.deadline) return done('skip_deadline', 'skip');
-    const wait = await deps.takeSlot().catch(() => null);
-    if (wait === null) return done('skip_slot', 'skip');
-    if (deps.now() + wait >= deps.deadline) return done('skip_deadline', 'skip');
-    if (wait > 0) await deps.sleep(wait);
     calls += 1;
-    let body: unknown;
+    let answer: unknown;
     try {
-      const qs = new URLSearchParams({ format: 'jsonv2', limit: '1', ...params });
-      const res = await deps.fetch(`${NOMINATIM_SEARCH}?${qs}`, { headers: NOMINATIM_HEADERS, signal: AbortSignal.timeout(10_000) });
+      const res = await deps.fetch(PLACES_SEARCH_TEXT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': deps.apiKey, 'X-Goog-FieldMask': PLACES_FIELD_MASK },
+        body: JSON.stringify({ ...body, pageSize: 1 }),
+        signal: AbortSignal.timeout(10_000),
+      });
       if (!res.ok) {
-        // a refusal is not cached: the next import asks again
-        deps.log(`geocode_http status=${res.status} kind=${kind}`);
+        const reason = await refusalReason(res);
+        deps.log(`geocode_http status=${res.status} kind=${kind}${reason ? ` reason=${reason}` : ''}`);
         return done('http_error', 'skip');
       }
-      body = await res.json();
+      answer = await res.json();
     } catch (err) {
       deps.log(`geocode_fetch error=${err instanceof Error ? err.name : 'unknown'} kind=${kind}`);
       return done('fetch_error', 'skip');
     }
-    const hit = hitFromNominatim(body);
-    counts[hit ? 'hit' : 'empty'] += 1;
-    await deps.cachePut(key, {
-      lat: hit?.lat ?? null,
-      lng: hit?.lng ?? null,
-      label: hit?.label ?? null,
-      precision_level: hit?.precision ?? null,
-      osm_type: hit?.osmType ?? null,
-      osm_id: hit?.osmId ?? null,
-      bbox_south: hit?.box?.south ?? null,
-      bbox_west: hit?.box?.west ?? null,
-      bbox_north: hit?.box?.north ?? null,
-      bbox_east: hit?.box?.east ?? null,
-      queried_at: new Date(deps.now()).toISOString(),
-    }).catch(() => {});
-    return hit ? { lat: hit.lat, lng: hit.lng, label: hit.label, precision: hit.precision, box: hit.box } : null;
+    const hit = hitFromGooglePlaces(answer);
+    return done(hit ? 'hit' : 'empty', hit);
   };
-  const structuredCity = (kind: SearchKind, city: string, state: string | null, countryCode: string | null) => {
-    const params: Record<string, string> = { city };
-    if (state) params.state = state;
-    if (countryCode) params.countrycodes = countryCode.toLowerCase();
-    return search(kind, geocodeQueryKey(['city', city, state, countryCode]), params);
-  };
+  const region = (countryCode: string | null) => (countryCode ? { regionCode: countryCode.toUpperCase() } : {});
   return {
-    // The structured search first. Found nothing: once more with the bare name and no state, because the model
-    // writes "Luxembourg City" or a state in its own language, and a free text query is no city (it gave a bar).
-    city: async ({ city, state, countryCode }) => {
-      const hit = await structuredCity('city', city, state, countryCode);
-      const bare = bareCityName(city);
-      if (hit !== null || (bare === city && !state)) return hit;
-      return await structuredCity('city_bare', bare, null, countryCode);
-    },
-    // Inside the box of the city the name alone: the box is the city, and a city word Nominatim does not know
-    // empties the answer. Without a box, the name and the bare city in the country, never the whole world.
+    city: ({ city, state, countryCode }) =>
+      search('city', { textQuery: state ? `${city}, ${state}` : city, ...region(countryCode) }),
+    // Inside the box of the city the box biases the search; without it the country does. The city goes in the
+    // text either way, because a name alone ("Cidade Alta") is a place in many cities.
     place: ({ name, city, box, countryCode }) => {
-      const cc = countryCode ? countryCode.toLowerCase() : null;
-      if (box) {
-        const viewbox = [box.west, box.north, box.east, box.south].map((n) => n.toFixed(3)).join(',');
-        const params: Record<string, string> = { q: name, viewbox, bounded: '1' };
-        if (cc) params.countrycodes = cc;
-        return search('place', geocodeQueryKey(['place', name, countryCode, viewbox]), params);
-      }
-      const text = `${name}, ${bareCityName(city)}`;
-      const params: Record<string, string> = { q: text };
-      if (cc) params.countrycodes = cc;
-      return search('place_country', geocodeQueryKey(['place', text, countryCode, null]), params);
+      const textQuery = `${name}, ${city}`;
+      if (!box) return search('place_country', { textQuery, ...region(countryCode) });
+      const locationBias = {
+        rectangle: { low: { latitude: box.south, longitude: box.west }, high: { latitude: box.north, longitude: box.east } },
+      };
+      return search('place', { textQuery, ...region(countryCode), locationBias });
     },
     calls: () => calls,
     outcomes: () => ({ ...counts }),
@@ -922,7 +877,6 @@ export interface PipelineDeps {
   extract: (input: ExtractionInput) => Promise<ExtractionOutput>;
   locate: (places: ValidPlace[]) => Promise<{
     places: Array<Record<string, unknown>>;
-    osm: boolean;
     geocodeCalls: number;
     geocodeOutcomes: Record<GeocodeOutcome, number>;
   }>;
