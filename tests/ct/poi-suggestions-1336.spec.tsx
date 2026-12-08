@@ -116,8 +116,8 @@ test('#1336 BR-ROTA-009 item 2: corrigir antes de aprovar manda o texto corrigid
   await text.getByRole('button', { name: T.approve_corrected }).click()
   await c.locator(`[data-suggestion="${FACTS_ID}"]`).getByRole('button', { name: T.approve }).click()
   expect(decided).toEqual([
-    [TEXT_ID, { decision: 'approved', text: 'O mirante fica no fim da trilha do Pontal, a dez minutos a pé da praia.' }],
-    [FACTS_ID, { decision: 'approved', text: null }],
+    [TEXT_ID, { decision: 'approved', text: 'O mirante fica no fim da trilha do Pontal, a dez minutos a pé da praia.', category: null }],
+    [FACTS_ID, { decision: 'approved', text: null, category: null }],
   ])
 })
 

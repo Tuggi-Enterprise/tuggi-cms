@@ -42,9 +42,9 @@ test('BR-ROTA-006 item 3 (#1417): the curator reads a version made on the portal
         uncovered_segments: [], filter_flag_reason: null, submitted_at: '2026-12-02T14:05:00Z', good_for: ['family'],
         origin: 'map', travel_mode: 'walk', distance_m: 1840, duration_s: 1500,
         stops: [
-          { kind: 'poi', ref: POI, title: 'Igreja Matriz', description: null, lat: -23.2185, lng: -44.7143, at: null, photo_keys: [], place_details: {}, point_type: null, establishment_type: null, linked: false },
-          { kind: 'annotation', ref: P1, title: 'Mirante do cais', description: 'Daqui se via o porto inteiro.', lat: -23.2191, lng: -44.7131, at: null, photo_keys: [PHOTO], place_details: { good_for: ['family'] }, point_type: 'attraction', establishment_type: null, linked: false },
-          { kind: 'annotation', ref: P2, title: 'Café do Largo', description: 'O café da esquina da praça, com bolo de banana.', lat: -23.2199, lng: -44.7122, at: null, photo_keys: [], place_details: {}, point_type: 'establishment', establishment_type: 'cafe', linked: false },
+          { kind: 'poi', ref: POI, title: 'Igreja Matriz', description: null, lat: -23.2185, lng: -44.7143, at: null, photo_keys: [], categories: [], place_details: {}, point_type: null, establishment_type: null, linked: false },
+          { kind: 'annotation', ref: P1, title: 'Mirante do cais', description: 'Daqui se via o porto inteiro.', lat: -23.2191, lng: -44.7131, at: null, photo_keys: [PHOTO], categories: [], place_details: { good_for: ['family'] }, point_type: 'attraction', establishment_type: null, linked: false },
+          { kind: 'annotation', ref: P2, title: 'Café do Largo', description: 'O café da esquina da praça, com bolo de banana.', lat: -23.2199, lng: -44.7122, at: null, photo_keys: [], categories: [], place_details: {}, point_type: 'establishment', establishment_type: 'cafe', linked: false },
         ],
       },
       live: null,

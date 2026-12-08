@@ -2754,16 +2754,20 @@
         "keeps": "Already a place",
         "none_poi": "No POI: no text",
         "none_place": "No place: no name"
-      }
+      },
+      "creator_content": "Creator content",
+      "creator_categories": "Suggested categories:",
+      "creator_to_queue": "Once the version is approved, whoever follows the route hears this text instead of the POI description, and the content goes to POI suggestions (except at a partner place)."
     },
     "PoiSuggestions": {
       "title": "POI suggestions",
-      "subtitle": "Text, photos and place details sent by app authors, oldest first. Nothing reaches the POI without your approval.",
+      "subtitle": "Text, photos, categories and place details sent by app and route authors, oldest first. Nothing reaches the POI without your approval.",
       "filter_all": "All",
       "kinds": {
         "text": "Text",
         "photo": "Photo",
-        "facts": "Place details"
+        "facts": "Place details",
+        "category": "Category"
       },
       "empty": "No suggestion waiting for approval.",
       "headers": {
@@ -2801,7 +2805,8 @@
         "generic": "That did not work. Try again.",
         "poi_blocked": "This POI takes no suggestions: it became a partner place or an event. Refuse with a reason.",
         "photo_failed": "The photo was not copied. Nothing changed on the POI. Try again.",
-        "text_invalid": "The corrected text has 1 to {max} characters."
+        "text_invalid": "The corrected text has 1 to {max} characters.",
+        "category_invalid": "Choose one of the suggested categories."
       },
       "to_route_review": "Routes to approve",
       "oldest_first": "Oldest first",
@@ -2827,7 +2832,17 @@
       "correction_label": "Corrected text",
       "reject_confirm": "Refuse suggestion",
       "cancel": "Cancel",
-      "reject_hint": "The push to the author does not carry the reason: they read it in the app."
+      "reject_hint": "The push to the author does not carry the reason: they read it in the app.",
+      "origin_route": "From the route {name}",
+      "origin_route_gone": "From a deleted route",
+      "category_none": "This POI has no category yet.",
+      "category_pick": "Choose one to approve.",
+      "category_effect": "Approved, the chosen one replaces the POI category.",
+      "close": "Do not promote",
+      "closing": "Closing…",
+      "close_hint": "Closes with no reason and no notice to the author. Nothing leaves the route.",
+      "closed": "Suggestion closed. The content stays in the route.",
+      "approved_category": "Suggestion approved. The POI category changed."
     },
     "PublicNames": {
       "title": "Public names",

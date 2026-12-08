@@ -17,7 +17,7 @@ const A1 = 'aaaaaaaa-1327-4000-8000-000000000001'
 const A2 = 'aaaaaaaa-1327-4000-8000-000000000002'
 
 const stop = (ref: string, title: string, description: string, place_details: Record<string, unknown>) =>
-  ({ kind: 'annotation', ref, title, description, lat: null, lng: null, at: null, photo_keys: [], place_details })
+  ({ kind: 'annotation', ref, title, description, lat: null, lng: null, at: null, photo_keys: [], categories: [], place_details })
 
 test('BR-ROTA-006 item 3: the curator reads what the place has, the tips and who the route is good for', async ({ mount, page }) => {
   await page.route('**/api/route-revisions', (r) =>

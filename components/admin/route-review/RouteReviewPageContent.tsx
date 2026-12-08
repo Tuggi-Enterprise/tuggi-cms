@@ -308,7 +308,19 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
                       {!diff.first && change !== 'same' && <span className={`rounded px-1.5 text-[10px] font-bold ${CHANGE_CLASS[change]}`}>{t(`changes.${change}`)}</span>}
                       {s.description_ai_assisted && <span className={`rounded px-1.5 text-[10px] font-bold ${CHANGE_CLASS.same}`}>{t('ai_assisted')}</span>}
                     </p>
+                    {/* #1495, BR-ROTA-009 item 7: on a POI stop the text, categories and photos are the creator's */}
+                    {s.kind === 'poi' && (s.description || s.categories.length > 0 || s.photo_keys.length > 0) && (
+                      <p className="mt-1 text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">{t('creator_content')}</p>
+                    )}
                     {s.description && <p className="mt-1 whitespace-pre-line text-sm text-gray-700 dark:text-gray-300">{s.description}</p>}
+                    {s.categories.length > 0 && (
+                      <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-gray-700 dark:text-gray-300">
+                        {t('creator_categories')}
+                        {s.categories.map((c) => (
+                          <span key={c} className="rounded bg-gray-100 px-1.5 font-mono text-[11px] text-gray-800 dark:bg-gray-800 dark:text-gray-200">{c}</span>
+                        ))}
+                      </p>
+                    )}
                     <PlaceDetailsList details={s.place_details} stop={i + 1} />
                     {s.photo_keys.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-2">
@@ -324,6 +336,9 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
                           </figure>
                         ))}
                       </div>
+                    )}
+                    {s.kind === 'poi' && (s.description || s.categories.length > 0 || s.photo_keys.length > 0) && (
+                      <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">{t('creator_to_queue')}</p>
                     )}
                     {/* An establishment becomes a place at the approval, never a POI by hand (BR-ROTA-009 item 1.e). */}
                     {s.kind === 'annotation' && !establishment && (

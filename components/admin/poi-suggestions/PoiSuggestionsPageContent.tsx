@@ -14,6 +14,11 @@
  * waits, one chip filter by kind in the URL (`?kind=`), oldest first, one card per suggestion with
  * its decision. A decided card leaves after the server answered, and the queue is read again so the
  * "live" side of another suggestion for the same POI is the text on the air now.
+ *
+ * #1495 (BR-ROTA-010 items 2.d, 4.d and 10): a suggestion can come from a route (the creator's
+ * content on a POI stop of an approved version), shown with the route's name. Not promoting it closes
+ * it without a reason and without a push ("Não promover", item 10.c). A category suggestion shows
+ * the POI's category now and the 1 to 3 suggested; the curator approves one, which replaces it.
  */
 
 import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -53,6 +58,7 @@ import {
   KIND_FILTERS,
   SUGGESTION_TEXT_MAX,
   attributeChanges,
+  closesWithoutReason,
   countByFilter,
   kindOfFilter,
   parseCorrectedText,
@@ -61,7 +67,11 @@ import {
   type QueueItem,
 } from '@/lib/poi-suggestions/poi-suggestions'
 
-export type Decision = { decision: 'approved'; text: string | null } | { decision: 'rejected'; reason: string }
+export type Decision =
+  | { decision: 'approved'; text: string | null; category: string | null }
+  | { decision: 'rejected'; reason: string }
+  /** A route suggestion not promoted (#1495, BR-ROTA-010 item 10.c): no reason, no push. */
+  | { decision: 'closed' }
 
 /** The state of one card while it decides; an error keeps the card, with the words of the failure. */
 export type CardState = { busy: boolean; error: string | null }
@@ -79,7 +89,7 @@ export interface PoiSuggestionsViewProps {
   onRetry: () => void
 }
 
-const KIND_LABEL = { text: 'kinds.text', photo: 'kinds.photo', attributes: 'kinds.facts' } as const
+const KIND_LABEL = { text: 'kinds.text', photo: 'kinds.photo', attributes: 'kinds.facts', category: 'kinds.category' } as const
 
 /** The name of a language code (`pt-br`) in the curator's language; the code when the browser has none. */
 function useLanguageName(): (code: string | null) => string {
@@ -183,6 +193,10 @@ function SuggestionCard({ item, state, onDecide }: { item: QueueItem; state: Car
   const [refusing, setRefusing] = useState(false)
   const [correcting, setCorrecting] = useState(false)
   const [corrected, setCorrected] = useState(item.proposed_text ?? '')
+  const suggestedCategories = item.categories ?? []
+  // One suggested category is the choice already; two or three wait for the curator (item 4.d).
+  const [category, setCategory] = useState<string | null>(suggestedCategories.length === 1 ? suggestedCategories[0] : null)
+  const fromRoute = closesWithoutReason(item)
   const others = item.other_text_suggestion_ids ?? []
   const blocked = item.poi_block === 'partner' || item.poi_block === 'event'
   const place = [item.city, item.state].filter(Boolean).join(', ')
@@ -200,6 +214,7 @@ function SuggestionCard({ item, state, onDecide }: { item: QueueItem; state: Car
           </h2>
           {place && <span className="text-sm text-gray-500 dark:text-gray-400">{place}</span>}
           {item.poi_block && <span className={cn(STATUS_PILL.base, STATUS_PILL.off)}>{t('offline_pill')}</span>}
+          {fromRoute && <span className="text-sm font-semibold text-primary-800 dark:text-tuggi-blue">{item.route_name ? t('origin_route', { name: item.route_name }) : t('origin_route_gone')}</span>}
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
           <span className="font-semibold text-gray-900 dark:text-white">@{item.author_nickname ?? '—'}</span>
@@ -231,6 +246,7 @@ function SuggestionCard({ item, state, onDecide }: { item: QueueItem; state: Car
       )}
       {item.kind === 'photo' && <PhotoSides item={item} />}
       {item.kind === 'attributes' && <AttributeTable item={item} />}
+      {item.kind === 'category' && <CategorySides item={item} chosen={category} onChoose={setCategory} busy={state.busy} />}
 
       {refusing ? (
         <div
@@ -264,16 +280,28 @@ function SuggestionCard({ item, state, onDecide }: { item: QueueItem; state: Car
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled={state.busy || blocked || !correction.ok}
+            disabled={state.busy || blocked || !correction.ok || (item.kind === 'category' && !category)}
             aria-busy={state.busy || undefined}
-            onClick={() => correction.ok && onDecide(item, { decision: 'approved', text: correction.text })}
+            onClick={() => correction.ok && onDecide(item, { decision: 'approved', text: correction.text, category: item.kind === 'category' ? category : null })}
             className={SAVE_ACTION}
           >
             {state.busy ? t('approving') : correcting ? t('approve_corrected') : t('approve')}
           </button>
-          <button type="button" disabled={state.busy} onClick={() => setRefusing(true)} className={cn(SECONDARY_ACTION, 'disabled:opacity-50')}>
-            {t('reject')}
-          </button>
+          {fromRoute ? (
+            <button
+              type="button"
+              disabled={state.busy}
+              title={t('close_hint')}
+              onClick={() => onDecide(item, { decision: 'closed' })}
+              className={cn(SECONDARY_ACTION, 'disabled:opacity-50')}
+            >
+              {t('close')}
+            </button>
+          ) : (
+            <button type="button" disabled={state.busy} onClick={() => setRefusing(true)} className={cn(SECONDARY_ACTION, 'disabled:opacity-50')}>
+              {t('reject')}
+            </button>
+          )}
           {item.kind === 'text' && (
             <button
               type="button"
@@ -289,6 +317,7 @@ function SuggestionCard({ item, state, onDecide }: { item: QueueItem; state: Car
             </button>
           )}
           <EffectLine item={item} />
+          {fromRoute && <p className="min-w-0 max-w-xl text-[11px] leading-snug text-gray-600 dark:text-gray-400">{t('close_hint')}</p>}
           {state.error && (
             <span role="alert" className="text-sm text-red-700 dark:text-red-400">
               {state.error}
@@ -316,6 +345,8 @@ function EffectLine({ item }: { item: QueueItem }) {
     line = `${t('text_effect')} ${credit}`
   } else if (item.kind === 'photo') {
     line = t('credit_photo', { handle })
+  } else if (item.kind === 'category') {
+    line = t('category_effect')
   }
   if (!line) return null
   return <p className="min-w-0 max-w-xl text-[11px] leading-snug text-gray-600 dark:text-gray-400">{line}</p>
@@ -458,6 +489,36 @@ function PhotoSides({ item }: { item: QueueItem }) {
 }
 
 /** "O que tem no local": one line per key the suggestion brought, with the labels of the route queue. */
+/** The POI's category now and the suggested ones, of which the curator picks one (BR-ROTA-010 item 4.d, #1495). */
+function CategorySides({ item, chosen, onChoose, busy }: { item: QueueItem; chosen: string | null; onChoose: (c: string) => void; busy: boolean }) {
+  const t = useTranslations('Pages.PoiSuggestions')
+  const suggested = item.categories ?? []
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <Side title={t('before')}>
+        {item.current_category ? (
+          <p className="font-mono text-sm text-gray-900 dark:text-white">{item.current_category}</p>
+        ) : (
+          <p className="text-sm text-gray-500 dark:text-gray-400">{t('category_none')}</p>
+        )}
+      </Side>
+      <Side title={t('after')} accent>
+        <fieldset disabled={busy}>
+          <legend className="mb-2 text-xs text-gray-600 dark:text-gray-400">{t('category_pick')}</legend>
+          <div className="flex flex-col gap-1">
+            {suggested.map((c) => (
+              <label key={c} className="flex items-center gap-2 font-mono text-sm text-gray-900 dark:text-white">
+                <input type="radio" name={`category-${item.suggestion_id}`} value={c} checked={chosen === c} onChange={() => onChoose(c)} />
+                {c}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      </Side>
+    </div>
+  )
+}
+
 function AttributeTable({ item }: { item: QueueItem }) {
   const t = useTranslations('Pages.PoiSuggestions')
   const { keyLabel, render } = usePlaceDetailLabels()
@@ -514,6 +575,8 @@ async function fetchQueue(): Promise<Fetched> {
   }
 }
 
+const APPROVED_NOTICE = { text: 'approved_text', photo: 'approved_photo', attributes: 'approved_facts', category: 'approved_category' } as const
+
 /** The words of a failed decision, by the code of the route. */
 function decisionError(t: ReturnType<typeof useTranslations>, code: string): string {
   switch (code) {
@@ -523,6 +586,7 @@ function decisionError(t: ReturnType<typeof useTranslations>, code: string): str
     case 'poi_blocked': return t('errors.poi_blocked')
     case 'photo_missing': case 'photo_publish_failed': return t('errors.photo_failed')
     case 'text_invalid': return t('errors.text_invalid', { max: SUGGESTION_TEXT_MAX })
+    case 'category_invalid': return t('errors.category_invalid')
     default: return t('errors.generic')
   }
 }
@@ -595,7 +659,8 @@ function PoiSuggestionsContent() {
     let msg: string | null = null
     try {
       const path = d.decision === 'approved' ? 'approve' : 'reject'
-      const body = d.decision === 'approved' ? { text: d.text } : { reason: d.reason }
+      const body =
+        d.decision === 'approved' ? { text: d.text, category: d.category } : d.decision === 'closed' ? { close: true } : { reason: d.reason }
       const res = await fetch(`/api/poi-suggestions/${id}/${path}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -607,9 +672,11 @@ function PoiSuggestionsContent() {
         setItems((rows) => rows.filter((r) => r.suggestion_id !== id))
         setNotice(
           res.ok
-            ? d.decision === 'rejected'
-              ? t('rejected')
-              : t(item.kind === 'photo' ? 'approved_photo' : item.kind === 'attributes' ? 'approved_facts' : 'approved_text')
+            ? d.decision === 'closed'
+              ? t('closed')
+              : d.decision === 'rejected'
+                ? t('rejected')
+                : t(APPROVED_NOTICE[item.kind])
             : decisionError(t, String(data.error))
         )
         // The live side of the other suggestions for the same POI is read again (spec §3.3).

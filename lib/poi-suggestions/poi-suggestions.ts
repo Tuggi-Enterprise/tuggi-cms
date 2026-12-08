@@ -11,11 +11,15 @@
 
 import type { AuthorPartner } from '@/lib/routes/route-revisions'
 
-/** `core.poi_suggestions.kind`: one thing per suggestion (BR-ROTA-010 item 2). */
-export type PoiSuggestionKind = 'text' | 'photo' | 'attributes'
+/**
+ * `core.poi_suggestions.kind`: one thing per suggestion (BR-ROTA-010 item 2). `category` since
+ * db-tuggiApp 20261208120000 (#1495, item 2.d): 1 to 3 categories of one route stop, of which the
+ * curator approves at most one.
+ */
+export type PoiSuggestionKind = 'text' | 'photo' | 'attributes' | 'category'
 
 /** The chips of the queue. "O que tem no local" is `facts` in the URL and in the copy. */
-export const KIND_FILTERS = ['all', 'text', 'photo', 'facts'] as const
+export const KIND_FILTERS = ['all', 'text', 'photo', 'category', 'facts'] as const
 export type KindFilter = (typeof KIND_FILTERS)[number]
 
 export function parseKindFilter(value: unknown): KindFilter {
@@ -47,6 +51,20 @@ export interface CurrentPhoto {
   credit_handle: string | null
 }
 
+/**
+ * Where a suggestion came from (`core.poi_suggestions.origin`): the suggestion sheet of the app, or
+ * the creator's content on a POI stop of an approved route version (#1495, BR-ROTA-010 item 10).
+ */
+export type SuggestionOrigin = 'app' | 'route'
+
+/**
+ * BR-ROTA-010 item 10.c: a route suggestion that is not promoted closes without a reason and without
+ * a notice. A row read before the migration has no origin and is the app's.
+ */
+export function closesWithoutReason(row: Pick<PendingSuggestionRow, 'origin'>): boolean {
+  return row.origin === 'route'
+}
+
 /** A row of `core.list_pending_poi_suggestions()`. */
 export interface PendingSuggestionRow {
   suggestion_id: string
@@ -72,6 +90,15 @@ export interface PendingSuggestionRow {
   other_text_suggestion_ids: string[] | null
   current_photos: CurrentPhoto[] | null
   filter_verdict: string | null
+  /** #1495: absent before db-tuggiApp 20261208120000, read as the app's. */
+  origin?: SuggestionOrigin | null
+  /** The route of a route suggestion; `route_name` is its name now, `null` when the route is gone. */
+  route_id?: string | null
+  route_name?: string | null
+  /** The 1 to 3 suggested categories of a `category` suggestion, in the author's order. */
+  categories?: string[] | null
+  /** The POI's `primary_category` now, for a `category` suggestion. */
+  current_category?: string | null
 }
 
 /** "Quem conta hoje" (`core.get_attraction_credit_lines`, BR-ROTA-009 item 4), without the "@". */
@@ -92,7 +119,7 @@ export interface QueueItem extends PendingSuggestionRow {
 
 /** The total of each chip, from the pending rows (the total of the bar is `all`). */
 export function countByFilter(items: Pick<PendingSuggestionRow, 'kind'>[]): Record<KindFilter, number> {
-  const out: Record<KindFilter, number> = { all: items.length, text: 0, photo: 0, facts: 0 }
+  const out: Record<KindFilter, number> = { all: items.length, text: 0, photo: 0, category: 0, facts: 0 }
   for (const item of items) out[filterOfKind(item.kind)] += 1
   return out
 }
@@ -110,6 +137,20 @@ export function parseCorrectedText(
   const text = value.trim()
   if (text.length === 0 || [...text].length > SUGGESTION_TEXT_MAX) return { ok: false, error: 'text_invalid' }
   return { ok: true, text: proposed !== null && text === proposed.trim() ? null : text }
+}
+
+/**
+ * The category the curator approves (BR-ROTA-010 item 4.d, contract `banco-para-cms.md`, "Sugestão que
+ * nasce do roteiro"): required for a `category` suggestion and one of its own categories; nothing for
+ * any other kind. The database checks the same (`TGQ04` DETAIL `category`).
+ */
+export function parseApprovedCategory(
+  value: unknown,
+  row: Pick<PendingSuggestionRow, 'kind' | 'categories'>
+): { ok: true; category: string | null } | { ok: false; error: 'category_invalid' } {
+  if (row.kind !== 'category') return value === null || value === undefined ? { ok: true, category: null } : { ok: false, error: 'category_invalid' }
+  if (typeof value !== 'string' || !(row.categories ?? []).includes(value)) return { ok: false, error: 'category_invalid' }
+  return { ok: true, category: value }
 }
 
 /**
@@ -152,6 +193,7 @@ export type SuggestionActionError =
   | 'poi_blocked'
   | 'reason_invalid'
   | 'text_invalid'
+  | 'category_invalid'
   | 'photo_missing'
   | 'photo_publish_failed'
   | 'not_available'
@@ -169,7 +211,7 @@ export function classifySuggestionError(
     case 'TGQ07': return { status: 409, error: /cancelled|superseded/.test(details ?? '') ? 'cancelled' : 'already_decided' }
     case 'TGQ03': return { status: 409, error: 'poi_blocked' }
     case 'TGQ08': return { status: 400, error: 'reason_invalid' }
-    case 'TGQ04': return { status: 400, error: 'text_invalid' }
+    case 'TGQ04': return { status: 400, error: /category/.test(details ?? '') ? 'category_invalid' : 'text_invalid' }
     case 'TGQ09': return { status: 409, error: 'photo_missing' }
     // the migration is not applied: the function does not exist
     case 'PGRST202': case '42883': return { status: 503, error: 'not_available' }
@@ -177,7 +219,10 @@ export function classifySuggestionError(
   }
 }
 
-/** A decision that answered: `approved`/`rejected`, or `unchanged` when it was already so. */
+/**
+ * A decision that answered: `approved`/`rejected`, `closed` for a route suggestion not promoted
+ * (#1495), or `unchanged` when it was already so.
+ */
 export interface DecisionOutcome {
   outcome: string
   kind: PoiSuggestionKind

@@ -3102,16 +3102,20 @@
         "keeps": "Já virou place",
         "none_poi": "Não vira POI: sem texto",
         "none_place": "Não vira place: sem nome"
-      }
+      },
+      "creator_content": "Conteúdo do criador",
+      "creator_categories": "Categorias sugeridas:",
+      "creator_to_queue": "Aprovada a versão, quem segue o roteiro ouve este texto no lugar da descrição do POI, e o conteúdo entra em Sugestões de POI (menos em local parceiro)."
     },
     "PoiSuggestions": {
       "title": "Sugestões de POI",
-      "subtitle": "Texto, foto e o que tem no local, enviados por autores do app, da mais antiga para a mais nova. Nada entra no POI sem a sua aprovação.",
+      "subtitle": "Texto, foto, categoria e o que tem no local, enviados por autores do app e dos roteiros, da mais antiga para a mais nova. Nada entra no POI sem a sua aprovação.",
       "filter_all": "Todas",
       "kinds": {
         "text": "Texto",
         "photo": "Foto",
-        "facts": "O que tem no local"
+        "facts": "O que tem no local",
+        "category": "Categoria"
       },
       "empty": "Nenhuma sugestão esperando aprovação.",
       "headers": {
@@ -3149,7 +3153,8 @@
         "generic": "Não deu certo. Tente de novo.",
         "poi_blocked": "Este POI não recebe sugestão: virou local parceiro ou evento. Recuse com motivo.",
         "photo_failed": "A foto não foi copiada. Nada mudou no POI. Tente de novo.",
-        "text_invalid": "O texto corrigido tem de 1 a {max} caracteres."
+        "text_invalid": "O texto corrigido tem de 1 a {max} caracteres.",
+        "category_invalid": "Escolha uma das categorias sugeridas."
       },
       "to_route_review": "Roteiros para aprovar",
       "oldest_first": "Mais antigas primeiro",
@@ -3175,7 +3180,17 @@
       "correction_label": "Texto corrigido",
       "reject_confirm": "Recusar sugestão",
       "cancel": "Cancelar",
-      "reject_hint": "O push ao autor não traz o motivo: ele lê no app."
+      "reject_hint": "O push ao autor não traz o motivo: ele lê no app.",
+      "origin_route": "Do roteiro {name}",
+      "origin_route_gone": "De um roteiro apagado",
+      "category_none": "Este POI ainda não tem categoria.",
+      "category_pick": "Escolha uma para aprovar.",
+      "category_effect": "Aprovada, a escolhida substitui a categoria do POI.",
+      "close": "Não promover",
+      "closing": "Fechando…",
+      "close_hint": "Fecha sem motivo e sem avisar o autor. Nada sai do roteiro.",
+      "closed": "Sugestão fechada. O conteúdo continua no roteiro.",
+      "approved_category": "Sugestão aprovada. A categoria do POI mudou."
     },
     "PublicNames": {
       "title": "Nomes públicos",

@@ -17,6 +17,7 @@ import { DIARY_PHOTO_BUCKET, POI_IMAGE_BUCKET, REVIEW_PHOTO_URL_TTL_S } from '@/
 import { authorPartners, notifyDecisionAuthor } from '@/lib/services/route-revision-service'
 import {
   classifySuggestionError,
+  parseApprovedCategory,
   photoFormatOf,
   publicPhotoPath,
   type CreditLine,
@@ -142,14 +143,23 @@ function decision(data: unknown, fallbackKind: PoiSuggestionKind | null): Decisi
 }
 
 /**
+ * The push of an approved category answers 409 until the copy writes its variant (notificacoes.md
+ * §22, #1495): expected, so it is not logged as a failure.
+ */
+const CATEGORY_PUSH_WITHOUT_COPY = 409
+
+/**
  * BR-ROTA-010 item 4: approves one suggestion, with the curator's correction of a text (`text`,
- * BR-ROTA-009 item 2) or as sent (`null`). A photo is copied first. Then, only when the database
- * answered `approved`, the push to the author (item 6), whose failure changes nothing here.
+ * BR-ROTA-009 item 2) or as sent (`null`). A photo is copied first. A category suggestion is approved
+ * with the one category the curator chose among its own (`category`, item 4.d, #1495), checked here
+ * before any call. Then, only when the database answered `approved`, the push to the author (item 6),
+ * whose failure changes nothing here.
  */
 export async function approveSuggestion(
   db: Db,
   suggestionId: string,
   text: string | null,
+  category: unknown,
   accessToken: string | null,
   publicStore: Db = getSupabaseService(),
   encode: PhotoEncoder = reencodeWithoutMetadata,
@@ -158,6 +168,10 @@ export async function approveSuggestion(
   if (!pending.ok) return pending
   // Not pending any more: the database answers what happened (unchanged, TGQ07, TGQ01).
   const row = pending.data.find((r) => r.suggestion_id === suggestionId) ?? null
+
+  // A suggestion that left the queue sends no category: the database answers what happened (unchanged, TGQ07).
+  const chosen = row ? parseApprovedCategory(category, row) : { ok: true as const, category: null }
+  if (!chosen.ok) return { ok: false, status: 400, error: chosen.error }
 
   let photoPath: string | null = null
   if (row?.kind === 'photo') {
@@ -171,6 +185,7 @@ export async function approveSuggestion(
     p_photo_object_path: photoPath,
     p_as_cover: false,
     p_text: row?.kind === 'text' ? text : null,
+    p_category: chosen.category,
   })
   if (error) {
     console.error(`[${TAG}] approve refused:`, error.code)
@@ -178,7 +193,10 @@ export async function approveSuggestion(
   }
   const outcome = decision(data, row?.kind ?? null)
   if (!outcome) return fail(undefined)
-  if (outcome.outcome === 'approved') await notifyDecisionAuthor('poi-suggestion', { suggestionId }, accessToken, TAG)
+  if (outcome.outcome === 'approved') {
+    const expected = outcome.kind === 'category' ? CATEGORY_PUSH_WITHOUT_COPY : undefined
+    await notifyDecisionAuthor('poi-suggestion', { suggestionId }, accessToken, TAG, expected)
+  }
   return { ok: true, data: outcome }
 }
 
@@ -186,11 +204,15 @@ export async function approveSuggestion(
  * BR-ROTA-010 items 3 and 5: refuses with the reason the author reads as written. Nothing changes in
  * the POI. Then the generic push (item 6), which never carries the reason; a second refusal answers
  * `unchanged` and sends nothing.
+ *
+ * `reason` null closes a route suggestion that is not promoted (item 10.c, #1495): the database
+ * answers `closed`, keeps no reason and the author is not told, so no push. On a suggestion of the
+ * app the database refuses the missing reason (`TGQ08`).
  */
 export async function rejectSuggestion(
   db: Db,
   suggestionId: string,
-  reason: string,
+  reason: string | null,
   accessToken: string | null,
 ): Promise<Result<DecisionOutcome>> {
   const { data, error } = await db.schema('core').rpc('reject_poi_suggestion', { p_suggestion_id: suggestionId, p_reason: reason })

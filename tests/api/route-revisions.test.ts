@@ -18,7 +18,9 @@ import type { NextRequest } from 'next/server'
 import ptMessages from '../../messages/pt.json'
 import {
   diffRevisions,
+  narratedStopCount,
   needsTranslationAfterApproval,
+  normalizeStops,
   parsePromotion,
   parseRejectReason,
   promotedPhotoPath,
@@ -35,10 +37,22 @@ const ANNOTATION = '44444444-5555-4666-8777-888888888888'
 const PHOTO = `aaaaaaaa-0000-4000-8000-000000000000/bbbbbbbb-0000-4000-8000-000000000000/cccccccc-0000-4000-8000-000000000000.jpg`
 
 const stop = (over: Partial<RevisionStop>): RevisionStop => ({
-  kind: 'annotation', ref: 'a', title: null, description: null, lat: 1, lng: 1, at: null, photo_keys: [], place_details: {}, ...over,
+  kind: 'annotation', ref: 'a', title: null, description: null, lat: 1, lng: 1, at: null, photo_keys: [], categories: [], place_details: {}, ...over,
 })
 
 // ─── Pure rules ───────────────────────────────────────────────────────────────
+
+test("BR-ROTA-006 item 3, BR-ROTA-009 item 7.a (#1495): the curator reads the creator's text, categories and photos of a POI stop", () => {
+  const [poi, annotation] = normalizeStops([
+    { kind: 'poi', ref: 'p', title: 'Forte', description: 'Subi cedo.', categories: ['monument', 7, 'viewpoint'], photo_keys: ['k1', null] },
+    { kind: 'annotation', ref: 'a', title: 'Nota', description: 'Vista.', categories: ['museum'], photo_keys: ['k2'] },
+  ])
+  assert.deepEqual([poi.description, poi.categories, poi.photo_keys], ['Subi cedo.', ['monument', 'viewpoint'], ['k1']])
+  assert.deepEqual([annotation.description, annotation.categories, annotation.photo_keys], ['Vista.', [], ['k2']], 'description and photo_keys of every stop stay; categories are a POI stop\'s only')
+  assert.equal(narratedStopCount([poi, annotation, stop({ kind: 'poi', ref: 'q' }), stop({ ref: 'b' })]), 2, 'a POI stop with text is translated after the approval')
+  const live = { name: 'x', description: null, visibility: 'public', cover_photo_key: null, stops: [poi] }
+  assert.equal(diffRevisions(live, { ...live, stops: [{ ...poi, categories: ['monument'] }] }).stops[0].change, 'edited')
+})
 
 test('BR-ROTA-006 item 3: the reason is required, at most 1,000 characters, and travels as written', () => {
   assert.deepEqual(parseRejectReason(''), { ok: false, error: 'reason_required' })
@@ -87,10 +101,10 @@ test('BR-ROTA-008 item 7: the line splits at the uncovered stretches the server 
 })
 
 test('contract item 4: after an approval the CMS asks for the translation when the text changed, none is ready, or annotations have text', () => {
-  assert.equal(needsTranslationAfterApproval({ textChanged: true, routeTranslationReady: true, annotationTexts: 0 }), true)
-  assert.equal(needsTranslationAfterApproval({ textChanged: false, routeTranslationReady: false, annotationTexts: 0 }), true)
-  assert.equal(needsTranslationAfterApproval({ textChanged: false, routeTranslationReady: true, annotationTexts: 2 }), true)
-  assert.equal(needsTranslationAfterApproval({ textChanged: false, routeTranslationReady: true, annotationTexts: 0 }), false)
+  assert.equal(needsTranslationAfterApproval({ textChanged: true, routeTranslationReady: true, narratedStops: 0 }), true)
+  assert.equal(needsTranslationAfterApproval({ textChanged: false, routeTranslationReady: false, narratedStops: 0 }), true)
+  assert.equal(needsTranslationAfterApproval({ textChanged: false, routeTranslationReady: true, narratedStops: 2 }), true)
+  assert.equal(needsTranslationAfterApproval({ textChanged: false, routeTranslationReady: true, narratedStops: 0 }), false)
 })
 
 test('#1106: the RPC codes of the contract become precise answers', () => {

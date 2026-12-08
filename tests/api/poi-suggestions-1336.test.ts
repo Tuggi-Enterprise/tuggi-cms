@@ -40,7 +40,7 @@ test('#1336: the kind chip reads ?kind=, "facts" is the attributes, anything els
   assert.equal(parseKindFilter('drop table'), 'all')
   assert.equal(kindOfFilter('all'), null)
   const rows = [{ kind: 'text' }, { kind: 'photo' }, { kind: 'attributes' }, { kind: 'text' }] as Pick<PendingSuggestionRow, 'kind'>[]
-  assert.deepEqual(countByFilter(rows), { all: 4, text: 2, photo: 1, facts: 1 })
+  assert.deepEqual(countByFilter(rows), { all: 4, text: 2, photo: 1, category: 0, facts: 1 })
 })
 
 test('BR-ROTA-009 item 2, BR-ROTA-010 item 2.a (#1336): the correction is 1 to 500 after trimming; the text as sent is no correction', () => {
@@ -295,7 +295,7 @@ test('BR-ROTA-010 item 6 (#1336): a refusal that was already made answers unchan
 test('BR-ROTA-009 item 2 (#1336): approving a corrected text sends p_text; the text as sent goes with p_text null', async () => {
   await approve.POST(request({ text: 'O mirante fica no fim da trilha do Pontal.' }), ctx)
   assert.deepEqual(rpc('approve_poi_suggestion')[0].args, {
-    p_suggestion_id: SUGGESTION, p_photo_object_path: null, p_as_cover: false, p_text: 'O mirante fica no fim da trilha do Pontal.',
+    p_suggestion_id: SUGGESTION, p_photo_object_path: null, p_as_cover: false, p_text: 'O mirante fica no fim da trilha do Pontal.', p_category: null,
   })
   scenario = fresh()
   await approve.POST(request({}), ctx)
@@ -321,7 +321,7 @@ test('BR-ROTA-010 item 2.b and 4.b (#1336): a photo is downloaded on the curator
   assert.equal(scenario.uploads[0].contentType, 'image/jpeg')
   assert.equal((await sharp(scenario.uploads[0].body).metadata()).exif, undefined, 'the public copy carries no EXIF')
   assert.ok(!scenario.uploads[0].body.includes(Buffer.from('AuthorCam')))
-  assert.deepEqual(rpc('approve_poi_suggestion')[0].args, { p_suggestion_id: SUGGESTION, p_photo_object_path: target, p_as_cover: false, p_text: null })
+  assert.deepEqual(rpc('approve_poi_suggestion')[0].args, { p_suggestion_id: SUGGESTION, p_photo_object_path: target, p_as_cover: false, p_text: null, p_category: null })
 })
 
 test('BR-ROTA-010 item 2.b (#1336): a copy that fails approves nothing and tells nobody', async () => {
@@ -355,4 +355,89 @@ test('BR-ROTA-010 item 6 (#1336): a push that fails never undoes the decision', 
   const res = await approve.POST(request({}), ctx)
   assert.equal(res.status, 200)
   assert.equal((await res.json()).outcome, 'approved')
+})
+
+// ── #1495: the suggestion born from a route, and the category ────────────────
+
+function routeRow(kind: 'text' | 'photo' | 'category', over: Record<string, unknown> = {}): Record<string, unknown> {
+  return row(kind === 'category' ? 'text' : kind, {
+    kind, origin: 'route', route_id: '55555555-6666-4777-8888-999999999999', route_name: 'Orla de Paraty',
+    categories: kind === 'category' ? ['viewpoint', 'historic_site'] : null,
+    current_category: kind === 'category' ? 'attraction' : null,
+    proposed_text: kind === 'text' ? 'Subi cedo e vi o sol nascer.' : null,
+    ...over,
+  })
+}
+
+test('BR-ROTA-010 item 10 (#1495): the queue carries the origin, the route and, for a category, the suggested and the current one', async () => {
+  scenario.pending = [routeRow('category')]
+  const res = await list.GET(request(undefined, 'GET'), { params: Promise.resolve({}) })
+  const { items } = await res.json()
+  assert.deepEqual(
+    [items[0].kind, items[0].origin, items[0].route_name, items[0].categories, items[0].current_category],
+    ['category', 'route', 'Orla de Paraty', ['viewpoint', 'historic_site'], 'attraction'],
+  )
+  assert.deepEqual(countByFilter(items), { all: 1, text: 0, photo: 0, category: 1, facts: 0 })
+  assert.equal(kindOfFilter(parseKindFilter('category')), 'category')
+})
+
+test('BR-ROTA-010 item 4.d (#1495): a category is approved with the one the curator chose among the suggested, sent as p_category', async () => {
+  scenario.pending = [routeRow('category')]
+  scenario.approve.data = [{ outcome: 'approved', kind: 'category' }]
+  scenario.push = { status: 409, body: { outcome: 'no_copy' } }
+  const errors = mock.method(console, 'error', () => {})
+  try {
+    const res = await approve.POST(request({ category: 'historic_site' }), ctx)
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), { outcome: 'approved', kind: 'category' })
+    assert.deepEqual(rpc('approve_poi_suggestion')[0].args, {
+      p_suggestion_id: SUGGESTION, p_photo_object_path: null, p_as_cover: false, p_text: null, p_category: 'historic_site',
+    })
+    assert.equal(pushes().length, 1, 'the sender is called; it answers 409 until the copy writes the variant (notificacoes §22)')
+    assert.equal(errors.mock.callCount(), 0, 'the 409 of an approved category is expected, never logged as a failure')
+  } finally {
+    errors.mock.restore()
+  }
+})
+
+test('BR-ROTA-010 item 4.d (#1495): a category outside the suggested ones, a missing one, or one on another kind is 400 and approves nothing', async () => {
+  for (const [pending, body] of [
+    [routeRow('category'), { category: 'museum' }],
+    [routeRow('category'), {}],
+    [routeRow('category'), { category: ['viewpoint'] }],
+    [routeRow('text'), { category: 'viewpoint' }],
+    [row('photo'), { category: 'viewpoint' }],
+  ] as const) {
+    scenario = fresh()
+    scenario.pending = [pending]
+    const res = await approve.POST(request(body), ctx)
+    assert.equal(res.status, 400, JSON.stringify(body))
+    assert.equal((await res.json()).error, 'category_invalid')
+    assert.deepEqual(rpc('approve_poi_suggestion'), [])
+    assert.deepEqual(scenario.uploads, [])
+    assert.deepEqual(pushes(), [])
+  }
+})
+
+test('#1495: TGQ04 DETAIL category is category_invalid; TGQ04 DETAIL text stays text_invalid', () => {
+  assert.deepEqual(classifySuggestionError('TGQ04', 'category'), { status: 400, error: 'category_invalid' })
+  assert.deepEqual(classifySuggestionError('TGQ04', 'text'), { status: 400, error: 'text_invalid' })
+})
+
+test('BR-ROTA-010 item 10.c (#1495): not promoting a route suggestion closes it with p_reason null, answers closed and sends no push', async () => {
+  scenario.pending = [routeRow('text')]
+  scenario.reject.data = [{ outcome: 'closed', kind: 'text' }]
+  const res = await reject.POST(request({ close: true }), ctx)
+  assert.equal(res.status, 200)
+  assert.deepEqual(await res.json(), { outcome: 'closed', kind: 'text' })
+  assert.deepEqual(rpc('reject_poi_suggestion')[0].args, { p_suggestion_id: SUGGESTION, p_reason: null })
+  assert.deepEqual(pushes(), [], 'closed is no decision the author hears of')
+})
+
+test('BR-ROTA-010 item 3 (#1495): closing a suggestion of the app is refused by the database (TGQ08), no push', async () => {
+  scenario.reject = { data: null, error: { code: 'TGQ08' } }
+  const res = await reject.POST(request({ close: true }), ctx)
+  assert.equal(res.status, 400)
+  assert.equal((await res.json()).error, 'reason_invalid')
+  assert.deepEqual(pushes(), [])
 })

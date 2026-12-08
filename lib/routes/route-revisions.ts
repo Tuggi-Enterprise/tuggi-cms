@@ -82,6 +82,12 @@ export interface RevisionStop {
   at: string | null
   photo_keys: string[]
   /**
+   * The categories the creator put on a POI stop (#1495, BR-ROTA-009 item 7.a): 1 to 3 ids of
+   * `core.poi_category_vocabulary`, in the author's order; `[]` on an annotation and on a POI stop
+   * without them. The POI stop's `description` and `photo_keys` are the creator's text and photos.
+   */
+  categories: string[]
+  /**
    * "O que tem no local" of an annotation (BR-ROTA-008 item 4.a), only what is known: no `unknown`,
    * no empty list. `{}` on a story stop and on a version sent before 20261129210000.
    */
@@ -203,6 +209,7 @@ export interface UncoveredSegment {
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null)
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string') : [])
 
 export function normalizeStops(raw: unknown): RevisionStop[] {
   if (!Array.isArray(raw)) return []
@@ -219,7 +226,8 @@ export function normalizeStops(raw: unknown): RevisionStop[] {
       lat: num(s.lat),
       lng: num(s.lng),
       at: str(s.at),
-      photo_keys: Array.isArray(s.photo_keys) ? (s.photo_keys as unknown[]).filter((k): k is string => typeof k === 'string') : [],
+      photo_keys: strings(s.photo_keys),
+      categories: annotation ? [] : strings(s.categories),
       place_details: normalizePlaceDetails(s.place_details),
       description_ai_assisted: annotation && s.description_ai_assisted === true,
       point_type: pointType,
@@ -273,9 +281,13 @@ export function revisionPhotoKeys(rev: Pick<RevisionContent, 'stops' | 'cover_ph
   return keys
 }
 
-/** Annotation stops that carry text: the ones translated and narrated after the approval. */
-export function annotationTextCount(stops: RevisionStop[]): number {
-  return stops.filter((s) => s.kind === 'annotation' && (s.title || s.description)).length
+/**
+ * Stops that carry the author's text, the ones translated and narrated after the approval: an
+ * annotation with a note or a description, and a POI stop with the creator's text (BR-ROTA-009 item
+ * 7.c, #1495). The same choice as `stopTexts` of `generate-translated-audio`.
+ */
+export function narratedStopCount(stops: RevisionStop[]): number {
+  return stops.filter((s) => (s.kind === 'annotation' ? Boolean(s.title || s.description) : Boolean(s.description))).length
 }
 
 // ─── Refusal ──────────────────────────────────────────────────────────────────
@@ -319,15 +331,15 @@ export function classifyRevisionError(code: string | undefined): { status: numbe
 /**
  * Whether the CMS asks `generate-translated-audio` for the approved version (contract, "O que fica
  * com o dev", item 4): the name or description changed (`text_changed`, the database deleted the old
- * translations), the route has no ready translation yet, or the version has annotation text (each
- * version starts with no stop translation, BR-ROTA-008 item 5).
+ * translations), the route has no ready translation yet, or the version has stop text (each
+ * version starts with no stop translation, BR-ROTA-008 item 5, BR-ROTA-009 item 7.c).
  */
 export function needsTranslationAfterApproval(input: {
   textChanged: boolean
   routeTranslationReady: boolean
-  annotationTexts: number
+  narratedStops: number
 }): boolean {
-  return input.textChanged || !input.routeTranslationReady || input.annotationTexts > 0
+  return input.textChanged || !input.routeTranslationReady || input.narratedStops > 0
 }
 
 // ─── Diff between the version on the air and the pending one ─────────────────
@@ -383,6 +395,7 @@ export function diffRevisions(
     if (!before) return { kind: s.kind, ref: s.ref, title: s.title, change: 'added' as const }
     const edited = before.title !== s.title || before.description !== s.description
       || before.photo_keys.join('|') !== s.photo_keys.join('|')
+      || before.categories.join('|') !== s.categories.join('|')
       || placeDetailsKey(before.place_details) !== placeDetailsKey(s.place_details)
     if (edited) return { kind: s.kind, ref: s.ref, title: s.title, change: 'edited' as const }
     const moved = keptLive.indexOf(stopKey(s)) !== keptPending.indexOf(stopKey(s))

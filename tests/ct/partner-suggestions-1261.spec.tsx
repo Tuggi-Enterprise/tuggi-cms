@@ -229,7 +229,7 @@ async function stubReview(page: Page) {
         id: 'r1', route_id: 'x1', revision_no: 1, state: 'pending', name: 'Cabo Frio em um dia',
         description: 'Do café na Praia do Forte ao pôr do sol no Canal do Itajuru, com quatro paradas a pé.',
         visibility: 'public', cover_photo_key: null, uncovered_segments: [], filter_flag_reason: null, submitted_at: '2026-11-23T10:00:00Z', good_for: [],
-        stops: [{ kind: 'annotation', ref: ANNOTATION, title: 'Quiosque do Tonho', description: 'Peixe frito na areia.', lat: null, lng: null, at: null, photo_keys: [], place_details: {} }],
+        stops: [{ kind: 'annotation', ref: ANNOTATION, title: 'Quiosque do Tonho', description: 'Peixe frito na areia.', lat: null, lng: null, at: null, photo_keys: [], categories: [], place_details: {} }],
       },
       live: null,
       route: { id: 'x1', slug: null, status: 'pending_review', live_revision_id: null },

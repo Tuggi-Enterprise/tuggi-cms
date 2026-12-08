@@ -56,7 +56,7 @@ const ALL_UNKNOWN = {
 
 const stop = (over: Partial<RevisionStop>): RevisionStop => ({
   kind: 'annotation', ref: 'a', title: 'Mirante', description: 'Vista da baía.', lat: null, lng: null, at: null,
-  photo_keys: [], place_details: {}, ...over,
+  photo_keys: [], categories: [], place_details: {}, ...over,
 })
 
 const revision = (stops: RevisionStop[], goodFor: string[]): RevisionContent => ({

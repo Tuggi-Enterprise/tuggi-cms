@@ -23,7 +23,7 @@ import {
   POI_IMAGE_BUCKET,
   REVIEW_PHOTO_URL_TTL_S,
   REVISION_COLUMNS,
-  annotationTextCount,
+  narratedStopCount,
   boundingBox,
   canPromote,
   classifyRevisionError,
@@ -301,6 +301,8 @@ export async function notifyDecisionAuthor(
   body: Record<string, string>,
   accessToken: string | null,
   tag: string,
+  /** A status the caller knows the sender answers without sending (#1495): logged as info, not as a failure. */
+  expectedStatus?: number,
 ): Promise<void> {
   if (!accessToken) {
     console.error(`[${tag}] author push skipped: no session`)
@@ -315,7 +317,8 @@ export async function notifyDecisionAuthor(
     })
     const answer = (await res.json().catch(() => null)) as { outcome?: unknown } | null
     const outcome = typeof answer?.outcome === 'string' ? answer.outcome : 'unknown'
-    if (!res.ok || outcome !== 'sent') console.error(`[${tag}] author push not sent:`, res.status, outcome)
+    if (expectedStatus !== undefined && res.status === expectedStatus) console.info(`[${tag}] author push not due:`, res.status, outcome)
+    else if (!res.ok || outcome !== 'sent') console.error(`[${tag}] author push not sent:`, res.status, outcome)
   } catch (error) {
     console.error(`[${tag}] author push failed:`, (error as Error)?.name ?? 'Error')
   }
@@ -355,7 +358,7 @@ export async function approveRevision(db: Db, revisionId: string, accessToken: s
   const needed = needsTranslationAfterApproval({
     textChanged: outcome.text_changed,
     routeTranslationReady: Array.isArray(ready) && ready.length > 0,
-    annotationTexts: annotationTextCount(rev.data.stops),
+    narratedStops: narratedStopCount(rev.data.stops),
   })
   if (needed) {
     const status = accessToken ? await requestRouteTranslation(outcome.route_id, accessToken) : 401
