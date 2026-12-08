@@ -3193,8 +3193,8 @@
       "close_hint": "Fecha sem motivo e sem avisar o autor. Nada sai do roteiro.",
       "closed": "Sugestão fechada. O conteúdo continua no roteiro.",
       "approved_category": "Sugestão aprovada. A categoria do POI mudou.",
-      "origin_places": "Lista de lugares",
-      "approved_name": "Sugestão aprovada. O nome do POI mudou.",
+      "origin_places": "Da lista de lugares do portal",
+      "approved_name": "Sugestão aprovada. O POI tem nome novo. A voz e as traduções saem na próxima vez que alguém ouvir o POI em cada idioma.",
       "name_label": "Nome que vai ao ar",
       "name_effect": "Aprovado, o nome substitui o atual do POI.",
       "edit_group": "Um envio de @{handle} · {count, plural, one {# campo} other {# campos}}"
@@ -3562,7 +3562,9 @@
         "rejected_edit": "Edição recusada",
         "approved_text": "Texto aprovado",
         "approved_photo": "Foto aprovada",
-        "approved_facts": "O que tem no local, aprovado"
+        "approved_facts": "O que tem no local, aprovado",
+        "approved_name": "Nome aprovado",
+        "approved_category": "Categoria aprovada"
       },
       "texts": {
         "title": "Textos",
@@ -4368,8 +4370,8 @@
           "available_languages": "Idiomas Disponíveis: {languages}",
           "has_audio_url": "Possui URL de Áudio: {hasAudio}"
         },
-        "inactivated_by_author": "Inativado pelo autor",
-        "inactivated_by_author_hint": "O autor tirou este lugar do mapa. Só ele o reativa."
+        "inactivated_by_author": "Inativo pelo autor",
+        "inactivated_by_author_hint": "O autor tirou este POI do mapa pelo portal, e só ele o põe de volta."
       },
       "sidebar": {
         "navigation": "Navegação"
@@ -4415,7 +4417,7 @@
         "nearby_error": "Erro ao buscar POIs próximos",
         "poi_activated": "POI ativado com sucesso",
         "poi_deactivated": "POI desativado com sucesso",
-        "poi_author_inactivated": "O autor tirou este lugar do mapa. Só ele o reativa."
+        "poi_author_inactivated": "Só o autor reativa este POI, pelo portal. Atualizamos a ficha."
       },
       "messages": {
         "draw_poi_boundary_instruction": "Clique no mapa para desenhar um polígono representando o limite do POI. Isso é importante para trigger points de alta precisão.",

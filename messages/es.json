@@ -2833,8 +2833,8 @@
       "close_hint": "Cierra sin motivo y sin avisar al autor. Nada sale de la ruta.",
       "closed": "Sugerencia cerrada. El contenido sigue en la ruta.",
       "approved_category": "Sugerencia aprobada. La categoría del POI cambió.",
-      "origin_places": "Lista de lugares",
-      "approved_name": "Sugerencia aprobada. El nombre del POI cambió.",
+      "origin_places": "De la lista de lugares del portal",
+      "approved_name": "Sugerencia aprobada. El POI tiene un nombre nuevo. La voz y las traducciones salen la próxima vez que alguien escuche el POI en cada idioma.",
       "name_label": "Nombre que se publica",
       "name_effect": "Aprobado, el nombre reemplaza el actual del POI.",
       "edit_group": "Un envío de @{handle} · {count, plural, one {# campo} other {# campos}}"
@@ -3202,7 +3202,9 @@
         "rejected_edit": "Edición rechazada",
         "approved_text": "Texto aprobado",
         "approved_photo": "Foto aprobada",
-        "approved_facts": "Qué hay en el lugar, aprobado"
+        "approved_facts": "Qué hay en el lugar, aprobado",
+        "approved_name": "Nombre aprobado",
+        "approved_category": "Categoría aprobada"
       },
       "texts": {
         "title": "Textos",
@@ -3997,8 +3999,8 @@
           "has_audio_url": "Tiene URL de Audio: {hasAudio}",
           "first_description_preview": "Vista Previa de la Primera Descripción: {preview}..."
         },
-        "inactivated_by_author": "Desactivado por el autor",
-        "inactivated_by_author_hint": "El autor sacó este lugar del mapa. Solo él lo reactiva."
+        "inactivated_by_author": "Inactivo por el autor",
+        "inactivated_by_author_hint": "El autor sacó este POI del mapa desde el portal, y solo él puede volver a ponerlo."
       },
       "sidebar": {
         "navigation": "Navegación"
@@ -4044,7 +4046,7 @@
         "nearby_error": "Error al buscar POIs cercanos",
         "poi_activated": "POI activado con éxito",
         "poi_deactivated": "POI desactivado con éxito",
-        "poi_author_inactivated": "El autor sacó este lugar del mapa. Solo él lo reactiva."
+        "poi_author_inactivated": "Solo el autor puede reactivar este POI, desde el portal. Actualizamos la ficha."
       },
       "messages": {
         "draw_poi_boundary_instruction": "Haz clic en el mapa para dibujar un polígono que represente el límite del POI. Esto es importante para puntos de activación de alta precisión.",

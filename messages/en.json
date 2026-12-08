@@ -2845,8 +2845,8 @@
       "close_hint": "Closes with no reason and no notice to the author. Nothing leaves the route.",
       "closed": "Suggestion closed. The content stays in the route.",
       "approved_category": "Suggestion approved. The POI category changed.",
-      "origin_places": "List of places",
-      "approved_name": "Suggestion approved. The POI name changed.",
+      "origin_places": "From the portal's places list",
+      "approved_name": "Suggestion approved. The POI has a new name. The voice and the translations come the next time someone listens to the POI in each language.",
       "name_label": "Name that goes live",
       "name_effect": "Approved, the name replaces the current POI name.",
       "edit_group": "One submission by @{handle} · {count, plural, one {# field} other {# fields}}"
@@ -3214,7 +3214,9 @@
         "rejected_edit": "Edit rejected",
         "approved_text": "Text approved",
         "approved_photo": "Photo approved",
-        "approved_facts": "Place details approved"
+        "approved_facts": "Place details approved",
+        "approved_name": "Name approved",
+        "approved_category": "Category approved"
       },
       "texts": {
         "title": "Texts",
@@ -4008,8 +4010,8 @@
           "available_languages": "Available Languages: {languages}",
           "has_audio_url": "Has Audio URL: {hasAudio}"
         },
-        "inactivated_by_author": "Deactivated by the author",
-        "inactivated_by_author_hint": "The author took this place off the map. Only the author puts it back."
+        "inactivated_by_author": "Deactivated by author",
+        "inactivated_by_author_hint": "The author took this POI off the map in the portal, and only they can bring it back."
       },
       "sidebar": {
         "navigation": "Navigation"
@@ -4055,7 +4057,7 @@
         "nearby_error": "Error fetching nearby POIs",
         "poi_activated": "POI activated successfully",
         "poi_deactivated": "POI deactivated successfully",
-        "poi_author_inactivated": "The author took this place off the map. Only the author puts it back."
+        "poi_author_inactivated": "Only the author can reactivate this POI, in the portal. We refreshed the details."
       },
       "messages": {
         "draw_poi_boundary_instruction": "Click on the map to draw a polygon representing the POI boundary. This is important for high-precision trigger points.",
