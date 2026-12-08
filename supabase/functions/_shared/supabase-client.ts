@@ -67,3 +67,14 @@ export function createAnonClient() {
     }
   });
 }
+
+/**
+ * A client on the publishable key that acts as the caller: the caller's own JWT in every request, so RLS and
+ * `auth.uid()` decide what it reads (#1493, the portal's route draft in the description help).
+ */
+export function createUserClient(jwt: string) {
+  return createClient(getSupabaseUrl(), getPublishableKey(), {
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+    global: { headers: { Authorization: `Bearer ${jwt}` } },
+  });
+}

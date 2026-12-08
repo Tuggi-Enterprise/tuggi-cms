@@ -23,6 +23,12 @@
  * Specific answers: 422 when there is no current description and no fact marked; 429 reasons
  * `annotation_limit` and `daily_limit`. The rest is in `description-assist.ts`.
  *
+ * The portal (#1493) names an own point of its route draft (`draftId` and `pointId`) in place of the app's
+ * `annotationId`. The draft must be the session's and have that point (`drive.get_my_route_draft` with the user's own
+ * token, else 403 `not_allowed`); the point's own `point_type` is the kind sent to the claim, over the body's. The use
+ * is counted by the same claim under the point's id: the server mints it, so it never meets an annotation's, and the
+ * claim counts an id it does not find among the annotations as one not synced yet.
+ *
  * Deno module; its imports are siblings without imports, so `_tests` runs it as is.
  */
 
@@ -35,7 +41,10 @@ import {
   establishmentFacts,
   factSentences,
   hasAnyFact,
+  draftPointOf,
   isPlainObject,
+  type MyDraftRead,
+  oneUuidOf,
   optionalText,
   parseLanguage,
   parsePlaceFacts,
@@ -58,7 +67,11 @@ const NEARBY_TEXT_MAX_CHARS = 1200;
 export type PlaceKind = 'attraction' | 'establishment';
 
 export interface AssistRequest {
-  annotationId: string;
+  /** The app's annotation, or `null` when the portal's point is named. */
+  annotationId: string | null;
+  /** #1493: the portal's route draft and its own point, both or neither. */
+  draftId: string | null;
+  pointId: string | null;
   language: string;
   placeKind: PlaceKind;
   lat: number;
@@ -82,6 +95,8 @@ export interface AssistDeps {
   hasApiKey: boolean;
   /** `drive.claim_description_assist_as` with the user id of the token. Counts the use when allowed. */
   claim: (userId: string, request: AssistRequest) => Promise<ClaimResult>;
+  /** #1493: the portal's draft as the session reads it (`readMyRouteDraft`); asked only when the body names one. */
+  readMyDraft: (draftId: string) => Promise<MyDraftRead>;
   /** One Gemini call with the prompt; the raw text. Throws on any failure. */
   generate: (prompt: string) => Promise<string>;
 }
@@ -89,8 +104,12 @@ export interface AssistDeps {
 /** The body as the contract fixes it, or `null`. Keys the contract does not name are ignored. */
 export function parseAssistRequest(body: unknown): AssistRequest | null {
   if (!isPlainObject(body)) return null;
-  const { annotationId, placeKind, lat, lng, placeName, currentDescription } = body;
-  if (typeof annotationId !== 'string' || !UUID_RE.test(annotationId)) return null;
+  const { placeKind, lat, lng, placeName, currentDescription } = body;
+  // The app's annotation, or (#1493) the portal's draft with its point: one of the two, never both.
+  const target = oneUuidOf(body.annotationId, body.draftId);
+  if (!target) return null;
+  const pointId = body.pointId;
+  if (target.second !== null ? typeof pointId !== 'string' || !UUID_RE.test(pointId) : pointId !== undefined && pointId !== null) return null;
   const language = parseLanguage(body.language);
   if (!language) return null;
   if (placeKind !== 'attraction' && placeKind !== 'establishment') return null;
@@ -102,7 +121,9 @@ export function parseAssistRequest(body: unknown): AssistRequest | null {
   const facts = parsePlaceFacts(body.facts);
   if (facts === null) return null;
   return {
-    annotationId: annotationId.toLowerCase(),
+    annotationId: target.first,
+    draftId: target.second,
+    pointId: target.second !== null ? (pointId as string).toLowerCase() : null,
     language,
     placeKind,
     lat,
@@ -111,6 +132,11 @@ export function parseAssistRequest(body: unknown): AssistRequest | null {
     currentDescription: description,
     facts,
   };
+}
+
+/** The id the claim counts the use under: the annotation's, or the portal point's (#1493). */
+export function annotationBudgetId(request: AssistRequest): string {
+  return (request.annotationId ?? request.pointId) as string;
 }
 
 /** True when the author told nothing the model could tell back: no description and no fact. */
@@ -192,6 +218,18 @@ export function handleDescriptionAssist(
 ): Promise<AssistAnswer> {
   return runDescriptionAssist(body, userId, {
     ...deps,
+    // #1493: a draft of another account, or without that point, is refused before the claim, so it counts nothing;
+    // the point's own kind goes to the claim (BR-ROTA-008 item 4.c), so an establishment never gets the nearby POI.
+    claim: async (uid, request) => {
+      if (!request.draftId || !request.pointId) return deps.claim(uid, request);
+      const read = await deps.readMyDraft(request.draftId);
+      if (!read.ok) return { ok: false, code: null };
+      const point = read.doc ? draftPointOf(read.doc, request.pointId) : null;
+      if (!point) return { ok: true, allowed: false, reason: 'not_allowed' };
+      if (!point.pointType) return deps.claim(uid, request);
+      const claim = await deps.claim(uid, { ...request, placeKind: point.pointType });
+      return claim.ok && claim.allowed ? { ...claim, placeKind: claim.placeKind ?? point.pointType } : claim;
+    },
     parse: parseAssistRequest,
     hasNothingToEnrich,
     maxChars: ASSIST_DESCRIPTION_MAX_CHARS,

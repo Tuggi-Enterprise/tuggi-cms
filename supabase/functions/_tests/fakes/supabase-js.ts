@@ -41,6 +41,11 @@ export interface Scenario {
   /** The error a query on a table answers, by its chain; tables not listed never fail. */
   tableErrors: Record<string, (chain: string[]) => { code?: string } | null>;
   calls: string[];
+  /**
+   * #1493: who made each RPC, `<fn>:<Authorization header of the client>`, or `<fn>:admin` for a client created
+   * without one (the service role's). Reset with `calls` by `request()`.
+   */
+  rpcAuth: string[];
   /** Every insert, update and upsert, in order. Reset with `calls` by `request()`. */
   writes: FakeWrite[];
   /**
@@ -59,6 +64,7 @@ export const scenario: Scenario = {
   rpcs: {},
   tableErrors: {},
   calls: [],
+  rpcAuth: [],
   writes: [],
 };
 
@@ -103,7 +109,7 @@ function entitlementResult(): Promise<unknown> {
   return Promise.resolve(scenario.entitlement);
 }
 
-function schemaScope(): Record<string, unknown> {
+function schemaScope(auth: string): Record<string, unknown> {
   return {
     from: (table: string) => {
       scenario.calls.push(`from:${table}`);
@@ -111,6 +117,7 @@ function schemaScope(): Record<string, unknown> {
     },
     rpc: (fn: string, args?: Record<string, unknown>) => {
       scenario.calls.push(`rpc:${fn}`);
+      scenario.rpcAuth.push(`${fn}:${auth}`);
       if (fn === 'get_entitlement') return builder(entitlementResult);
       const answer = scenario.rpcs[fn];
       return builder(() => Promise.resolve(typeof answer === 'function' ? answer(args) : (answer ?? EMPTY)));
@@ -120,9 +127,11 @@ function schemaScope(): Record<string, unknown> {
 
 // deno-lint-ignore no-explicit-any
 export function createClient(_url: string, _key: string, _options?: unknown): any {
+  const headers = (_options as { global?: { headers?: Record<string, string> } } | undefined)?.global?.headers;
+  const auth = headers?.Authorization ?? 'admin';
   return {
-    ...schemaScope(),
-    schema: () => schemaScope(),
+    ...schemaScope(auth),
+    schema: () => schemaScope(auth),
     auth: {
       getUser: () => {
         scenario.calls.push('auth:getUser');

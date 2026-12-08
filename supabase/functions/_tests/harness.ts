@@ -63,6 +63,7 @@ let ipCounter = 0;
 export function request(body: unknown): Request {
   scenario.calls.length = 0;
   scenario.writes.length = 0;
+  scenario.rpcAuth.length = 0;
   fetchCalls.length = 0;
   fetchBodies.length = 0;
   ipCounter += 1;

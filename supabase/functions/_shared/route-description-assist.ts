@@ -20,6 +20,11 @@
  * stop with a name, a description or a fact; 429 reasons `route_limit` and `daily_limit`. The rest
  * is in `description-assist.ts`.
  *
+ * The portal (#1493) names its route draft (`draftId`) in place of the app's diary (`diaryId`); exactly one of the
+ * two. The draft must be the session's (`drive.get_my_route_draft` with the user's own token, else 403 `not_allowed`),
+ * and its use is counted by the same claim under the draft's id: the claim counts an id it does not find among the
+ * diaries as a diary not synced yet, and a draft id is minted by the portal, so it never meets a diary's.
+ *
  * Deno module; its imports are siblings without imports, so `_tests` runs it as is.
  */
 
@@ -29,6 +34,8 @@ import {
   type AssistAnswer,
   type ClaimResultOf,
   commonRules,
+  type MyDraftRead,
+  oneUuidOf,
   factSentences,
   GOOD_FOR_LABELS,
   hasAnyFact,
@@ -39,7 +46,6 @@ import {
   parsePlaceFacts,
   type PlaceFacts,
   runDescriptionAssist,
-  UUID_RE,
 } from './description-assist.ts';
 
 export const ROUTE_ASSIST_PROMPT_VERSION = 'route-description-assist-v1';
@@ -78,7 +84,10 @@ export interface RouteStop {
 }
 
 export interface RouteAssistRequest {
-  diaryId: string;
+  /** The app's diary, or `null` when the portal's draft is named. */
+  diaryId: string | null;
+  /** The portal's route draft (#1493), or `null` when the app's diary is named. */
+  draftId: string | null;
   language: string;
   routeName: string;
   currentDescription: string;
@@ -96,6 +105,8 @@ export interface RouteAssistDeps {
   hasApiKey: boolean;
   /** `drive.claim_route_description_assist_as` with the user id of the token. Counts the use when allowed. */
   claim: (userId: string, request: RouteAssistRequest) => Promise<RouteClaimResult>;
+  /** #1493: the portal's draft as the session reads it (`readMyRouteDraft`); asked only when the body names one. */
+  readMyDraft: (draftId: string) => Promise<MyDraftRead>;
   /** One Gemini call with the prompt; the raw text. Throws on any failure. */
   generate: (prompt: string) => Promise<string>;
 }
@@ -115,8 +126,9 @@ function parseStop(value: unknown): RouteStop | null {
  */
 export function parseRouteAssistRequest(body: unknown): RouteAssistRequest | null {
   if (!isPlainObject(body)) return null;
-  const { diaryId, audience, bestMoment, stops } = body;
-  if (typeof diaryId !== 'string' || !UUID_RE.test(diaryId)) return null;
+  const { audience, bestMoment, stops } = body;
+  const target = oneUuidOf(body.diaryId, body.draftId);
+  if (!target) return null;
   const language = parseLanguage(body.language);
   if (!language) return null;
   const routeName = optionalText(body.routeName, ROUTE_ASSIST_NAME_MAX_CHARS);
@@ -135,7 +147,8 @@ export function parseRouteAssistRequest(body: unknown): RouteAssistRequest | nul
     parsedStops.push(parsed);
   }
   return {
-    diaryId: diaryId.toLowerCase(),
+    diaryId: target.first,
+    draftId: target.second,
     language,
     routeName,
     currentDescription,
@@ -144,6 +157,11 @@ export function parseRouteAssistRequest(body: unknown): RouteAssistRequest | nul
     mainTip,
     stops: parsedStops,
   };
+}
+
+/** The id the claim counts the use under: the diary's, or the portal draft's (#1493). */
+export function routeBudgetId(request: RouteAssistRequest): string {
+  return (request.diaryId ?? request.draftId) as string;
 }
 
 /** True when the author told nothing the model could tell back. The route name alone is not enough. */
@@ -218,6 +236,15 @@ export function handleRouteDescriptionAssist(
 ): Promise<AssistAnswer> {
   return runDescriptionAssist(body, userId, {
     ...deps,
+    // #1493: a draft of another account (or none) is refused before the claim, so it counts nothing.
+    claim: async (uid, request) => {
+      if (request.draftId) {
+        const read = await deps.readMyDraft(request.draftId);
+        if (!read.ok) return { ok: false, code: null };
+        if (!read.doc) return { ok: true, allowed: false, reason: 'not_allowed' };
+      }
+      return deps.claim(uid, request);
+    },
     parse: parseRouteAssistRequest,
     hasNothingToEnrich: hasNothingToEnrichRoute,
     maxChars: ROUTE_ASSIST_DESCRIPTION_MAX_CHARS,

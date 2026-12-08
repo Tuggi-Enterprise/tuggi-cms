@@ -13,7 +13,7 @@
  */
 import { assert, assertEquals } from './assert.ts';
 import { fetchBodies, fetchCalls, loadHandler, network, request, scenario } from './harness.ts';
-import { ASSIST_DESCRIPTION_MODEL, cleanAssistText } from '../_shared/description-assist.ts';
+import { ASSIST_DESCRIPTION_MODEL, cleanAssistText, type MyDraftRead } from '../_shared/description-assist.ts';
 import {
   ASSIST_DESCRIPTION_MAX_CHARS,
   buildAssistPrompt,
@@ -40,10 +40,14 @@ const body = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-function fakes(opts: { claim?: ClaimResult | Error; text?: string | Error; hasApiKey?: boolean } = {}) {
-  const trail = { claims: [] as Array<{ userId: string; request: AssistRequest }>, prompts: [] as string[] };
+function fakes(opts: { claim?: ClaimResult | Error; text?: string | Error; hasApiKey?: boolean; draft?: MyDraftRead } = {}) {
+  const trail = { claims: [] as Array<{ userId: string; request: AssistRequest }>, prompts: [] as string[], drafts: [] as string[] };
   const deps = {
     hasApiKey: opts.hasApiKey ?? true,
+    readMyDraft: (draftId: string): Promise<MyDraftRead> => {
+      trail.drafts.push(draftId);
+      return Promise.resolve(opts.draft ?? { ok: true, doc: null });
+    },
     claim: (userId: string, req: AssistRequest): Promise<ClaimResult> => {
       trail.claims.push({ userId, request: req });
       if (opts.claim instanceof Error) return Promise.reject(opts.claim);
@@ -442,4 +446,91 @@ Deno.test('#1394 (index): a body that is not JSON is 400', async () => {
   const bad = new Request(req.url, { method: 'POST', headers: req.headers, body: '{not json' });
   const res = await handler(bad);
   assertEquals(res.status, 400);
+});
+
+// ── #1493: an own point of the portal's route draft ─────────────────────────────────────────────
+
+const DRAFT = 'aaaaaaaa-0000-4000-8000-000000000700';
+const POINT = 'aaaaaaaa-0000-4000-8000-000000000600';
+const portalBody = (over: Record<string, unknown> = {}) => {
+  const { annotationId: _annotation, ...rest } = body();
+  return { ...rest, draftId: DRAFT, pointId: POINT.toUpperCase(), ...over };
+};
+const draftWith = (stops: unknown[]): MyDraftRead => ({ ok: true, doc: { draft_id: DRAFT, stops } });
+const CAFE = { kind: 'point', point_id: POINT, name: 'Café do Canal', point_type: 'establishment' };
+
+Deno.test('#1493: the portal names its draft and point in place of the annotation; one of the two, never both, the point only with the draft', () => {
+  const req = parseAssistRequest(portalBody());
+  assertEquals(req?.draftId, DRAFT);
+  assertEquals(req?.pointId, POINT);
+  assertEquals(req?.annotationId, null);
+  assertEquals(parseAssistRequest(body())?.pointId, null);
+  assertEquals(parseAssistRequest(portalBody({ pointId: undefined })), null);
+  assertEquals(parseAssistRequest(portalBody({ pointId: 'x' })), null);
+  assertEquals(parseAssistRequest(portalBody({ annotationId: ANNOTATION })), null);
+  assertEquals(parseAssistRequest(body({ pointId: POINT })), null);
+});
+
+Deno.test('BR-ROTA-008 item 4.c (#1493): the point of the session\'s draft gives its own kind to the claim over the body\'s, so an establishment gets the business rule', async () => {
+  const { deps, trail } = fakes({ draft: draftWith([{ kind: 'poi', attraction_id: ANNOTATION }, CAFE]) });
+  const out = await handleDescriptionAssist(portalBody({ placeKind: 'attraction' }), USER, deps);
+  assertEquals(out.status, 200);
+  assertEquals(trail.drafts, [DRAFT]);
+  assertEquals(trail.claims[0].request.placeKind, 'establishment');
+  assertEquals(trail.claims[0].request.pointId, POINT);
+  assert(trail.prompts[0].includes('This place is a business'));
+});
+
+Deno.test('BR-ROTA-006 item 1 (#1493): a draft that is not the session\'s, or without that point, is 403 before the claim', async () => {
+  for (const draft of [{ ok: true, doc: null } as MyDraftRead, draftWith([{ ...CAFE, point_id: ANNOTATION }]), draftWith([{ kind: 'poi', attraction_id: POINT }])]) {
+    const { deps, trail } = fakes({ draft });
+    const out = await handleDescriptionAssist(portalBody(), USER, deps);
+    assertEquals(out.status, 403);
+    assertEquals(trail.claims.length, 0);
+    assertEquals(trail.prompts.length, 0);
+  }
+});
+
+Deno.test('#1493: reading the draft failing is 503 with no claim; the app\'s annotation never reads a draft', async () => {
+  const failing = fakes({ draft: { ok: false } });
+  assertEquals((await handleDescriptionAssist(portalBody(), USER, failing.deps)).status, 503);
+  assertEquals(failing.trail.claims.length, 0);
+  const app = fakes();
+  await handleDescriptionAssist(body(), USER, app.deps);
+  assertEquals(app.trail.drafts, []);
+});
+
+Deno.test('BR-ROTA-009 item 2.a (#1493 index): the draft is read with the caller\'s own token; the claim counts the use under the point id with the point\'s kind', async () => {
+  setScene(USER, { data: { allowed: true, reason: null, nearby_poi: null, place_kind: 'establishment' }, error: null });
+  let claimArgs: Record<string, unknown> | undefined;
+  scenario.rpcs.claim_description_assist_as = (args) => {
+    claimArgs = args;
+    return { data: { allowed: true, reason: null, nearby_poi: null, place_kind: 'establishment' }, error: null };
+  };
+  scenario.rpcs.get_my_route_draft = { data: { draft_id: DRAFT, stops: [CAFE] }, error: null };
+  const res = await handler(request(portalBody({ placeKind: 'attraction' })));
+  assertEquals(res.status, 200);
+  assertEquals(scenario.rpcAuth, ['get_my_route_draft:Bearer user-session-token', 'claim_description_assist_as:admin']);
+  assertEquals(claimArgs?.p_annotation_id, POINT);
+  assertEquals(claimArgs?.p_place_kind, 'establishment');
+});
+
+Deno.test('BR-ROTA-006 item 1 (#1493 index): TGW19 from the read is 403 and the claim is never called', async () => {
+  setScene(USER, { data: { allowed: true, reason: null, nearby_poi: null }, error: null });
+  scenario.rpcs.get_my_route_draft = { data: null, error: { code: 'TGW19' } };
+  const res = await handler(request(portalBody()));
+  assertEquals(res.status, 403);
+  assert(!scenario.calls.includes('rpc:claim_description_assist_as'));
+  assertEquals(fetchCalls.length, 0);
+});
+
+Deno.test('#1493 (index): the browser\'s preflight is answered with the CORS headers, and the answers carry them, so the portal can call', async () => {
+  const pre = await handler(new Request('http://edge.test/fn', { method: 'OPTIONS' }));
+  assertEquals(pre.status, 200);
+  assert(pre.headers.get('access-control-allow-origin'));
+  assert((pre.headers.get('access-control-allow-headers') ?? '').includes('authorization'));
+  setScene(null, { data: null, error: null });
+  const res = await handler(request(body()));
+  assertEquals(res.status, 401);
+  assert(res.headers.get('access-control-allow-origin'));
 });

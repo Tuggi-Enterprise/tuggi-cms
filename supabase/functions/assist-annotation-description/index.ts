@@ -1,4 +1,7 @@
-// Edge Function: assist-annotation-description (#1394, #1402)
+// Edge Function: assist-annotation-description (#1394, #1402, #1493)
+//
+// #1493: the portal's route editor calls it too, naming an own point of its route draft (`draftId`, `pointId`) in
+// place of the annotation; the draft must be the caller's and have the point, whose kind wins over the body's.
 //
 // A draft of the description of one diary stop, in the first person, from what the author told:
 // the current description and the facts marked in the chips of the stop (`facts`, BR-ROTA-008
@@ -21,6 +24,7 @@ import { serveDescriptionAssist } from '../_shared/description-assist-runtime.ts
 import {
   ASSIST_BODY_MAX_BYTES,
   ASSIST_DESCRIPTION_PROMPT_VERSION,
+  annotationBudgetId,
   handleDescriptionAssist,
   parseClaimAnswer,
 } from '../_shared/annotation-description-assist.ts';
@@ -29,14 +33,16 @@ Deno.serve(serveDescriptionAssist({
   functionName: 'assist-annotation-description',
   promptVersion: ASSIST_DESCRIPTION_PROMPT_VERSION,
   bodyMaxBytes: ASSIST_BODY_MAX_BYTES,
-  handle: (body, userId, { db, hasApiKey, generate }) =>
+  handle: (body, userId, { db, hasApiKey, generate, readMyRouteDraft }) =>
     handleDescriptionAssist(body, userId, {
       hasApiKey,
       generate,
+      readMyDraft: readMyRouteDraft,
       claim: async (uid, request) => {
         const { data, error } = await db.schema('drive').rpc('claim_description_assist_as', {
           p_user_id: uid,
-          p_annotation_id: request.annotationId,
+          // #1493: the portal point's id when the body names one (see the header of the shared module).
+          p_annotation_id: annotationBudgetId(request),
           p_lat: request.lat,
           p_lng: request.lng,
           p_language: request.language,

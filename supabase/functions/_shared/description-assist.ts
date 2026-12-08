@@ -81,6 +81,61 @@ export function parseLanguage(value: unknown): string | null {
   return ASSIST_LANGUAGES.has(code) ? code : null;
 }
 
+// ── A route draft of the portal (#1493) ─────────────────────────────────────────────────────
+
+/**
+ * What `drive.get_my_route_draft`, called with the user's own token, said about a draft of the portal: its document
+ * (contract portal-roteiros.md §3.1), `null` when it is not the session's (`TGW19`, or `42501` with no user behind
+ * the token), or a failure. The function reads nothing of the draft but this: the text still comes from the body.
+ */
+export type MyDraftRead = { ok: true; doc: Record<string, unknown> | null } | { ok: false };
+
+/** The slice of a Supabase client `readMyRouteDraft` uses: the user's own, never the service role's. */
+export interface DraftReader {
+  schema(name: string): {
+    rpc(fn: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: { code?: string } | null }>;
+  };
+}
+
+/**
+ * The draft as its owner reads it, through the same function the portal calls, so the database's own check
+ * (`d.user_id = auth.uid()`) is the proof the draft belongs to the session.
+ */
+export async function readMyRouteDraft(client: DraftReader, draftId: string): Promise<MyDraftRead> {
+  try {
+    const { data, error } = await client.schema('drive').rpc('get_my_route_draft', { p_draft_id: draftId });
+    if (error) return error.code === 'TGW19' || error.code === '42501' ? { ok: true, doc: null } : { ok: false };
+    return isPlainObject(data) ? { ok: true, doc: data } : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/**
+ * The own point `pointId` of a draft document (`{kind:'point', point_id, point_type}`), with its kind when it is one
+ * of the two, or `null` when the draft has no such point.
+ */
+export function draftPointOf(doc: Record<string, unknown>, pointId: string): { pointType: 'attraction' | 'establishment' | null } | null {
+  const stops = Array.isArray(doc.stops) ? doc.stops : [];
+  const wanted = pointId.toLowerCase();
+  for (const stop of stops) {
+    if (!isPlainObject(stop) || stop.kind !== 'point' || typeof stop.point_id !== 'string') continue;
+    if (stop.point_id.toLowerCase() !== wanted) continue;
+    const kind = stop.point_type;
+    return { pointType: kind === 'attraction' || kind === 'establishment' ? kind : null };
+  }
+  return null;
+}
+
+/** Exactly one of the two ids is given, each a UUID; the given one, lowercased, or `null` when out of shape. */
+export function oneUuidOf(a: unknown, b: unknown): { first: string | null; second: string | null } | null {
+  const present = (v: unknown) => v !== undefined && v !== null;
+  if (present(a) === present(b)) return null;
+  const v = present(a) ? a : b;
+  if (typeof v !== 'string' || !UUID_RE.test(v)) return null;
+  return present(a) ? { first: v.toLowerCase(), second: null } : { first: null, second: v.toLowerCase() };
+}
+
 // ── The facts the author marked (BR-ROTA-008 item 4.a) ──────────────────────────────────────
 
 /** The facts as the app stores them, already read: no `unknown`, no empty list, no blank tip. */

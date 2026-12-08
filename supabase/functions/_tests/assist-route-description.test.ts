@@ -11,7 +11,7 @@
  */
 import { assert, assertEquals } from './assert.ts';
 import { fetchBodies, fetchCalls, loadHandler, network, request, scenario } from './harness.ts';
-import { ASSIST_DESCRIPTION_MODEL } from '../_shared/description-assist.ts';
+import { ASSIST_DESCRIPTION_MODEL, type MyDraftRead } from '../_shared/description-assist.ts';
 import {
   buildRoutePrompt,
   handleRouteDescriptionAssist,
@@ -40,10 +40,14 @@ const body = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-function fakes(opts: { claim?: RouteClaimResult | Error; text?: string | Error; hasApiKey?: boolean } = {}) {
-  const trail = { claims: [] as Array<{ userId: string; request: RouteAssistRequest }>, prompts: [] as string[] };
+function fakes(opts: { claim?: RouteClaimResult | Error; text?: string | Error; hasApiKey?: boolean; draft?: MyDraftRead } = {}) {
+  const trail = { claims: [] as Array<{ userId: string; request: RouteAssistRequest }>, prompts: [] as string[], drafts: [] as string[] };
   const deps = {
     hasApiKey: opts.hasApiKey ?? true,
+    readMyDraft: (draftId: string): Promise<MyDraftRead> => {
+      trail.drafts.push(draftId);
+      return Promise.resolve(opts.draft ?? { ok: true, doc: null });
+    },
     claim: (userId: string, req: RouteAssistRequest): Promise<RouteClaimResult> => {
       trail.claims.push({ userId, request: req });
       if (opts.claim instanceof Error) return Promise.reject(opts.claim);
@@ -336,4 +340,98 @@ Deno.test('#1402 (index): the size is counted in bytes, not characters', async (
   // 6000 characters of 3 bytes each: under 16384 characters, over 16384 bytes.
   const res = await handler(request({ ...body(), padding: '日'.repeat(6000) }));
   assertEquals(res.status, 400);
+});
+
+// ── #1493: the portal's route draft ────────────────────────────────────────────────────────────
+
+const DRAFT = 'aaaaaaaa-0000-4000-8000-000000000700';
+const portalBody = (over: Record<string, unknown> = {}) => {
+  const { diaryId: _diary, ...rest } = body({ bestMoment: null, mainTip: null });
+  return { ...rest, draftId: DRAFT.toUpperCase(), ...over };
+};
+const MY_DRAFT: MyDraftRead = { ok: true, doc: { draft_id: DRAFT, stops: [] } };
+
+Deno.test('#1493: the portal names its draft in place of the diary, exactly one of the two, each a UUID', () => {
+  const req = parseRouteAssistRequest(portalBody());
+  assertEquals(req?.draftId, DRAFT);
+  assertEquals(req?.diaryId, null);
+  assertEquals(parseRouteAssistRequest(body())?.draftId, null);
+  assertEquals(parseRouteAssistRequest(portalBody({ diaryId: DIARY })), null);
+  assertEquals(parseRouteAssistRequest(portalBody({ draftId: undefined })), null);
+  assertEquals(parseRouteAssistRequest(portalBody({ draftId: 'rascunho' })), null);
+});
+
+Deno.test('BR-ROTA-009 item 2.a (#1493): a draft of the session is read with its id, and the claim counts the use under it', async () => {
+  const { deps, trail } = fakes({ draft: MY_DRAFT });
+  const out = await handleRouteDescriptionAssist(portalBody(), USER, deps);
+  assertEquals(out.status, 200);
+  assertEquals(trail.drafts, [DRAFT]);
+  assertEquals(trail.claims.length, 1);
+  assertEquals(trail.claims[0].request.draftId, DRAFT);
+  assertEquals(trail.prompts.length, 1);
+});
+
+Deno.test('BR-ROTA-006 item 1 (#1493): a draft that is not the session\'s is 403 before the claim, so it counts nothing and nothing is generated', async () => {
+  const { deps, trail } = fakes({ draft: { ok: true, doc: null } });
+  const out = await handleRouteDescriptionAssist(portalBody(), USER, deps);
+  assertEquals(out.status, 403);
+  assertEquals(out.body, { error: 'not_allowed' });
+  assertEquals(trail.claims.length, 0);
+  assertEquals(trail.prompts.length, 0);
+});
+
+Deno.test('#1493: reading the draft failing is 503 unavailable, with no claim', async () => {
+  const { deps, trail } = fakes({ draft: { ok: false } });
+  const out = await handleRouteDescriptionAssist(portalBody(), USER, deps);
+  assertEquals(out.status, 503);
+  assertEquals(trail.claims.length, 0);
+});
+
+Deno.test('#1493: the app\'s diary body never reads a draft', async () => {
+  const { deps, trail } = fakes();
+  await handleRouteDescriptionAssist(body(), USER, deps);
+  assertEquals(trail.drafts, []);
+  assertEquals(trail.claims.length, 1);
+});
+
+Deno.test('BR-ROTA-009 item 2.a (#1493 index): the draft is read with the caller\'s own token, and the claim, by the service role, counts it under the draft id', async () => {
+  setScene(USER, { data: { allowed: true, reason: null }, error: null });
+  let claimArgs: Record<string, unknown> | undefined;
+  scenario.rpcs.claim_route_description_assist_as = (args) => {
+    claimArgs = args;
+    return { data: { allowed: true, reason: null }, error: null };
+  };
+  let draftArgs: Record<string, unknown> | undefined;
+  scenario.rpcs.get_my_route_draft = (args) => {
+    draftArgs = args;
+    return { data: { draft_id: DRAFT, stops: [] }, error: null };
+  };
+  const res = await handler(request(portalBody()));
+  assertEquals(res.status, 200);
+  assertEquals(draftArgs, { p_draft_id: DRAFT });
+  assertEquals(scenario.rpcAuth, ['get_my_route_draft:Bearer user-session-token', 'claim_route_description_assist_as:admin']);
+  assertEquals(claimArgs?.p_diary_id, DRAFT);
+  assertEquals(fetchCalls.length, 1);
+});
+
+Deno.test('BR-ROTA-006 item 1 (#1493 index): TGW19 (not yours) and 42501 are 403 with no claim; another error of the read is 503', async () => {
+  for (const [code, status] of [['TGW19', 403], ['42501', 403], ['XX000', 503]] as const) {
+    setScene(USER, { data: { allowed: true, reason: null }, error: null });
+    scenario.rpcs.get_my_route_draft = { data: null, error: { code } };
+    const res = await handler(request(portalBody()));
+    assertEquals(res.status, status, code);
+    assert(!scenario.calls.includes('rpc:claim_route_description_assist_as'));
+    assertEquals(fetchCalls.length, 0);
+  }
+});
+
+Deno.test('#1493 (index): the browser\'s preflight is answered with the CORS headers, and the answers carry them, so the portal can call', async () => {
+  const pre = await handler(new Request('http://edge.test/fn', { method: 'OPTIONS' }));
+  assertEquals(pre.status, 200);
+  assert(pre.headers.get('access-control-allow-origin'));
+  assert((pre.headers.get('access-control-allow-headers') ?? '').includes('authorization'));
+  setScene(null, { data: null, error: null });
+  const res = await handler(request(body()));
+  assertEquals(res.status, 401);
+  assert(res.headers.get('access-control-allow-origin'));
 });
