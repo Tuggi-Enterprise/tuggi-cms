@@ -4360,7 +4360,9 @@
           "descriptions_found": "Descrições Encontradas: {count} registros",
           "available_languages": "Idiomas Disponíveis: {languages}",
           "has_audio_url": "Possui URL de Áudio: {hasAudio}"
-        }
+        },
+        "inactivated_by_author": "Inativado pelo autor",
+        "inactivated_by_author_hint": "O autor tirou este lugar do mapa. Só ele o reativa."
       },
       "sidebar": {
         "navigation": "Navegação"
@@ -4405,7 +4407,8 @@
         "boundary_error": "Erro ao salvar limite",
         "nearby_error": "Erro ao buscar POIs próximos",
         "poi_activated": "POI ativado com sucesso",
-        "poi_deactivated": "POI desativado com sucesso"
+        "poi_deactivated": "POI desativado com sucesso",
+        "poi_author_inactivated": "O autor tirou este lugar do mapa. Só ele o reativa."
       },
       "messages": {
         "draw_poi_boundary_instruction": "Clique no mapa para desenhar um polígono representando o limite do POI. Isso é importante para trigger points de alta precisão.",

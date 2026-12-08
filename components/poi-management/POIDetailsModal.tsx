@@ -31,6 +31,7 @@ import {
   sanitizeBoundary,
 } from '@/lib/core/poi-boundary-service'
 import { usePoiMutations } from '@/lib/hooks/usePoiMutations'
+import { PoiAuthorInactivatedError } from '@/lib/core/poi-mutations-service'
 import { PLACE_WITHOUT_COORDINATE } from '@/lib/core/place-service'
 import {
   fetchNearbyInPolygon,
@@ -149,6 +150,9 @@ export function POIDetailsModal({ poi, isOpen, onClose, onUpdate, onPOIUpdated, 
   // Hook para chamar edge functions com autenticação
   const { callFunction } = useAuthenticatedFunctionCall()
   const poiMutations = usePoiMutations()
+  // #1496, BR-ROTA-009 item 8.e: the author who discovered the POI took it off the map, and only the
+  // author puts it back. Kept with the id it was read for, so another POI never shows it.
+  const [authorMark, setAuthorMark] = useState<{ id: string; value: boolean } | null>(null)
 
   // Helper to get the current POI (for editing) or null (for creation)
   // Memoized to prevent infinite loops in useEffect dependencies
@@ -588,6 +592,18 @@ export function POIDetailsModal({ poi, isOpen, onClose, onUpdate, onPOIUpdated, 
 
   const queryClient = useQueryClient()
   const supabase = useSupabaseClient<any>()
+
+  // #1496: the author's mark is read when the sheet opens a core POI; homolog POIs have no is_active.
+  const openedHomolog = !!poi?._homologData
+  useEffect(() => {
+    const id = poi?.id
+    if (!id || openedHomolog) return
+    let cancelled = false
+    void poiMutations.readAuthorInactivated(id).then((value) => {
+      if (!cancelled && value !== null) setAuthorMark({ id, value })
+    })
+    return () => { cancelled = true }
+  }, [poi?.id, openedHomolog, poiMutations])
 
   // A RPC da lista (cms_list_pois) não retorna priority_level → o form cairia no
   // default 3. Ao abrir um POI sem o campo, busca o valor real e injeta no estado.
@@ -1383,7 +1399,8 @@ export function POIDetailsModal({ poi, isOpen, onClose, onUpdate, onPOIUpdated, 
     setIsSaving(true)
 
     try {
-      await poiMutations.setPoiActive(poi.id, newIsActive)
+      const state = await poiMutations.setPoiActive(poi.id, newIsActive)
+      setAuthorMark({ id: poi.id, value: state === 'inactive_by_you' })
 
       // Invalidate caches
       invalidateAllPOICaches()
@@ -1396,10 +1413,16 @@ export function POIDetailsModal({ poi, isOpen, onClose, onUpdate, onPOIUpdated, 
       
       showFeedback(newIsActive ? t('validation.poi_activated') : t('validation.poi_deactivated'), 'success')
     } catch (error) {
-      console.error('Error toggling POI active status:', error)
       // ROLLBACK: Revert to previous state on error
       setCurrentPoi(poi)
       setEditedPoi(poi)
+      if (error instanceof PoiAuthorInactivatedError) {
+        // BR-ROTA-009 item 8.e: the author took it off the map while the sheet was open; show why.
+        setAuthorMark({ id: poi.id, value: true })
+        showFeedback(t('validation.poi_author_inactivated'), 'error')
+        return
+      }
+      console.error('Error toggling POI active status:', error)
       showFeedback(tCommon('error.unknown'), 'error')
     } finally {
       setIsSaving(false)
@@ -2166,6 +2189,8 @@ export function POIDetailsModal({ poi, isOpen, onClose, onUpdate, onPOIUpdated, 
         : []
 
   const isActive = currentPoi?.is_active ?? true
+  // BR-ROTA-009 item 8.e: off the map by the author's hand, the sheet says so and offers no switch.
+  const inactivatedByAuthor = !isActive && !!currentPoi?.id && authorMark?.id === currentPoi.id && authorMark.value
 
   return (
     <div
@@ -2192,8 +2217,14 @@ export function POIDetailsModal({ poi, isOpen, onClose, onUpdate, onPOIUpdated, 
                 </span>
               )}
 
+              {inactivatedByAuthor && (
+                <span className={cn(STATUS_PILL.base, STATUS_PILL.off)} title={t('labels.inactivated_by_author_hint')}>
+                  {t('labels.inactivated_by_author')}
+                </span>
+              )}
+
               {/* Status Toggle (Active/Inactive) */}
-              {currentPoi?.id && mode !== 'create' && (
+              {currentPoi?.id && mode !== 'create' && !inactivatedByAuthor && (
                 <div className="flex items-center gap-2 px-2 py-1 bg-gray-50 dark:bg-gray-800/55 rounded-xl border border-gray-100 dark:border-gray-700 shadow-sm">
                   <button
                     type="button"

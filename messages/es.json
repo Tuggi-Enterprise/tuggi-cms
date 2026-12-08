@@ -3989,7 +3989,9 @@
           "available_languages": "Idiomas Disponibles: {languages}",
           "has_audio_url": "Tiene URL de Audio: {hasAudio}",
           "first_description_preview": "Vista Previa de la Primera Descripción: {preview}..."
-        }
+        },
+        "inactivated_by_author": "Desactivado por el autor",
+        "inactivated_by_author_hint": "El autor sacó este lugar del mapa. Solo él lo reactiva."
       },
       "sidebar": {
         "navigation": "Navegación"
@@ -4034,7 +4036,8 @@
         "boundary_error": "Error al guardar el límite",
         "nearby_error": "Error al buscar POIs cercanos",
         "poi_activated": "POI activado con éxito",
-        "poi_deactivated": "POI desactivado con éxito"
+        "poi_deactivated": "POI desactivado con éxito",
+        "poi_author_inactivated": "El autor sacó este lugar del mapa. Solo él lo reactiva."
       },
       "messages": {
         "draw_poi_boundary_instruction": "Haz clic en el mapa para dibujar un polígono que represente el límite del POI. Esto es importante para puntos de activación de alta precisión.",

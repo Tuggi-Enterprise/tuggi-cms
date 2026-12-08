@@ -4000,7 +4000,9 @@
           "descriptions_found": "Descriptions Found: {count} records",
           "available_languages": "Available Languages: {languages}",
           "has_audio_url": "Has Audio URL: {hasAudio}"
-        }
+        },
+        "inactivated_by_author": "Deactivated by the author",
+        "inactivated_by_author_hint": "The author took this place off the map. Only the author puts it back."
       },
       "sidebar": {
         "navigation": "Navigation"
@@ -4045,7 +4047,8 @@
         "boundary_error": "Error saving boundary",
         "nearby_error": "Error fetching nearby POIs",
         "poi_activated": "POI activated successfully",
-        "poi_deactivated": "POI deactivated successfully"
+        "poi_deactivated": "POI deactivated successfully",
+        "poi_author_inactivated": "The author took this place off the map. Only the author puts it back."
       },
       "messages": {
         "draw_poi_boundary_instruction": "Click on the map to draw a polygon representing the POI boundary. This is important for high-precision trigger points.",

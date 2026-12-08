@@ -9,6 +9,7 @@ import {
   deletePoi,
   garbagePoi,
   isHomologPoi,
+  readAuthorInactivated,
 } from '@/lib/core/poi-mutations-service'
 
 /**
@@ -26,6 +27,7 @@ export function usePoiMutations() {
         savePoiChanges(supabase, poi, editedPoi, referenceLinks),
       approvePoi: (poi: any, userId?: string | null) => approvePoi(supabase, poi, userId),
       setPoiActive: (poiId: string, isActive: boolean) => setPoiActive(supabase, poiId, isActive),
+      readAuthorInactivated: (poiId: string) => readAuthorInactivated(supabase, poiId),
       deletePoi: (poi: any) => deletePoi(supabase, poi),
       garbagePoi: (poi: any) => garbagePoi(supabase, poi),
     }),

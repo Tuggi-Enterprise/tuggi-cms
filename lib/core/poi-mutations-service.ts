@@ -108,14 +108,60 @@ export async function approvePoi(supabase: SupabaseLike, poi: any, userId?: stri
   await placeService.setApproved(poi.id, true, userId ?? null, supabase)
 }
 
-/** Toggle a core POI's active flag (homolog POIs have no is_active). */
-export async function setPoiActive(supabase: SupabaseLike, poiId: string, isActive: boolean): Promise<void> {
-  const { error } = await supabase
+/**
+ * What `core.cms_set_poi_active` answers (#1496, BR-ROTA-009 item 8.e, contract `banco-para-cms.md`,
+ * "Ligar e desligar um POI"): on the air, taken off the map by the author who discovered it, or
+ * taken off (or not approved) by the team.
+ */
+export type PoiActiveState = 'on_air' | 'inactive_by_you' | 'removed_by_team'
+
+const POI_ACTIVE_STATES: ReadonlySet<string> = new Set(['on_air', 'inactive_by_you', 'removed_by_team'])
+
+/**
+ * BR-ROTA-009 item 8.e: the curation does not put back on the map what the author took off. The
+ * database refuses it with `TGQ12` DETAIL `author_inactivated`; the sheet shows the state instead of
+ * the switch.
+ */
+export class PoiAuthorInactivatedError extends Error {
+  readonly code = 'TGQ12'
+  constructor() {
+    super('author_inactivated')
+    this.name = 'PoiAuthorInactivatedError'
+  }
+}
+
+/**
+ * Switches a core POI on or off (homolog POIs have no is_active) through `core.cms_set_poi_active`,
+ * the one path of the CMS since #1496: the RPC checks the admin and keeps the author's mark, which a
+ * direct UPDATE of `is_active` would trip on (`TGQ12`). Switching off a POI the author took off is
+ * allowed: the mark goes and the POI becomes the curation's (`removed_by_team`).
+ */
+export async function setPoiActive(supabase: SupabaseLike, poiId: string, isActive: boolean): Promise<PoiActiveState> {
+  const { data, error } = await supabase
+    .schema('core')
+    .rpc('cms_set_poi_active', { p_attraction_id: poiId, p_active: isActive })
+  if (error) {
+    if (error.code === 'TGQ12' && error.details === 'author_inactivated') throw new PoiAuthorInactivatedError()
+    throw error
+  }
+  if (typeof data !== 'string' || !POI_ACTIVE_STATES.has(data)) throw new Error('cms_set_poi_active: unexpected answer')
+  return data as PoiActiveState
+}
+
+/**
+ * Whether the author who discovered the POI took it off the map (`core.attractions.inactivated_by_author_at`,
+ * BR-ROTA-009 item 8.e). A failed read answers `null` (unknown): the switch stays, and the database
+ * still refuses to switch it on (`TGQ12`).
+ */
+export async function readAuthorInactivated(supabase: SupabaseLike, poiId: string): Promise<boolean | null> {
+  const { data, error } = await supabase
     .schema('core')
     .from('attractions')
-    .update({ is_active: isActive, updated_at: new Date().toISOString() })
+    .select('inactivated_by_author_at')
     .eq('id', poiId)
-  if (error) throw error
+    .maybeSingle()
+  if (error || !data) return null
+  return data.inactivated_by_author_at != null
 }
 
 /** Hard-delete a POI. */
