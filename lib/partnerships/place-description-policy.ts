@@ -26,6 +26,7 @@
  */
 
 import type { PartnerPlan } from '@/lib/clients/partner-plan'
+import { PLACE_STORY_MAX_SECONDS } from '@/lib/partnerships/place-story-length'
 import { paymentStance } from '@/lib/clients/partner-plan'
 import type { PlanChoice } from '@/lib/partner-form/fields'
 import type { PartnerAnswers } from '@/lib/partner-form/schema'
@@ -183,17 +184,16 @@ export function describeDescriptionPolicy(
 }
 
 /**
- * THE PAID AUDIO'S BAND, in seconds, and the target handed to the generator.
+ * THE PAID AUDIO'S CEILING, in seconds, and the target handed to the generator.
  *
- * Asked for by the operator on 2026-08-26: *"precisamos criar uma descrição para um áudio de 10 a
- * 15s"*. The target is the middle of the band and not its ceiling — the generator aims at the
- * target and derives its character limit from it, so aiming at 15 produces text that overruns 15
- * more often than not.
+ * The target sits below the ceiling on purpose: the generator derives its character limit from the
+ * target, so aiming at the ceiling produces text that overruns it more often than not. Same ratio
+ * the operator's first band had (13 of 15, 2026-08-26).
  *
  * The default of `generate-description` is 25s and stays 25s for the rest of the catalogue: this
  * number is for the partner description and for nothing else.
  */
-export const PARTNER_AUDIO_SECONDS = { min: 10, target: 13, max: 15 } as const
+export const PARTNER_AUDIO_SECONDS = { target: 26, max: PLACE_STORY_MAX_SECONDS } as const
 
 /**
  * The four story questions of the form, with the id the prompt uses.

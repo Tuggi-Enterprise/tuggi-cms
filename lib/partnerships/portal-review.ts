@@ -10,6 +10,7 @@
 
 import type { PartnerKind } from '@/lib/partnerships/partner-kind'
 import { storyNudge } from '@/lib/partner-form/schema'
+import { PLACE_STORY_MAX_WORDS } from '@/lib/partnerships/place-story-length'
 import type { PartnerAnswers } from '@/lib/partner-form/schema'
 
 /** Closed list of refusal reasons, from the #812 spec. The id goes to the audit log. */
@@ -26,8 +27,8 @@ export type PortalRefusalReason = (typeof PORTAL_REFUSAL_REASONS)[number]
 export const PORTAL_NOTE_MIN = 10
 export const PORTAL_NOTE_MAX = 2000
 
-/** The story budget the narration fits in: 40 words ≈ 15 s (BR-B2B-044, item 3). */
-export const STORY_WORD_LIMIT = 40
+/** The story budget the narration fits in (BR-B2B-044, item 3): `PLACE_STORY_MAX_WORDS`. */
+export const STORY_WORD_LIMIT = PLACE_STORY_MAX_WORDS
 
 export type ConferenceItem = 'company' | 'place' | 'story' | 'offers' | 'photos' | 'person' | 'profile' | 'service'
 

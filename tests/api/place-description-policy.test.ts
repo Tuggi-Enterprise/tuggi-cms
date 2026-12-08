@@ -43,6 +43,7 @@ import {
   partnerStoryInput,
   type DescriptionException,
 } from '@/lib/partnerships/place-description-policy'
+import { PLACE_STORY_MAX_SECONDS } from '@/lib/partnerships/place-story-length'
 
 const CLIENT = '11111111-1111-1111-1111-111111111111'
 
@@ -212,13 +213,14 @@ test('the social handle is what TTS can pronounce, not what the partner typed', 
   assert.equal(normalizedHandle(null), null)
 })
 
-test('the audio target is the middle of the 10–15s band the operator asked for', () => {
+test('BR-B2B-044 item 3 (#1503): the paid story audio is up to 30 s, and the generator aims below it', () => {
   // Aiming at the ceiling produces text that overruns it, because the character limit is derived
-  // from the target. 2026-08-26: "uma descrição para um áudio de 10 a 15s".
-  assert.equal(PARTNER_AUDIO_SECONDS.min, 10)
-  assert.equal(PARTNER_AUDIO_SECONDS.max, 15)
-  assert.ok(PARTNER_AUDIO_SECONDS.target > PARTNER_AUDIO_SECONDS.min)
+  // from the target.
+  assert.equal(PARTNER_AUDIO_SECONDS.max, 30)
+  assert.equal(PARTNER_AUDIO_SECONDS.max, PLACE_STORY_MAX_SECONDS)
   assert.ok(PARTNER_AUDIO_SECONDS.target < PARTNER_AUDIO_SECONDS.max)
+  // Not the old 15 s ceiling either: the operator doubled the story, not the margin.
+  assert.ok(PARTNER_AUDIO_SECONDS.target > 15)
 })
 
 // ── The row the two surfaces read ──────────────────────────────────────────────────────────────

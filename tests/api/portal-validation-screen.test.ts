@@ -204,9 +204,12 @@ test('#812 spec §6.3: "Aprovar" needs 2 ticks on No mapa without offers or phot
   assert.equal(conferenceItems({ planChoice: 'map_and_description', hasOffers: true, photoCount: 3 }).length, 5)
 })
 
-test('#812 spec §6.5 (BR-B2B-044 item 3): 41 words passes the limit; R$ or an offer repeated in the script warns', () => {
-  const script = Array.from({ length: 41 }, (_, i) => `palavra${i}`).join(' ')
-  assert.equal(countWords(script), 41)
+test('#812 spec §6.5 (BR-B2B-044 item 3, #1503): 80 words fit, 81 pass the limit; R$ or an offer repeated in the script warns', () => {
+  assert.equal(STORY_WORD_LIMIT, 80)
+  const words = (n: number) => Array.from({ length: n }, (_, i) => `palavra${i}`).join(' ')
+  assert.equal(countWords(words(80)) > STORY_WORD_LIMIT, false)
+  const script = words(81)
+  assert.equal(countWords(script), 81)
   assert.ok(countWords(script) > STORY_WORD_LIMIT)
   assert.ok(storyOfferExcerpt('Prato feito por R$ 30 desde 1980.', []))
   assert.ok(storyOfferExcerpt('Aqui você ganha um chope na chegada.', ['um chope na chegada']))

@@ -822,7 +822,7 @@ async function processPOIItem(
             }
 
             // `audioDuration` comes from the CMS, the only caller with input to send, and the
-            // 10–15s target lives there (`PARTNER_AUDIO_SECONDS`). No number is born here: a
+            // target lives there (`PARTNER_AUDIO_SECONDS`, BR-B2B-044 item 3). No number is born here: a
             // partner default on this line would be the second home of the same target.
             paying();
             const partnerResult = await generatePartnerPack(

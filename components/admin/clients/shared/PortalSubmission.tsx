@@ -50,6 +50,7 @@ import { formatDate, formatDateTime, formatShortDate } from '@/components/admin/
 import type { DecisionResult } from '@/components/admin/partner-proposals/ValidationDecision'
 import { buildPromotionPlan } from '@/lib/partner-form/promotion'
 import { placeToolHref } from '@/lib/partnerships/place-tool'
+import { PLACE_STORY_MAX_SECONDS } from '@/lib/partnerships/place-story-length'
 import {
   STORY_WORD_LIMIT,
   areasNamedIn,
@@ -893,7 +894,7 @@ export function SubmissionBlocks({
           <div className="mt-3 space-y-1">
             <p className={`text-xs font-semibold ${words > STORY_WORD_LIMIT ? 'text-destructive' : 'text-gray-600 dark:text-gray-300'}`}>
               {t('story.words', { count: words, limit: STORY_WORD_LIMIT })}
-              {words > STORY_WORD_LIMIT ? ` ${t('story.tooLong', { limit: STORY_WORD_LIMIT })}` : null}
+              {words > STORY_WORD_LIMIT ? ` ${t('story.tooLong', { limit: STORY_WORD_LIMIT, seconds: PLACE_STORY_MAX_SECONDS })}` : null}
             </p>
             {storyOffer ? <Line tone="warn">{t('story.offer', { excerpt: storyOffer })}</Line> : null}
           </div>

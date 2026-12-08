@@ -35,6 +35,7 @@ import {
   type ConferenceItem,
 } from '@/lib/partnerships/portal-review'
 import { placeToolHref } from '@/lib/partnerships/place-tool'
+import { PLACE_STORY_MAX_SECONDS } from '@/lib/partnerships/place-story-length'
 import type { PortalSubmissionReview } from '@/lib/services/portal-submission-review-service'
 import { formatShortDate } from './format'
 import { FIELD } from './surface'
@@ -598,7 +599,7 @@ export function DecisionSummary({
                     disabled={readOnly}
                     onCheckedChange={(on) => onToggle(item, on === true)}
                   />
-                  {t(`${item}.check` as 'company.check')}
+                  {t(`${item}.check` as 'story.check', { seconds: PLACE_STORY_MAX_SECONDS })}
                 </label>
               </li>
             ))}

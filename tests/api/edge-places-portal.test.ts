@@ -47,11 +47,21 @@ test('BR-B2B-053 item 5: no offer, CPF, phone or tax id reaches the story prompt
   }
 })
 
-test('BR-B2B-051 item 4: ~15 s ceiling and facts only, written into the prompt', () => {
+test('BR-B2B-044 item 3 (#1503): up to 30 s and about 80 words, both written into the prompt; BR-B2B-051 item 4: facts only', () => {
   const prompt = mod.buildPlaceStoryPrompt(ANSWERS)!
-  assert.match(prompt, new RegExp(`No máximo ${mod.PLACE_STORY_MAX_WORDS} palavras`))
+  assert.equal(mod.PLACE_STORY_MAX_SECONDS, 30)
+  assert.equal(mod.PLACE_STORY_MAX_WORDS, 80)
+  assert.match(prompt, /No máximo 80 palavras \(cerca de 30 segundos de fala\)/)
+  assert.doesNotMatch(prompt, /15 segundos/)
   assert.match(prompt, /Não invente/)
-  assert.equal(mod.PLACE_STORY_MAX_WORDS, 40)
+  // The cap the model is billed under has to fit the words, or the narration stops mid-sentence.
+  assert.ok(mod.PLACE_STORY_MAX_OUTPUT_TOKENS >= mod.PLACE_STORY_MAX_WORDS * 3)
+})
+
+test('BR-B2B-044 item 3 (#1503): the Deno story length and its CMS twin are the same numbers', async () => {
+  const cms = await import('../../lib/partnerships/place-story-length')
+  assert.equal(mod.PLACE_STORY_MAX_SECONDS, cms.PLACE_STORY_MAX_SECONDS)
+  assert.equal(mod.PLACE_STORY_MAX_WORDS, cms.PLACE_STORY_MAX_WORDS)
 })
 
 test('BR-B2B-051 item 4: Gemini 2.5 Flash-Lite and a pt-BR Standard voice, pinned', () => {

@@ -6704,7 +6704,7 @@
     },
     "story": {
       "title": "História",
-      "check": "Até 15 s, sobre o lugar, sem oferta nem preço",
+      "check": "Até {seconds} s, sobre o lugar, sem oferta nem preço",
       "told": "O que o local contou",
       "founder": "Quem fundou",
       "unique": "O que só tem aqui",
@@ -6713,7 +6713,7 @@
       "script": "Roteiro que vai ser narrado",
       "noScript": "O cadastro não traz roteiro.",
       "words": "{count} de {limit} palavras",
-      "tooLong": "Passa de {limit} palavras — deve passar de 15 s.",
+      "tooLong": "Passa de {limit} palavras — deve passar de {seconds} s.",
       "offer": "Parece oferta comercial: “{excerpt}”",
       "freePlan": "Plano No mapa: sem história. O app fala só o nome do local."
     },

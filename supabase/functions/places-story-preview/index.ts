@@ -1,7 +1,8 @@
 // Edge Function: places-story-preview (#820, épico #802)
 //
-// The ~15 s audio preview of a place's story, for the Portal Locais. Contract:
-// `docs/contracts/places-cms.md` (workspace). Rule: BR-B2B-051.
+// The audio preview of a place's story, for the Portal Locais. Contract:
+// `docs/contracts/places-cms.md` (workspace). Rules: BR-B2B-051; the length is BR-B2B-044
+// item 3, in `PLACE_STORY_MAX_SECONDS` of `_shared/place-story-preview.ts`.
 //
 // Called server-to-server by the portal's Worker with `x-places-secret`, AFTER the portal
 // consumed a `generation_id` with the user's session (`core.portal_consume_generation`): the

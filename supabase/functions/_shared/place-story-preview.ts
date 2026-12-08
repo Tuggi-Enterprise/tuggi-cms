@@ -10,15 +10,22 @@
 
 /** The one model, pinned: the price below is this model's. */
 export const PLACE_STORY_MODEL = 'gemini-2.5-flash-lite';
-export const PLACE_STORY_PROMPT_VERSION = 'place-story-preview-v1';
+export const PLACE_STORY_PROMPT_VERSION = 'place-story-preview-v2';
 
 /** Standard voice, MALE. Confirmed on Google's voice list on 2026-10-04 (A and C are FEMALE). */
 export const PLACE_STORY_VOICE = 'pt-BR-Standard-B';
 export const PLACE_STORY_LANGUAGE = 'pt-BR';
 
-/** ~15 s at the narration's 1.1 speaking rate. Same ceiling the CMS review counts (#812). */
-export const PLACE_STORY_MAX_WORDS = 40;
-export const PLACE_STORY_MAX_OUTPUT_TOKENS = 200;
+/**
+ * BR-B2B-044 item 3: the Experiência story lasts up to 30 s, about 80 words at the narration's 1.1
+ * speaking rate (#1503; until 2026-12-07, 15 s and 40 words). The one home of both numbers on the
+ * Deno side; the CMS twin is `lib/partnerships/place-story-length.ts`, which the Next build reads
+ * (it cannot import Deno source), and `tests/api/edge-places-portal.test.ts` proves the two equal.
+ */
+export const PLACE_STORY_MAX_SECONDS = 30;
+export const PLACE_STORY_MAX_WORDS = 80;
+/** Room for the words above in Portuguese, with margin: a cut answer narrates half a sentence. */
+export const PLACE_STORY_MAX_OUTPUT_TOKENS = 400;
 
 /**
  * Unit prices in micro-USD, from Google's official pricing pages, checked on 2026-10-04:
@@ -88,7 +95,7 @@ export function buildPlaceStoryPrompt(answers: Record<string, unknown>): string 
 Escreva uma historinha curta sobre o local abaixo, para ser ouvida por um turista que passa na frente dele.
 
 Regras:
-- No máximo ${PLACE_STORY_MAX_WORDS} palavras (cerca de 15 segundos de fala).
+- No máximo ${PLACE_STORY_MAX_WORDS} palavras (cerca de ${PLACE_STORY_MAX_SECONDS} segundos de fala).
 - Use só os fatos abaixo. Não invente datas, nomes, números nem fatos.
 - Comece pelo nome do local.
 - Tom de conversa, caloroso, sem exagero.
