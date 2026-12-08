@@ -586,7 +586,7 @@ export function readCandidates(raw: unknown): PoiCandidate[] {
   return out;
 }
 
-/** `core.route_import_match` (§13.7): one call for all the places the geocoder found. */
+/** `core.route_import_match` (§13.7): one call for all the places the geocoder found as a place, not as an area. */
 export type MatchPois = (places: Array<{ index: number; name: string } & Box>) => Promise<MatchRow[]>;
 
 /** The database takes a city box of at most 1 degree per side (`route_import_match`). */
@@ -628,8 +628,11 @@ export function isOwnArea(p: Pick<ValidPlace, 'name' | 'locality' | 'admin_area'
 /**
  * Study 4.2 and item 2.h.vii. Each place with a city is searched once, by its name and city in its country
  * (operator, 2026-12-08: the least search Google bills). Then one call to `route_import_match` for every place
- * found, in the box around the point Google gave (`matchBox`): a POI of the Tuggi there is the stop, at the position
- * of the Tuggi; else the place stays at the point of Google. A place with no city is not searched and stays without
+ * Google found as a place (`poi` or `street`), in the box around the point Google gave (`matchBox`): a POI of the
+ * Tuggi there is the stop, at the position of the Tuggi; else the place stays at the point of Google. A result of
+ * `city` precision is an area, not a place: it never goes to the match, because a POI anywhere in the city box with a
+ * name like the city's would enter the draft as a confirmed stop ("Bruxelas" became the stock exchange of Brussels in
+ * a route of Luxembourg, import 933296e8). It stays at the point of Google, unconfirmed and with no candidates. A place with no city is not searched and stays without
  * position (the author marks the pin, #1491); a place that is its own city or country (`isOwnArea`) is not searched
  * either, and stays in the panel for the author to drop. `confirmed` is false for a suggestion the author confirms:
  * a POI scored between 0.4 and 0.6, a point of city precision, and anything only the speech or the screen told
@@ -652,7 +655,7 @@ export async function locatePlaces(
     if (hit && hit !== 'skip') hits.set(p.index, hit);
   }
 
-  const found = places.filter((p) => hits.has(p.index));
+  const found = places.filter((p) => hits.has(p.index) && hits.get(p.index)!.precision !== 'city');
   const rows = found.length > 0
     ? await deps.match(found.map((p) => ({ index: p.index, name: p.name, ...matchBox(hits.get(p.index)!) })))
     : [];
