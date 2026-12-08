@@ -6,7 +6,8 @@
 // `drive.add_annotation_photo_as` (a stop photo, body with `annotationId`) or
 // `drive.add_diary_cover_photo_as` (the diary's own cover, body with `diaryId`, #1393) or
 // `drive.add_route_draft_photo_as` (a photo of a route draft of the portal, body with `draftId` and
-// `pointId`, null for the draft's own cover, #1417), which only the service role may execute.
+// `pointId`, null for the draft's own cover, #1417; or `attractionId`, a POI stop of the draft, #1495,
+// never with `pointId`), which only the service role may execute.
 // Exactly one of the three ids. A cover replaces the previous one:
 // the RPC answers the replaced keys and this function deletes them from the bucket; a failed delete
 // is logged by count only and the object stays for the orphan sweep. An improper photo is
@@ -31,8 +32,9 @@
 // Deploy: supabase functions deploy register-diary-photo --no-verify-jwt (#1433: the gateway would refuse the CMS's
 // server key; the code checks the user's JWT itself with `auth.getUser`), after the migrations
 // that create `drive.add_annotation_photo_as`, `drive.add_diary_cover_photo_as` and
-// `drive.add_route_draft_photo_as` (db-tuggiApp 20261203100000). Before that last one, a draft body
-// gets 503 (the RPC does not exist) and nothing is written; the two app bodies are unchanged.
+// `drive.add_route_draft_photo_as` (db-tuggiApp 20261203100000; the eighth argument `p_attraction_id`
+// since 20261208110000, #1495). Before that last one, a draft body gets 503 (the RPC does not exist)
+// and nothing is written; the two app bodies are unchanged.
 
 import { corsHeaders } from '../_shared/cors.ts';
 import { createAdminClient } from '../_shared/supabase-client.ts';

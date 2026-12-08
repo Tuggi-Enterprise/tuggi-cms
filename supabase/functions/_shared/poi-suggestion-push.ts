@@ -49,8 +49,8 @@ export const POI_SUGGESTION_TYPE = {
   rejected: 'poi_suggestion_rejected',
 } as const;
 
-/** `core.poi_suggestions.kind`. */
-export type PoiSuggestionKind = 'text' | 'photo' | 'attributes';
+/** `core.poi_suggestions.kind`; `category` since db-tuggiApp 20261208120000 (#1495, BR-ROTA-010 item 2.d). */
+export type PoiSuggestionKind = 'text' | 'photo' | 'attributes' | 'category';
 
 /**
  * The four variants of the campaign (copy, "Push ao autor"): the approval says what was gained, by
@@ -58,8 +58,10 @@ export type PoiSuggestionKind = 'text' | 'photo' | 'attributes';
  */
 export type PoiSuggestionPiece = 'approved_text' | 'approved_photo' | 'approved_facts' | 'rejected';
 
-export function poiSuggestionPiece(decision: 'approved' | 'rejected', kind: PoiSuggestionKind): PoiSuggestionPiece {
+export function poiSuggestionPiece(decision: 'approved' | 'rejected', kind: PoiSuggestionKind): PoiSuggestionPiece | null {
   if (decision === 'rejected') return 'rejected';
+  // #1495 (notificacoes.md §22): an approved category has no variant until the copy writes one
+  if (kind === 'category') return null;
   return kind === 'attributes' ? 'approved_facts' : `approved_${kind}`;
 }
 
@@ -91,7 +93,9 @@ export function poiSuggestionSendBody(
   facts: PoiSuggestionFacts,
   bundle: PushCampaignBundle
 ): { body: Record<string, unknown> } | { skip: CampaignSkipReason } {
-  const resolved = resolveVariantCopy(bundle, poiSuggestionPiece(facts.decision, facts.kind), facts.language, {
+  const piece = poiSuggestionPiece(facts.decision, facts.kind);
+  if (!piece) return { skip: 'no_text' };
+  const resolved = resolveVariantCopy(bundle, piece, facts.language, {
     // The POI name is cut like the route name (copy: 40 characters, `…` included).
     name: routeNameForPush(facts.poiName),
   });
@@ -119,9 +123,9 @@ export function poiSuggestionSendBody(
 
 export type PoiSuggestionRead =
   | { ok: true; facts: PoiSuggestionFacts }
-  | { ok: false; reason: 'not_found' | 'not_decided' | 'read_failed'; code?: string };
+  | { ok: false; reason: 'not_found' | 'not_decided' | 'no_copy' | 'read_failed'; code?: string };
 
-const KINDS: ReadonlySet<string> = new Set(['text', 'photo', 'attributes']);
+const KINDS: ReadonlySet<string> = new Set(['text', 'photo', 'attributes', 'category']);
 
 /** Reads the suggestion, its POI name and the author's language, past RLS. */
 export async function readPoiSuggestionFacts(db: RouteRevisionDb, suggestionId: string): Promise<PoiSuggestionRead> {
@@ -134,7 +138,10 @@ export async function readPoiSuggestionFacts(db: RouteRevisionDb, suggestionId: 
   if (!s || !isUuid(s.attraction_id) || !isUuid(s.author_user_id) || !KINDS.has(String(s.kind))) {
     return { ok: false, reason: 'not_found' };
   }
+  // `closed` (a route suggestion not promoted, #1495) is no decision the author hears of (BR-ROTA-010 item 10.c)
   if (s.status !== 'approved' && s.status !== 'rejected') return { ok: false, reason: 'not_decided' };
+  // #1495: an approved category has no text in the campaign yet; 409 instead of a wrong variant (§22)
+  if (poiSuggestionPiece(s.status, s.kind as PoiSuggestionKind) === null) return { ok: false, reason: 'no_copy' };
 
   const poi = await db.schema('core').from('attractions').select('name').eq('id', s.attraction_id).maybeSingle();
   if (poi.error) return failed(poi.error);
@@ -164,6 +171,7 @@ export type PoiSuggestionOutcome =
   | 'failed'
   | 'not_found'
   | 'not_decided'
+  | 'no_copy'
   | 'read_failed'
   /** The campaign is off and the Correio row could not be written either. */
   | 'inbox_failed'

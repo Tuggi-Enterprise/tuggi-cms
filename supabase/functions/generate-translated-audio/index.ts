@@ -21,14 +21,14 @@ import { pickSourceDescription, type TranslationCandidate } from '../_shared/ven
 import {
   isUserRoute,
   isSameLanguage,
-  annotationTexts,
-  annotationNarration,
+  stopTexts,
+  stopNarration,
   translateUserRoute,
   screenPendingRevision,
   handleModerationBatch,
   MODERATION_BATCH_MODE,
   refuseUserRouteRequest,
-  type AnnotationText,
+  type StopText,
   type ModerationBatchDeps,
   type RouteSourceRow,
 } from '../_shared/route-moderation.ts';
@@ -446,18 +446,21 @@ const setRouteTranslationStatus = async (
 const STOP_AUDIO_CONCURRENCY = 3;
 
 /**
- * Audio of an annotation stop of a version (BR-ROTA-008 item 5). The path carries the version, so a
- * newer approved version never overwrites the file the version still on the air plays.
+ * Audio of a stop of a version: an annotation (BR-ROTA-008 item 5) or the creator's text on a POI
+ * stop (BR-ROTA-009 item 7.c, #1495). The path carries the version, so a newer approved version never
+ * overwrites the file the version still on the air plays.
  */
 const uploadStopAudioToStorage = async (
   audioBuffer: ArrayBuffer,
   routeId: string,
   revisionId: string,
-  annotationId: string,
+  stop: Pick<StopText, 'kind' | 'ref'>,
   language: string,
   gender: 'male' | 'female',
 ): Promise<string> => {
-  const storagePath = `route-audios/${routeId}/stops/${revisionId}/${annotationId}-${language}-${gender}.mp3`;
+  // #1495: the creator's text on a POI stop gets its own name, so it never shares a file with an annotation
+  const name = stop.kind === 'poi' ? `poi-${stop.ref}` : stop.ref;
+  const storagePath = `route-audios/${routeId}/stops/${revisionId}/${name}-${language}-${gender}.mp3`;
   const { error } = await supabaseAdmin.storage
     .from('travel-app-audios')
     .upload(storagePath, audioBuffer, { contentType: 'audio/mpeg', duplex: 'half', upsert: true });
@@ -465,11 +468,15 @@ const uploadStopAudioToStorage = async (
   return supabaseAdmin.storage.from('travel-app-audios').getPublicUrl(storagePath).data.publicUrl;
 };
 
-/** One row of `core.custom_route_stop_descriptions` (#1105 D13), service role. */
+/**
+ * One row of `core.custom_route_stop_descriptions` (#1105 D13), service role. An annotation is keyed
+ * by `annotation_id`; the creator's text on a POI stop by `attraction_id` (#1495, db-tuggiApp
+ * 20261208110000: exactly one of the two, unique index `(revision_id, attraction_id, language, gender)`).
+ */
 const upsertStopDescription = async (
+  stop: Pick<StopText, 'kind' | 'ref'>,
   row: {
     revision_id: string;
-    annotation_id: string;
     language: string;
     gender: 'male' | 'female';
     title: string | null;
@@ -478,41 +485,42 @@ const upsertStopDescription = async (
     status: 'ready' | 'failed';
   },
 ): Promise<void> => {
+  const key = stop.kind === 'poi' ? 'attraction_id' : 'annotation_id';
   const { error } = await supabaseAdmin
     .schema('core')
     .from('custom_route_stop_descriptions')
-    .upsert({ ...row, updated_at: new Date().toISOString() }, { onConflict: 'revision_id,annotation_id,language,gender' });
+    .upsert({ ...row, [key]: stop.ref, updated_at: new Date().toISOString() }, { onConflict: `revision_id,${key},language,gender` });
   if (error) throw new Error(`Failed to upsert stop description: ${error.code}`);
 };
 
 /**
- * Narrates and stores the translated annotations of the version on the air. One annotation that
- * fails is stored `failed` and the others go on: the reader then hears the original text of that
- * stop, never a missing one. Returns how many failed.
+ * Narrates and stores the translated stops of the version on the air: annotations and the creator's
+ * text on POI stops (#1495). One stop that fails is stored `failed` and the others go on: the reader
+ * then hears the original text of that stop, never a missing one. Returns how many failed.
  */
 const produceStopDescriptions = async (
   requestId: string,
   routeId: string,
   revisionId: string,
-  stops: AnnotationText[],
+  stops: StopText[],
   targetLanguage: string,
   voiceGender: 'male' | 'female',
   generateAudio: boolean,
 ): Promise<number> => {
   let failed = 0;
-  const one = async (stop: AnnotationText) => {
-    const base = { revision_id: revisionId, annotation_id: stop.ref, language: targetLanguage, gender: voiceGender };
+  const one = async (stop: StopText) => {
+    const base = { revision_id: revisionId, language: targetLanguage, gender: voiceGender };
     try {
-      const narration = annotationNarration(stop);
+      const narration = stopNarration(stop);
       let audioUrl: string | null = null;
       if (generateAudio && narration) {
         const audio = await generateAudioWithTTS(narration, targetLanguage, voiceGender, GOOGLE_CLOUD_API_KEY);
-        audioUrl = await uploadStopAudioToStorage(audio, routeId, revisionId, stop.ref, targetLanguage, voiceGender);
+        audioUrl = await uploadStopAudioToStorage(audio, routeId, revisionId, stop, targetLanguage, voiceGender);
       }
-      await upsertStopDescription({ ...base, title: stop.title, description: stop.description, audio_url: audioUrl, status: 'ready' });
+      await upsertStopDescription(stop, { ...base, title: stop.title, description: stop.description, audio_url: audioUrl, status: 'ready' });
     } catch {
       failed++;
-      await upsertStopDescription({ ...base, title: null, description: null, audio_url: null, status: 'failed' }).catch(() => {});
+      await upsertStopDescription(stop, { ...base, title: null, description: null, audio_url: null, status: 'failed' }).catch(() => {});
     }
   };
   for (let i = 0; i < stops.length; i += STOP_AUDIO_CONCURRENCY) {
@@ -574,7 +582,7 @@ const produceRouteTranslation = async (
   try {
     let translatedName: string;
     let translatedText: string | null;
-    let stops: AnnotationText[] = [];
+    let stops: StopText[] = [];
 
     if (kept) {
       translatedName = kept.name;
@@ -588,7 +596,7 @@ const produceRouteTranslation = async (
       const source = {
         name: routeData.name,
         description: routeData.description,
-        stops: live ? annotationTexts(live.stops) : [],
+        stops: live ? stopTexts(live.stops) : [],
       };
       // #1334, #1336 (BR-ROTA-009 item 2, BR-ROTA-008 item 5): the version records the language the
       // author wrote in. That language is the text itself, voiced as written: no model call.
@@ -628,7 +636,8 @@ const produceRouteTranslation = async (
       console.log(`[${requestId}] Route audio uploaded: ${audioUrl}`);
     }
 
-    // Step 4: the annotation stops of the version on the air (BR-ROTA-008 item 5)
+    // Step 4: the annotation stops (BR-ROTA-008 item 5) and the POI stops with the creator's text
+    // (BR-ROTA-009 item 7.c, #1495) of the version on the air
     const stopsFailed = stops.length && routeData.liveRevisionId
       ? await produceStopDescriptions(requestId, routeId, routeData.liveRevisionId, stops, targetLanguage, voiceGender, opts.generateAudio)
       : 0;
@@ -645,7 +654,7 @@ const produceRouteTranslation = async (
 };
 
 /** The text of the version waiting for the curator, or `null` when nothing is pending (#1106). */
-const getPendingRevisionText = async (routeId: string): Promise<{ name: string; description: string | null; stops: AnnotationText[] } | null> => {
+const getPendingRevisionText = async (routeId: string): Promise<{ name: string; description: string | null; stops: StopText[] } | null> => {
   const { data, error } = await supabaseAdmin
     .schema('core')
     .from('custom_route_revisions')
@@ -655,7 +664,7 @@ const getPendingRevisionText = async (routeId: string): Promise<{ name: string; 
     .maybeSingle();
   if (error) throw new Error(`custom_route_revisions read failed: ${error.code}`);
   if (!data) return null;
-  return { name: data.name, description: data.description || null, stops: annotationTexts(data.stops) };
+  return { name: data.name, description: data.description || null, stops: stopTexts(data.stops) };
 };
 
 /**

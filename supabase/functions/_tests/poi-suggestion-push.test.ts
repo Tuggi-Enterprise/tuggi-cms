@@ -184,3 +184,23 @@ Deno.test('#1336: /poi-suggestion refuses an id out of the uuid format before an
   assertEquals(res.status, 400);
   assertEquals(await res.json(), { error: 'invalid_suggestion_id' });
 });
+
+Deno.test('BR-ROTA-010 item 10.c (#1495): a route suggestion closed without promotion sends nothing and writes no Correio row', async () => {
+  for (const kind of ['text', 'photo', 'category']) {
+    const { deps, sends, inserts } = run(rowsOf('closed', kind));
+    assertEquals(await runPoiSuggestionPush(deps, SUGGESTION), 'not_decided');
+    assertEquals([sends.length, inserts.length], [0, 0], kind);
+  }
+});
+
+Deno.test('BR-ROTA-010 item 4.d (#1495, notificacoes §22): an approved category has no variant yet, answers no_copy and sends nothing; a refused one is the generic refusal', async () => {
+  const approved = run(rowsOf('approved', 'category'));
+  assertEquals(await runPoiSuggestionPush(approved.deps, SUGGESTION), 'no_copy');
+  assertEquals([approved.sends.length, approved.inserts.length], [0, 0]);
+  assert(!approved.reads.some((r) => r.startsWith('rpc:push_campaign_bundle')), 'the campaign is not even read');
+  assertEquals(poiSuggestionPiece('approved', 'category'), null);
+
+  const refused = run(rowsOf('rejected', 'category'));
+  assertEquals(await runPoiSuggestionPush(refused.deps, SUGGESTION), 'sent');
+  assertEquals(notification(refused.sends[0]).data.type, 'poi_suggestion_rejected');
+});

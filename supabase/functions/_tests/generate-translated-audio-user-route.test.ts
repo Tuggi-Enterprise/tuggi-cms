@@ -198,3 +198,92 @@ Deno.test('#1336: a version in another language, or sent before text_language ex
     assertEquals(fetchCalls.filter((u) => u.includes('generativelanguage')).length, 1, String(textLanguage));
   }
 });
+
+// ── #1495: the creator's text on a POI stop ──────────────────────────────────
+
+const POI = '99999999-9999-4999-8999-999999999999';
+const CREATOR_TEXT = 'Subi o morro cedo e vi o sol nascer atrás do forte.';
+
+function withCreatorText() {
+  userRoute('active');
+  (scenario.tables.custom_route_revisions as Record<string, unknown>).stops = [
+    { kind: 'poi', ref: POI, title: 'Forte', description: CREATOR_TEXT, categories: ['monument'], photo_keys: [] },
+    { kind: 'annotation', ref: ANNOTATION, title: 'Mirante', description: 'Vista do farol.', photo_keys: [] },
+  ];
+}
+
+Deno.test('BR-ROTA-009 item 7.c (#1495): the creator text on a POI stop is translated with the version and stored by attraction_id, with its own audio', async () => {
+  withCreatorText();
+  scriptProviders({
+    name: 'Seafront route', description: 'Along the beach.',
+    stops: [
+      { ref: POI, description: 'I climbed the hill early and saw the sun rise behind the fort.' },
+      { ref: ANNOTATION, title: 'Lookout', description: 'View of the lighthouse.' },
+    ],
+  });
+  const response = await handler(request(BODY));
+  const body = await response.json();
+  reset();
+
+  assertEquals(response.status, 200, JSON.stringify(body));
+  assertEquals([body.data.stops, body.data.stopsFailed], [2, 0]);
+  const stops = scenario.writes.filter((w) => w.table === 'custom_route_stop_descriptions');
+  const poi = stops.find((w) => (w.values as Record<string, unknown>).attraction_id === POI);
+  assert(poi, 'the POI stop row is keyed by attraction_id');
+  const values = poi.values as Record<string, unknown>;
+  assertEquals(values.annotation_id, undefined, 'a POI stop never writes its id as an annotation id');
+  assertEquals([values.revision_id, values.title, values.status], [LIVE_REVISION, null, 'ready']);
+  assertEquals(values.description, 'I climbed the hill early and saw the sun rise behind the fort.');
+  assert(String(values.audio_url).includes(`route-audios/${ROUTE_ID}/stops/${LIVE_REVISION}/poi-${POI}-en-us-male.mp3`));
+  assertEquals((poi.options as { onConflict?: string }).onConflict, 'revision_id,attraction_id,language,gender');
+  const annotation = stops.find((w) => (w.values as Record<string, unknown>).annotation_id === ANNOTATION);
+  assert(annotation, 'the annotation keeps its own key');
+  assertEquals((annotation.options as { onConflict?: string }).onConflict, 'revision_id,annotation_id,language,gender');
+  assertEquals(fetchCalls.filter((u) => u.includes('texttospeech')).length, 3, 'route, POI stop and annotation');
+  const prompt = fetchBodies[fetchCalls.findIndex((u) => u.includes('generativelanguage'))] ?? '';
+  assert(prompt.includes('Subi o morro cedo'), 'the creator text goes to the translation');
+  const ttsBodies = fetchBodies.filter((_, i) => fetchCalls[i].includes('texttospeech'));
+  assert(ttsBodies.some((b) => b.includes('saw the sun rise')), 'the POI stop is voiced by the translated creator text');
+});
+
+Deno.test("BR-ROTA-009 item 7.c (#1495): in the author's language the creator text is voiced as written, no model call", async () => {
+  withCreatorText();
+  (scenario.tables.custom_route_revisions as Record<string, unknown>).text_language = 'en-us';
+  scriptProviders({ name: 'must not be asked' });
+  const response = await handler(request(BODY));
+  await response.json();
+  reset();
+
+  assertEquals(response.status, 200);
+  assertEquals(fetchCalls.filter((u) => u.includes('generativelanguage')), []);
+  const poi = scenario.writes.find((w) => w.table === 'custom_route_stop_descriptions' && (w.values as Record<string, unknown>).attraction_id === POI);
+  assertEquals((poi?.values as Record<string, unknown>).description, CREATOR_TEXT);
+});
+
+Deno.test('BR-ROTA-009 item 7.b (#1495): the batch screens the creator text of a POI stop of the pending version', async () => {
+  scenario.user = null;
+  scenario.tables = {
+    custom_route_revisions: {
+      name: 'Pending name', description: null,
+      stops: [{ kind: 'poi', ref: POI, title: 'Forte', description: CREATOR_TEXT, photo_keys: [] }],
+    },
+  };
+  scenario.rpcs = { claim_user_routes_for_moderation: { data: [{ id: ROUTE_ID, attempt: 1 }], error: null } };
+  scriptProviders({ flagged: false, category: null });
+  const req = new Request('http://edge.test/fn', {
+    method: 'POST',
+    headers: { authorization: 'Bearer test-service-role-key', 'content-type': 'application/json', 'x-forwarded-for': '10.9.9.8' },
+    body: JSON.stringify({ mode: 'moderate_pending_user_routes', limit: 5 }),
+  });
+  scenario.calls.length = 0;
+  scenario.writes.length = 0;
+  fetchCalls.length = 0;
+  fetchBodies.length = 0;
+  const response = await handler(req);
+  await response.json();
+  scenario.rpcs = {};
+  reset();
+
+  assertEquals(response.status, 200);
+  assert((fetchBodies[0] ?? '').includes('Subi o morro cedo'), 'the creator text is screened with the version');
+});

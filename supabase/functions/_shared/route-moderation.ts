@@ -4,8 +4,9 @@
  * Two jobs, kept apart since #1106 (BR-ROTA-006 item 3, operator 2026-11-06: a person approves
  * every version, and nothing automatic approves, refuses or holds one):
  *
- *  · TRANSLATION of the version on the air: the route name, its description and the text of each
- *    annotation stop (BR-ROTA-008 item 5), in one LLM call. It never screens and nothing stops it:
+ *  · TRANSLATION of the version on the air: the route name, its description, the text of each
+ *    annotation stop (BR-ROTA-008 item 5) and the creator's text on a POI stop (BR-ROTA-009 item
+ *    7.c, #1495), in one LLM call. It never screens and nothing stops it:
  *    the text was approved by a person. A route without description translates its name alone
  *    (BR-ROTA-006, edge case "rota sem descrição").
  *  · SCREENING of the version waiting for the curator (`core.custom_route_revisions`, state
@@ -39,8 +40,14 @@ export interface RevisionStop {
   description?: unknown
 }
 
-/** The text of an annotation stop, the part that is translated and narrated. */
-export interface AnnotationText {
+/**
+ * The text of a stop, the part that is translated, screened and narrated. An annotation brings its
+ * short note (`title`) and its description. A POI stop brings only the creator's text
+ * (`description`, #1495): its title is the POI's own name, which is neither the author's nor
+ * translated here. `ref` is the annotation id or the POI id.
+ */
+export interface StopText {
+  kind: 'annotation' | 'poi'
   ref: string
   title: string | null
   description: string | null
@@ -50,27 +57,36 @@ export interface AnnotationText {
 export interface UserRouteText {
   name: string
   description: string | null
-  stops: AnnotationText[]
+  stops: StopText[]
 }
 
 const text = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value.trim() : null
 
-/** Annotation stops that carry some text. A stop with only a position has nothing to translate. */
-export function annotationTexts(stops: unknown): AnnotationText[] {
+/**
+ * The stops of a version that carry the author's text: an annotation with a note or a description,
+ * and a POI stop with the creator's text (BR-ROTA-009 item 7.c, #1495), which is screened with the
+ * pending version and translated and voiced like an annotation. A stop with only a position, or a
+ * POI stop without the creator's text, has nothing to translate.
+ */
+export function stopTexts(stops: unknown): StopText[] {
   if (!Array.isArray(stops)) return []
-  const out: AnnotationText[] = []
+  const out: StopText[] = []
   for (const s of stops as RevisionStop[]) {
-    if (!s || s.kind !== 'annotation' || typeof s.ref !== 'string') continue
-    const title = text(s.title)
+    if (!s || typeof s.ref !== 'string') continue
     const description = text(s.description)
-    if (title || description) out.push({ ref: s.ref, title, description })
+    if (s.kind === 'annotation') {
+      const title = text(s.title)
+      if (title || description) out.push({ kind: 'annotation', ref: s.ref, title, description })
+    } else if (s.kind === 'poi' && description) {
+      out.push({ kind: 'poi', ref: s.ref, title: null, description })
+    }
   }
   return out
 }
 
-/** What the reader hears at an annotation stop: its description, or the short note when there is none. */
-export function annotationNarration(stop: Pick<AnnotationText, 'title' | 'description'>): string | null {
+/** What the reader hears at a stop: its description, or the short note of an annotation when there is none. */
+export function stopNarration(stop: Pick<StopText, 'title' | 'description'>): string | null {
   return stop.description ?? stop.title
 }
 
@@ -143,9 +159,9 @@ export function parseUserRouteTranslation(raw: string, source: UserRouteText): U
     const title = stop.title ? text(got?.title) : null
     const desc = stop.description ? text(got?.description) : null
     if ((stop.title && !title) || (stop.description && !desc)) {
-      throw new Error('user route text: an annotation was not translated')
+      throw new Error('user route text: a stop was not translated')
     }
-    return { ref: stop.ref, title, description: desc }
+    return { kind: stop.kind, ref: stop.ref, title, description: desc }
   })
   return { name, description: source.description ? description : null, stops }
 }

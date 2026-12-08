@@ -20,6 +20,8 @@ export interface FakeWrite {
   table: string;
   op: 'insert' | 'update' | 'upsert';
   values: unknown;
+  /** The second argument of the method, as `{ onConflict }` of an upsert. */
+  options?: unknown;
 }
 
 /** Answers a query from the chain of builder methods it used (`['select', 'eq', 'maybeSingle']`). */
@@ -88,7 +90,7 @@ function builder(result: (chain: string[]) => Promise<unknown>, table?: string):
         const method = String(prop);
         chain.push(method);
         if (table && WRITE_OPS.has(method)) {
-          scenario.writes.push({ table, op: method as FakeWrite['op'], values: args[0] });
+          scenario.writes.push({ table, op: method as FakeWrite['op'], values: args[0], options: args[1] });
         }
         return proxy;
       };

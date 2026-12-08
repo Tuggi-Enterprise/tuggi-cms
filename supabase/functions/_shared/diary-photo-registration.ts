@@ -17,13 +17,16 @@
  *   draft's own cover, which replaces the earlier one like the diary cover. The key must live in
  *   `<user>/route-drafts/<draftId>/`. The 200 also carries `replacedStorageKeys`, the covers the
  *   handler deleted (the portal may delete them again; the second delete is a no-op).
+ *   `attractionId` (#1495, BR-ROTA-009 item 7.a) names a POI stop of the draft instead of a point:
+ *   at most one of `pointId` and `attractionId`, and neither is the cover. The database refuses a
+ *   POI that is not a stop of the draft (TGW19) and a 4th photo of the stop (TGW16).
  *
  * Answers, the same for the three:
  *
  * - 200 `{ photoId, created }` (`replacedStorageKeys` too for a draft): clean, and the row exists.
  * - 400 `{ error: 'invalid_body' }`: ids, time or key out of shape, a key outside the caller's
- *   folder (the draft's folder for a draft), or not exactly one of `annotationId`, `diaryId` and
- *   `draftId`.
+ *   folder (the draft's folder for a draft), not exactly one of `annotationId`, `diaryId` and
+ *   `draftId`, or a draft body with both `pointId` and `attractionId`.
  * - 401 `{ error: 'unauthorized' }`: no user behind the token.
  * - 409 `{ error: 'rpc_refused', code }`: the SQLSTATE of the RPC (TGW16, TGW19), and TGW16 for an
  *   object that is not in the bucket, the code the app already reads as "upload again". The RPC
@@ -56,8 +59,9 @@ const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:
 const STORAGE_KEY_MAX = 512
 
 /**
- * SQLSTATEs of `drive.add_annotation_photo_as` and `drive.add_diary_cover_photo_as` the app acts on
- * (contract `diario-de-bordo.md`).
+ * SQLSTATEs of `drive.add_annotation_photo_as`, `drive.add_diary_cover_photo_as` and
+ * `drive.add_route_draft_photo_as` the app and the portal act on (contracts `diario-de-bordo.md`,
+ * `portal-roteiros.md` §8.2).
  */
 export const REFUSED_RPC_CODES: ReadonlySet<string> = new Set(['TGW16', 'TGW19'])
 
@@ -77,13 +81,15 @@ export interface DiaryCoverRegistration {
 }
 
 /**
- * A photo of a route draft of the portal (#1417): a point's (`pointId`) or the draft's own cover
- * (`pointId` null). Key `<user_id>/route-drafts/<draft_id>/<photo_id>.jpg`.
+ * A photo of a route draft of the portal (#1417): a point's (`pointId`), a POI stop's
+ * (`attractionId`, #1495) or the draft's own cover (both null). Key
+ * `<user_id>/route-drafts/<draft_id>/<photo_id>.jpg`.
  */
 export interface DraftPhotoRegistration {
   photoId: string
   draftId: string
   pointId: string | null
+  attractionId: string | null
   storageKey: string
   takenAt: string
 }
@@ -146,12 +152,13 @@ const present = (v: unknown) => v !== undefined && v !== null
 /**
  * The body as the contract fixes it, or `null`. The key must live in the caller's folder, and
  * exactly one of `annotationId`, `diaryId` and `draftId` names the owner: two or none is out of
- * shape. `pointId` goes only with `draftId`, and a draft's key lives in that draft's folder.
+ * shape. `pointId` and `attractionId` go only with `draftId`, never together, and a draft's key
+ * lives in that draft's folder.
  */
 export function parseRegistrationBody(body: unknown, userId: string): ParsedRegistration | null {
   const b = body as Record<string, unknown> | null
   if (!b || typeof b !== 'object' || Array.isArray(b)) return null
-  const { photoId, annotationId, diaryId, draftId, pointId, storageKey, takenAt } = b
+  const { photoId, annotationId, diaryId, draftId, pointId, attractionId, storageKey, takenAt } = b
   if (typeof photoId !== 'string' || !UUID_RE.test(photoId)) return null
   if (!isIsoTime(takenAt)) return null
   if (typeof storageKey !== 'string' || storageKey.length > STORAGE_KEY_MAX) return null
@@ -160,14 +167,24 @@ export function parseRegistrationBody(body: unknown, userId: string): ParsedRegi
   const hasDiary = present(diaryId)
   const hasDraft = present(draftId)
   if (Number(hasAnnotation) + Number(hasDiary) + Number(hasDraft) !== 1) return null
-  if (present(pointId) && !hasDraft) return null
+  if ((present(pointId) || present(attractionId)) && !hasDraft) return null
   if (hasDraft) {
     if (typeof draftId !== 'string' || !UUID_RE.test(draftId)) return null
+    // #1495: a photo belongs to one stop, a point or a POI; the database refuses the two as well (TGW16)
+    if (present(pointId) && present(attractionId)) return null
     if (present(pointId) && (typeof pointId !== 'string' || !UUID_RE.test(pointId))) return null
+    if (present(attractionId) && (typeof attractionId !== 'string' || !UUID_RE.test(attractionId))) return null
     if (!isUnder(storageKey, draftPhotoFolder(userId, draftId))) return null
     return {
       target: 'draft',
-      photo: { photoId, draftId, pointId: present(pointId) ? (pointId as string) : null, storageKey, takenAt },
+      photo: {
+        photoId,
+        draftId,
+        pointId: present(pointId) ? (pointId as string) : null,
+        attractionId: present(attractionId) ? (attractionId as string) : null,
+        storageKey,
+        takenAt,
+      },
     }
   }
   if (hasAnnotation) {
@@ -193,7 +210,10 @@ export function deletableReplacedKeys(keys: unknown, userId: string, keep: strin
   return out
 }
 
-/** The arguments of `drive.add_route_draft_photo_as` (contract `portal-roteiros.md` §8.2). */
+/**
+ * The eight arguments of `drive.add_route_draft_photo_as` (contract `portal-roteiros.md` §8.2;
+ * `p_attraction_id` since db-tuggiApp 20261208110000, #1495).
+ */
 export function draftPhotoRpcArgs(userId: string, photo: DraftPhotoRegistration, screenedAt: string) {
   return {
     p_user_id: userId,
@@ -203,6 +223,7 @@ export function draftPhotoRpcArgs(userId: string, photo: DraftPhotoRegistration,
     p_storage_key: photo.storageKey,
     p_taken_at: photo.takenAt,
     p_screened_at: screenedAt,
+    p_attraction_id: photo.attractionId,
   }
 }
 

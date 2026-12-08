@@ -96,9 +96,60 @@ Deno.test('BR-ROTA-008 item 4 (#1417): a clean photo of a draft point is screene
     p_storage_key: KEY,
     p_taken_at: TAKEN_AT,
     p_screened_at: 'string',
+    p_attraction_id: null,
   });
   assertEquals(Object.keys(trail.rpcArgs), ['add_route_draft_photo_as']);
   assertEquals(trail.removed, []);
+});
+
+// ── #1495: the photo of a POI stop of the draft ─────────────────────────────
+
+const POI = '77777777-8888-4999-8aaa-bbbbbbbbbbbb';
+
+Deno.test('BR-ROTA-009 item 7.a (#1495): a clean photo of a POI stop is screened like a point photo and goes to the RPC with p_attraction_id and p_point_id null', async () => {
+  const trail = setUp();
+  const out = await call(draftBody({ pointId: undefined, attractionId: POI }));
+  assertEquals(out.status, 200);
+  assertEquals(out.body, { photoId: PHOTO, created: true, replacedStorageKeys: [] });
+  assertEquals(trail.downloaded, [KEY]);
+  assertEquals(fetchCalls.filter((u) => u.startsWith('https://vision.googleapis.com/')).length, 1);
+  const args = trail.rpcArgs.add_route_draft_photo_as as Record<string, unknown>;
+  assertEquals([args.p_point_id, args.p_attraction_id, args.p_draft_id, args.p_user_id], [null, POI, DRAFT, USER]);
+  assertEquals(Object.keys(args).length, 8, 'the eight arguments of the signature of 20261208110000');
+  assertEquals(trail.removed, []);
+});
+
+for (const [name, body] of [
+  ['a point id and a POI id together', draftBody({ attractionId: POI })],
+  ['a POI id that is not a uuid', draftBody({ pointId: null, attractionId: 'museum' })],
+  ['a POI id without a draft id', { photoId: PHOTO, annotationId: POINT, attractionId: POI, storageKey: `${USER}/${DRAFT}/${PHOTO}.jpg`, takenAt: TAKEN_AT }],
+] as const) {
+  Deno.test(`#1495: ${name} is 400 invalid_body before the bucket and the RPC`, async () => {
+    const trail = setUp();
+    const out = await call(body);
+    assertEquals(out.status, 400);
+    assertEquals(out.body, { error: 'invalid_body' });
+    assertEquals(trail.downloaded, []);
+    assertEquals(Object.keys(trail.rpcArgs), []);
+  });
+}
+
+Deno.test('BR-ROTA-009 item 7.a (#1495): a POI that is not a stop of the draft (TGW19) and a 4th photo of the stop (TGW16) are 409 with the code', async () => {
+  for (const code of ['TGW19', 'TGW16']) {
+    const trail = setUp({ rpc: { data: null, error: { code } } });
+    const out = await call(draftBody({ pointId: null, attractionId: POI }));
+    assertEquals(out.status, 409);
+    assertEquals(out.body, { error: 'rpc_refused', code });
+    assertEquals(trail.removed, [], 'a refused registration deletes nothing');
+  }
+});
+
+Deno.test('BR-ROTA-009 item 7.a (#1495): an improper photo of a POI stop is deleted from the bucket and never registered', async () => {
+  const trail = setUp({ vision: IMPROPER });
+  const out = await call(draftBody({ pointId: null, attractionId: POI }));
+  assertEquals(out.status, 422);
+  assertEquals(trail.removed, [[KEY]]);
+  assertEquals(Object.keys(trail.rpcArgs), []);
 });
 
 for (const [name, over] of [['pointId null', { pointId: null }], ['pointId absent', { pointId: undefined }]] as const) {

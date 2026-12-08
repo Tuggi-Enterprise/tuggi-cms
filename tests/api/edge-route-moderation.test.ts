@@ -23,7 +23,7 @@ before(async () => {
   mod = await import(pathToFileURL(SHARED).href)
 })
 
-const ROUTE = { name: 'Rota da praia', description: 'Pela orla.', stops: [] as Array<{ ref: string; title: string | null; description: string | null }> }
+const ROUTE = { name: 'Rota da praia', description: 'Pela orla.', stops: [] as Array<{ kind: 'annotation' | 'poi'; ref: string; title: string | null; description: string | null }> }
 
 function runner(answer: string | Error) {
   const prompts: string[] = []
@@ -49,15 +49,15 @@ test('BR-ROTA-008 item 5 (#1106): the annotations are translated in the same cal
   const route = {
     ...ROUTE,
     stops: [
-      { ref: 'a1', title: 'Mirante', description: 'Vista do farol.' },
-      { ref: 'a2', title: null, description: 'Só descrição.' },
+      { kind: 'annotation', ref: 'a1', title: 'Mirante', description: 'Vista do farol.' },
+      { kind: 'annotation', ref: 'a2', title: null, description: 'Só descrição.' },
     ],
   }
   const r = runner('{"name":"Beach route","description":"Along the sea.","stops":[{"ref":"a1","title":"Lookout","description":"Lighthouse view."},{"ref":"a2","description":"Only text."}]}')
   const out = await mod.translateUserRoute(route, 'English', 'en', r.run)
   assert.deepEqual(out.stops, [
-    { ref: 'a1', title: 'Lookout', description: 'Lighthouse view.' },
-    { ref: 'a2', title: null, description: 'Only text.' },
+    { kind: 'annotation', ref: 'a1', title: 'Lookout', description: 'Lighthouse view.' },
+    { kind: 'annotation', ref: 'a2', title: null, description: 'Only text.' },
   ])
   assert.match(r.prompts[0], /Vista do farol\./)
 })
@@ -85,9 +85,35 @@ test('BR-ROTA-008 item 5: only annotation stops with text are translated, and th
     { kind: 'annotation', ref: 'a2', title: '  ', description: null },
     { kind: 'annotation', ref: 'a3', title: 'Só nota' },
   ]
-  assert.deepEqual(mod.annotationTexts(stops).map((s: { ref: string }) => s.ref), ['a1', 'a3'])
-  assert.equal(mod.annotationNarration({ title: 'Mirante', description: 'Vista.' }), 'Vista.')
-  assert.equal(mod.annotationNarration({ title: 'Só nota', description: null }), 'Só nota')
+  assert.deepEqual(mod.stopTexts(stops).map((s: { ref: string }) => s.ref), ['a1', 'a3'])
+  assert.equal(mod.stopNarration({ title: 'Mirante', description: 'Vista.' }), 'Vista.')
+  assert.equal(mod.stopNarration({ title: 'Só nota', description: null }), 'Só nota')
+})
+
+test("BR-ROTA-009 item 7.c (#1495): a POI stop with the creator's text is translated and narrated by its text alone, never by the POI's name", () => {
+  const stops = [
+    { kind: 'poi', ref: 'p1', title: 'Forte de Copacabana', description: '  Subi cedo e vi o sol nascer.  ', categories: ['monument'] },
+    { kind: 'poi', ref: 'p2', title: 'Mirante', description: '   ' },
+    { kind: 'annotation', ref: 'a1', title: 'Nota', description: null },
+  ]
+  assert.deepEqual(mod.stopTexts(stops), [
+    { kind: 'poi', ref: 'p1', title: null, description: 'Subi cedo e vi o sol nascer.' },
+    { kind: 'annotation', ref: 'a1', title: 'Nota', description: null },
+  ])
+  const [poi] = mod.stopTexts(stops)
+  assert.equal(mod.stopNarration(poi), 'Subi cedo e vi o sol nascer.')
+  const route = { name: 'Rota', description: null, stops: mod.stopTexts(stops) }
+  for (const prompt of [mod.buildUserRouteTranslationPrompt(route, 'English', 'en'), mod.buildScreeningPrompt(route)]) {
+    assert.ok(prompt.includes('Subi cedo e vi o sol nascer.'), 'the creator text is translated and screened')
+    assert.ok(!prompt.includes('Forte de Copacabana'), "the POI's own name is not the author's text")
+  }
+})
+
+test("BR-ROTA-009 item 7.c (#1495): the translation of a POI stop keeps its kind, and a POI text left out fails the whole production", async () => {
+  const route = { name: 'Rota', description: null, stops: [{ kind: 'poi', ref: 'p1', title: null, description: 'Vi o sol.' }] }
+  const done = await mod.translateUserRoute(route, 'English', 'en', runner('{"name":"Route","stops":[{"ref":"p1","description":"I saw the sun."}]}').run)
+  assert.deepEqual(done.stops, [{ kind: 'poi', ref: 'p1', title: null, description: 'I saw the sun.' }])
+  await assert.rejects(mod.translateUserRoute(route, 'English', 'en', runner('{"name":"Route","stops":[]}').run))
 })
 
 test('BR-ROTA-006 item 3: the screening of the pending version records the signal, with its category', async () => {
@@ -137,7 +163,7 @@ test('#1106: the EF translates the version on the air and screens only in the ba
   const source = readFileSync(EF, 'utf8')
   assert.match(source, /translateUserRoute\(/)
   assert.doesNotMatch(source, /translateAndModerateUserRoute|mayRecordVerdict/, 'the route mode never screens')
-  assert.match(source, /getRevisionStops\(routeData\.liveRevisionId\)/, 'the annotations of the version on the air')
+  assert.match(source, /getRevisionText\(routeData\.liveRevisionId\)/, 'the stops of the version on the air')
   assert.match(source, /from\('custom_route_stop_descriptions'\)/)
   assert.match(source, /\.eq\('state', 'pending'\)/, 'the filter reads the pending version')
   assert.match(source, /rpc\('set_route_moderation_result', \{\s*p_route_id: routeId, p_flagged: flagged, p_reason: reason,/)
