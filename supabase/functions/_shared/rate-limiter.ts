@@ -232,12 +232,6 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitConfig> = {
     windowSeconds: 3600,
   },
 
-  // Geração de trigger points
-  'generate-trigger-points': {
-    maxRequests: 20,     // 20 requisições
-    windowSeconds: 3600, // por hora
-  },
-
   // Operações de verificação/processamento
   'verify-batch': {
     maxRequests: 30,

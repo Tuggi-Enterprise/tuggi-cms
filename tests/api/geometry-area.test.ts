@@ -2,14 +2,6 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { calculatePolygonArea } from '../../lib/utils/geometry'
 
-// A cópia da Edge Function (Deno) precisa concordar com a do Next — runtimes diferentes não
-// compartilham módulo, então a paridade vira teste em vez de abstração.
-// O import é dinâmico de propósito: supabase/functions/ fica fora do tsconfig e usa imports
-// com extensão .ts (estilo Deno). Um import estático arrastaria o módulo para o programa do
-// tsc e quebraria o type-check com TS5097.
-const edgeModulePath = '../../supabase/functions/generate-trigger-points/lib/utils/geometry.ts'
-type AreaFn = (c: Array<{ lat: number; lng: number }>) => number
-
 /** Quadrado de `side` graus com o canto sudoeste em (lat, lng). */
 function square(lat: number, lng: number, side: number) {
   return [
@@ -56,15 +48,5 @@ describe('calculatePolygonArea', () => {
   it('degenerate input is zero, not NaN', () => {
     assert.equal(calculatePolygonArea([]), 0)
     assert.equal(calculatePolygonArea([{ lat: 1, lng: 1 }, { lat: 2, lng: 2 }]), 0)
-  })
-
-  it('Next and Edge Function copies agree', async () => {
-    const calculatePolygonAreaEdge: AreaFn = (await import(edgeModulePath)).calculatePolygonArea
-    for (const poly of [square(0, 0, 0.1), square(41.4, 2.17, 0.01), square(60, 10, 0.5)]) {
-      const a = calculatePolygonArea(poly)
-      const b = calculatePolygonAreaEdge(poly)
-      // A do Next arredonda e aplica piso 1; comparamos com tolerância de 1 m².
-      assert.ok(Math.abs(a - b) <= 1, `Next=${a} Edge=${b}`)
-    }
   })
 })

@@ -501,75 +501,6 @@ class POIService {
   }
 
   /**
-   * Get POIs for processing (trigger points, descriptions, etc.)
-   */
-  static async getForProcessing(
-    type: 'trigger_points' | 'descriptions' | 'osm_enrichment',
-    filters: {
-      country?: string
-      state?: string
-      city?: string
-      limit?: number
-      processingType?: 'without_trigger_points' | 'with_trigger_points' | 'all'
-      language?: string
-    }
-  ): Promise<{ success: boolean; data: POI[]; error?: string }> {
-    
-    try {
-      
-      // Use specific API endpoints for processing
-      let endpoint = ''
-      let params = new URLSearchParams()
-      
-      switch (type) {
-        case 'trigger_points':
-          endpoint = '/api/trigger-points/list-for-generation'
-          if (filters.limit) params.set('limit', filters.limit.toString())
-          if (filters.processingType) params.set('processing_type', filters.processingType)
-          break
-        case 'descriptions':
-          endpoint = '/api/pois/search'
-          params.set('contentStatus', 'missing_description')
-          if (filters.limit) params.set('limit', filters.limit.toString())
-          break
-        case 'osm_enrichment':
-          endpoint = '/api/pois/search'
-          params.set('contentStatus', 'all')
-          if (filters.limit) params.set('limit', filters.limit.toString())
-          break
-      }
-      
-      if (filters.country) params.set('country', filters.country)
-      if (filters.state) params.set('state', filters.state)
-      if (filters.city) params.set('city', filters.city)
-      
-      const response = await fetch(`${endpoint}?${params.toString()}`)
-      const result = await response.json()
-      
-      if (result.success) {
-        return {
-          success: true,
-          data: result.pois || result.data || []
-        }
-      } else {
-        return {
-          success: false,
-          data: [],
-          error: result.error || 'Failed to load POIs for processing'
-        }
-      }
-      
-    } catch (error) {
-      console.error(`Error getting POIs for ${type} processing:`, error)
-      return {
-        success: false,
-        data: [],
-        error: error instanceof Error ? error.message : 'Unknown error'
-      }
-    }
-  }
-  
-  /**
    * Get POI by ID
    */
   static async getById(id: string): Promise<{ success: boolean; data?: POI; error?: string }> {
@@ -823,53 +754,6 @@ class POIService {
       }
     }
   }
-
-  /**
-   * Get candidates for migration
-   */
-  static async getMigrationCandidates(
-    filters: {
-      country?: string
-      state?: string
-      city?: string
-      processingStatus?: string
-      limit?: number
-      source?: string
-    }
-  ): Promise<{ success: boolean; data: any[]; error?: string }> {
-    try {
-      const params = new URLSearchParams()
-      if (filters.country) params.set('country', filters.country)
-      if (filters.state) params.set('state', filters.state)
-      if (filters.city) params.set('city', filters.city)
-      if (filters.processingStatus) params.set('processing_status', filters.processingStatus)
-      if (filters.limit) params.set('limit', filters.limit.toString())
-      if (filters.source) params.set('source', filters.source)
-
-      const response = await fetch(`/api/migration/list-candidates?${params.toString()}`)
-      const result = await response.json()
-
-      if (result.success) {
-        return {
-          success: true,
-          data: result.data || []
-        }
-      } else {
-        return {
-          success: false,
-          data: [],
-          error: result.error || 'Failed to load migration candidates'
-        }
-      }
-    } catch (error) {
-      console.error('Error getting migration candidates:', error)
-      return {
-        success: false,
-        data: [],
-        error: error instanceof Error ? error.message : 'Unknown error'
-      }
-    }
-  }
   
   /**
    * Transform database record to POI interface
@@ -973,11 +857,8 @@ export const poiService = {
     POIService.getWithTriggers(filters),
   search: (filters: POISearchFilters) => POIService.search(filters),
   getFacets: (filters: POISearchFilters) => POIService.getFacets(filters),
-  getForProcessing: (type: 'trigger_points' | 'descriptions' | 'osm_enrichment', filters: any) => 
-    POIService.getForProcessing(type, filters),
   getById: (id: string) => POIService.getById(id),
   getStats: (filters?: any) => POIService.getStats(filters),
-  getMigrationCandidates: (filters: any) => POIService.getMigrationCandidates(filters),
   clearCache: () => POIService.clearCache(),
   getCacheStats: () => POIService.getCacheStats()
 }

@@ -787,7 +787,7 @@ function POIListWithSearchParams() {
       { value: 'all', label: t('status_options.all_trigger_points') },
       { value: 'with_trigger_points', label: t('status_options.with_trigger_points') }
       // 'without_trigger_points' ocultado: filtro de nicho (anti-join esparso ~7s) e
-      // não usado na prática. Para esse workflow use /trigger-points/list-for-generation.
+      // não usado na prática. POI sem TP é fila do motor (tuggi-trigger-engine), não do CMS.
     ],
     isActiveFilter: [
       { value: 'all', label: t('status_options.all_active') },

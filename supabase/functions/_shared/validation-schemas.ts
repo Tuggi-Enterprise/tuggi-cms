@@ -131,33 +131,6 @@ export const GenerateDescriptionSchema = z.union([
 ]);
 
 /**
- * generate-trigger-points
- * City-based trigger point generation
- */
-export const GenerateTriggerPointsSchema = z.object({
-  city: z.string()
-    .min(2, "City name too short")
-    .max(100, "City name too long"),
-  state: z.string()
-    .max(50, "State name too long")
-    .optional(),
-  country: z.string()
-    .max(100, "Country name too long")
-    .default("Brazil"),
-  language: Language.optional(),
-  use_osm_data: z.boolean().optional(),
-  use_ai_enhancement: z.boolean().optional(),
-  confidence_threshold: z.number()
-    .min(0, "Confidence threshold must be >= 0")
-    .max(1, "Confidence threshold must be <= 1")
-    .optional(),
-  max_retries: z.number()
-    .min(1, "Max retries must be >= 1")
-    .max(10, "Max retries must be <= 10")
-    .optional(),
-});
-
-/**
  * generate-description (alternative single POI)
  */
 export const GenerateSingleDescriptionSchema = z.object({

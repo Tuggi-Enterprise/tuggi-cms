@@ -259,7 +259,6 @@ test('o catálogo do admin é exatamente este — apagar um destino tem de doer'
     '/pois',
     '/routes',
     '/trail-visualization',
-    '/trigger-points-single',
     '/users/app',
   ])
 })

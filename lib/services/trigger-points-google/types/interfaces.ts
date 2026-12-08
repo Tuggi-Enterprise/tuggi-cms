@@ -77,8 +77,6 @@ export interface BoundaryData {
   source: 'google_places' | 'osm' | 'synthetic' | 'dem_relief' | 'estimated' | 'manual' | 'manual_drawing' | 'nominatim' | 'unified_overpass' | 'estimated_boundary' | 'osm_nominatim' | 'osm_reverse_geocoding' | 'osm_nearby_features' | 'unknown' | 'osm_admin';
   /** Every polygon part of an `osm_admin` border (islands, exclaves); `coordinates` stays the pin's part. */
   adminParts?: Array<{ lat: number; lng: number }>[];
-  /** E1 candidates refused on the way to this border, with the reason (trace, INV-E1c) */
-  rejected?: import('../utils/boundary-choice').BoundaryRejection[];
   osmIdentified?: boolean; // ✅ Flag: OSM identificou o POI? (para POIs manuais, indica se OSM encontrou dados)
   /**
    * The coordinates are a circle drawn around a point (OSM node, estimated fallback), not
@@ -94,8 +92,6 @@ export interface BoundaryData {
   curated?: boolean;
   /** A stored border's RAW `boundary_source` (null when none was recorded) — `source` is defaulted (BR-POI-010). */
   storedSource?: string | null;
-  /** E3/E4/E5 measured once on the final boundary (P8): height, ground top, city base, prominence */
-  physical?: import('../services/poi-classifier.service').PoiPhysical;
   elevation?: {
     min: number;
     max: number;

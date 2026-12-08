@@ -356,11 +356,9 @@ test('the audit log and the two campaign lists draw their rows with TABLE_ROW, n
 const TOOLS = [
   'app/[locale]/admin/poi-trigger-map/page.tsx',
   'app/[locale]/trail-visualization/page.tsx',
-  'app/[locale]/trigger-points-single/page.tsx',
 ]
 const TOOL_GROUPS = [
   'app/[locale]/trail-visualization/layout.tsx',
-  'app/[locale]/trigger-points-single/layout.tsx',
 ]
 /** The legacy frames the tools leave: the old grounds, the 3xl title, the container, the legacy card. */
 const TOOL_LOSERS =
@@ -391,9 +389,8 @@ test('the tools whose map fills its box have a height written for it', () => {
   const source = read(file)
   assert.match(source, /<WidgetCard padded=\{false\} className=\{(cn\()?TOOL_CANVAS/, `${file}: no tool canvas`)
   assert.match(source, /className=\{(cn\()?TOOL_MAP/, `${file}: the map has no height of its own below lg`)
-  // The two with a fixed map height keep it: TrailMap at 600 px, TriggerPointsMap in its own h-96.
+  // TrailMap keeps its fixed map height of 600 px.
   assert.match(read('app/[locale]/trail-visualization/page.tsx'), /height="600px"/)
-  assert.match(read('components/trigger-points/TriggerPointsMap.tsx'), /className="h-96 /)
 })
 
 for (const file of TOOL_GROUPS) {

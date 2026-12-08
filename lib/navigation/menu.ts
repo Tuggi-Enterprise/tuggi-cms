@@ -84,7 +84,6 @@ import {
   ShieldAlert,
   Signpost,
   Store,
-  Target,
   ThumbsDown,
   Trophy,
   Flag,
@@ -226,7 +225,6 @@ function catalogue(): { basic: NavEntry[]; modules: NavEntry[] } {
             items: [
               item('/admin/poi-trigger-map', 'poi_trigger_map', Map),
               item('/trail-visualization', 'trail_map', Route),
-              item('/trigger-points-single', 'tp_single_test', Target),
             ],
           },
         ],

@@ -15,6 +15,7 @@
  *  · `/api/migration/{migrate-batch,migrate-stream,list-candidates}` — disparavam o pipeline de
  *    migração (escrita em `core.attractions`, geração de descrição e áudio com custo de LLM/TTS,
  *    leitura do schema `homolog`). Nenhuma delas lia `role` ou `cms_users` em linha nenhuma.
+ *    As três saíram do CMS na fase 5 do desmembramento (2026-12-07): o pipeline é do `tuggi-trigger-engine`.
  *
  * A regra que este arquivo trava é estreita e verificável: PARA ESTAS ROTAS, o método exportado
  * é produto de `withAuth` com `roles: ['admin']`, e `getSession()` não decide nada. Não é um
@@ -45,18 +46,6 @@ const ADMIN_ONLY: Array<{ path: string; why: string }> = [
   {
     path: 'app/api/pois/bulk-garbage/route.ts',
     why: 'apaga POIs de core.attractions em massa e os põe na blacklist',
-  },
-  {
-    path: 'app/api/migration/migrate-batch/route.ts',
-    why: 'escreve em core.attractions e gasta LLM/TTS por POI migrado',
-  },
-  {
-    path: 'app/api/migration/migrate-stream/route.ts',
-    why: 'mesmo pipeline da migrate-batch, em streaming',
-  },
-  {
-    path: 'app/api/migration/list-candidates/route.ts',
-    why: 'lê o schema homolog inteiro com o cliente de serviço',
   },
 ]
 
