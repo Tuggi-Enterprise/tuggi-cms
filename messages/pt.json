@@ -3115,7 +3115,8 @@
         "text": "Texto",
         "photo": "Foto",
         "facts": "O que tem no local",
-        "category": "Categoria"
+        "category": "Categoria",
+        "name": "Nome"
       },
       "empty": "Nenhuma sugestão esperando aprovação.",
       "headers": {
@@ -3154,7 +3155,8 @@
         "poi_blocked": "Este POI não recebe sugestão: virou local parceiro ou evento. Recuse com motivo.",
         "photo_failed": "A foto não foi copiada. Nada mudou no POI. Tente de novo.",
         "text_invalid": "O texto corrigido tem de 1 a {max} caracteres.",
-        "category_invalid": "Escolha uma das categorias sugeridas."
+        "category_invalid": "Escolha uma das categorias sugeridas.",
+        "name_invalid": "O nome tem de 1 a {max} caracteres."
       },
       "to_route_review": "Roteiros para aprovar",
       "oldest_first": "Mais antigas primeiro",
@@ -3190,7 +3192,12 @@
       "closing": "Fechando…",
       "close_hint": "Fecha sem motivo e sem avisar o autor. Nada sai do roteiro.",
       "closed": "Sugestão fechada. O conteúdo continua no roteiro.",
-      "approved_category": "Sugestão aprovada. A categoria do POI mudou."
+      "approved_category": "Sugestão aprovada. A categoria do POI mudou.",
+      "origin_places": "Lista de lugares",
+      "approved_name": "Sugestão aprovada. O nome do POI mudou.",
+      "name_label": "Nome que vai ao ar",
+      "name_effect": "Aprovado, o nome substitui o atual do POI.",
+      "edit_group": "Um envio de @{handle} · {count, plural, one {# campo} other {# campos}}"
     },
     "PublicNames": {
       "title": "Nomes públicos",

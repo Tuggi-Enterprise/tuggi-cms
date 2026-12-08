@@ -2767,7 +2767,8 @@
         "text": "Text",
         "photo": "Photo",
         "facts": "Place details",
-        "category": "Category"
+        "category": "Category",
+        "name": "Name"
       },
       "empty": "No suggestion waiting for approval.",
       "headers": {
@@ -2806,7 +2807,8 @@
         "poi_blocked": "This POI takes no suggestions: it became a partner place or an event. Refuse with a reason.",
         "photo_failed": "The photo was not copied. Nothing changed on the POI. Try again.",
         "text_invalid": "The corrected text has 1 to {max} characters.",
-        "category_invalid": "Choose one of the suggested categories."
+        "category_invalid": "Choose one of the suggested categories.",
+        "name_invalid": "The name has 1 to {max} characters."
       },
       "to_route_review": "Routes to approve",
       "oldest_first": "Oldest first",
@@ -2842,7 +2844,12 @@
       "closing": "Closing…",
       "close_hint": "Closes with no reason and no notice to the author. Nothing leaves the route.",
       "closed": "Suggestion closed. The content stays in the route.",
-      "approved_category": "Suggestion approved. The POI category changed."
+      "approved_category": "Suggestion approved. The POI category changed.",
+      "origin_places": "List of places",
+      "approved_name": "Suggestion approved. The POI name changed.",
+      "name_label": "Name that goes live",
+      "name_effect": "Approved, the name replaces the current POI name.",
+      "edit_group": "One submission by @{handle} · {count, plural, one {# field} other {# fields}}"
     },
     "PublicNames": {
       "title": "Public names",

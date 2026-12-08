@@ -14,12 +14,13 @@ import type { AuthorPartner } from '@/lib/routes/route-revisions'
 /**
  * `core.poi_suggestions.kind`: one thing per suggestion (BR-ROTA-010 item 2). `category` since
  * db-tuggiApp 20261208120000 (#1495, item 2.d): 1 to 3 categories of one route stop, of which the
- * curator approves at most one.
+ * curator approves at most one. `name` since 20261208160000 (#1496, item 2.e): the new name of a
+ * place, only from the list of places of the portal.
  */
-export type PoiSuggestionKind = 'text' | 'photo' | 'attributes' | 'category'
+export type PoiSuggestionKind = 'text' | 'photo' | 'attributes' | 'category' | 'name'
 
 /** The chips of the queue. "O que tem no local" is `facts` in the URL and in the copy. */
-export const KIND_FILTERS = ['all', 'text', 'photo', 'category', 'facts'] as const
+export const KIND_FILTERS = ['all', 'name', 'text', 'photo', 'category', 'facts'] as const
 export type KindFilter = (typeof KIND_FILTERS)[number]
 
 export function parseKindFilter(value: unknown): KindFilter {
@@ -41,6 +42,14 @@ export function filterOfKind(kind: PoiSuggestionKind): Exclude<KindFilter, 'all'
  */
 export const SUGGESTION_TEXT_MAX = 500
 
+/** Size of a suggested name, and of the curator's correction: 1 to 60 (BR-ROTA-010 item 2.e, `TGQ04` DETAIL `name`). */
+export const SUGGESTION_NAME_MAX = 60
+
+/** The most characters the curator may write for a suggestion of this kind. */
+export function correctionMax(kind: PoiSuggestionKind): number {
+  return kind === 'name' ? SUGGESTION_NAME_MAX : SUGGESTION_TEXT_MAX
+}
+
 /** Reason of a refusal: 1 to 1,000 (BR-ROTA-010 item 3), the same as the route version. */
 export { REJECT_REASON_MAX, parseRejectReason } from '@/lib/routes/route-revisions'
 
@@ -52,10 +61,16 @@ export interface CurrentPhoto {
 }
 
 /**
- * Where a suggestion came from (`core.poi_suggestions.origin`): the suggestion sheet of the app, or
- * the creator's content on a POI stop of an approved route version (#1495, BR-ROTA-010 item 10).
+ * Where a suggestion came from (`core.poi_suggestions.origin`): the suggestion sheet of the app, the
+ * creator's content on a POI stop of an approved route version (#1495, BR-ROTA-010 item 10), or the
+ * edit of a discovered place in the list "Lugares com o seu nome" of the portal (#1496, item 11).
  */
-export type SuggestionOrigin = 'app' | 'route'
+export type SuggestionOrigin = 'app' | 'route' | 'places'
+
+/** #1496: the suggestions of the portal's list of places, read in groups by `edit_id`. */
+export function isFromPlacesList(row: Pick<PendingSuggestionRow, 'origin'>): boolean {
+  return row.origin === 'places'
+}
 
 /**
  * BR-ROTA-010 item 10.c: a route suggestion that is not promoted closes without a reason and without
@@ -99,6 +114,44 @@ export interface PendingSuggestionRow {
   categories?: string[] | null
   /** The POI's `primary_category` now, for a `category` suggestion. */
   current_category?: string | null
+  /**
+   * #1496: the one edit of the portal a `places` suggestion belongs to (the "envio" of BR-ROTA-010
+   * items 4.d and 11.c); `null` in the origins `app` and `route`, absent before 20261208160000.
+   */
+  edit_id?: string | null
+}
+
+/** One card group of the queue: the suggestions of one edit of the portal, or one suggestion alone. */
+export interface SubmissionGroup<T> {
+  key: string
+  editId: string | null
+  items: T[]
+}
+
+/**
+ * BR-ROTA-010 items 4.d and 11.c (#1496): the suggestions of one edit (`edit_id`) are read together,
+ * as one "envio". The queue keeps its order (oldest first, item 3): a group stands where its first
+ * suggestion stood. A suggestion without an edit is a group of one.
+ */
+export function groupByEdit<T extends Pick<PendingSuggestionRow, 'suggestion_id' | 'edit_id'>>(items: T[]): SubmissionGroup<T>[] {
+  const groups: SubmissionGroup<T>[] = []
+  const byEdit = new Map<string, SubmissionGroup<T>>()
+  for (const item of items) {
+    const editId = item.edit_id ?? null
+    if (!editId) {
+      groups.push({ key: item.suggestion_id, editId: null, items: [item] })
+      continue
+    }
+    const group = byEdit.get(editId)
+    if (group) {
+      group.items.push(item)
+      continue
+    }
+    const fresh = { key: `edit-${editId}`, editId, items: [item] }
+    byEdit.set(editId, fresh)
+    groups.push(fresh)
+  }
+  return groups
 }
 
 /** "Quem conta hoje" (`core.get_attraction_credit_lines`, BR-ROTA-009 item 4), without the "@". */
@@ -119,23 +172,25 @@ export interface QueueItem extends PendingSuggestionRow {
 
 /** The total of each chip, from the pending rows (the total of the bar is `all`). */
 export function countByFilter(items: Pick<PendingSuggestionRow, 'kind'>[]): Record<KindFilter, number> {
-  const out: Record<KindFilter, number> = { all: items.length, text: 0, photo: 0, category: 0, facts: 0 }
+  const out: Record<KindFilter, number> = { all: items.length, name: 0, text: 0, photo: 0, category: 0, facts: 0 }
   for (const item of items) out[filterOfKind(item.kind)] += 1
   return out
 }
 
 /**
  * The curator's correction before approving (BR-ROTA-009 item 2: spelling, grammar, a wrong fact).
- * `null`, absent or the text as sent approves as sent; otherwise 1 to 500 after trimming.
+ * `null`, absent or the text as sent approves as sent; otherwise 1 to `max` after trimming: 500 for a
+ * text, 60 for a name (`correctionMax`, BR-ROTA-010 item 2.e).
  */
 export function parseCorrectedText(
   value: unknown,
-  proposed: string | null
+  proposed: string | null,
+  max: number = SUGGESTION_TEXT_MAX
 ): { ok: true; text: string | null } | { ok: false; error: 'text_invalid' } {
   if (value === null || value === undefined) return { ok: true, text: null }
   if (typeof value !== 'string') return { ok: false, error: 'text_invalid' }
   const text = value.trim()
-  if (text.length === 0 || [...text].length > SUGGESTION_TEXT_MAX) return { ok: false, error: 'text_invalid' }
+  if (text.length === 0 || [...text].length > max) return { ok: false, error: 'text_invalid' }
   return { ok: true, text: proposed !== null && text === proposed.trim() ? null : text }
 }
 
@@ -193,6 +248,7 @@ export type SuggestionActionError =
   | 'poi_blocked'
   | 'reason_invalid'
   | 'text_invalid'
+  | 'name_invalid'
   | 'category_invalid'
   | 'photo_missing'
   | 'photo_publish_failed'
@@ -211,7 +267,11 @@ export function classifySuggestionError(
     case 'TGQ07': return { status: 409, error: /cancelled|superseded/.test(details ?? '') ? 'cancelled' : 'already_decided' }
     case 'TGQ03': return { status: 409, error: 'poi_blocked' }
     case 'TGQ08': return { status: 400, error: 'reason_invalid' }
-    case 'TGQ04': return { status: 400, error: /category/.test(details ?? '') ? 'category_invalid' : 'text_invalid' }
+    case 'TGQ04': {
+      if (/category/.test(details ?? '')) return { status: 400, error: 'category_invalid' }
+      // #1496: the approved name out of 1 to 60 (BR-ROTA-010 item 2.e)
+      return { status: 400, error: details === 'name' ? 'name_invalid' : 'text_invalid' }
+    }
     case 'TGQ09': return { status: 409, error: 'photo_missing' }
     // the migration is not applied: the function does not exist
     case 'PGRST202': case '42883': return { status: 503, error: 'not_available' }

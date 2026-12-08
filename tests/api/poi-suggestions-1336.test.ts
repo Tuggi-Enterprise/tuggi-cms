@@ -18,6 +18,7 @@ import {
   attributeChanges,
   classifySuggestionError,
   countByFilter,
+  groupByEdit,
   kindOfFilter,
   parseCorrectedText,
   parseKindFilter,
@@ -40,7 +41,7 @@ test('#1336: the kind chip reads ?kind=, "facts" is the attributes, anything els
   assert.equal(parseKindFilter('drop table'), 'all')
   assert.equal(kindOfFilter('all'), null)
   const rows = [{ kind: 'text' }, { kind: 'photo' }, { kind: 'attributes' }, { kind: 'text' }] as Pick<PendingSuggestionRow, 'kind'>[]
-  assert.deepEqual(countByFilter(rows), { all: 4, text: 2, photo: 1, category: 0, facts: 1 })
+  assert.deepEqual(countByFilter(rows), { all: 4, name: 0, text: 2, photo: 1, category: 0, facts: 1 })
 })
 
 test('BR-ROTA-009 item 2, BR-ROTA-010 item 2.a (#1336): the correction is 1 to 500 after trimming; the text as sent is no correction', () => {
@@ -377,7 +378,7 @@ test('BR-ROTA-010 item 10 (#1495): the queue carries the origin, the route and, 
     [items[0].kind, items[0].origin, items[0].route_name, items[0].categories, items[0].current_category],
     ['category', 'route', 'Orla de Paraty', ['viewpoint', 'historic_site'], 'attraction'],
   )
-  assert.deepEqual(countByFilter(items), { all: 1, text: 0, photo: 0, category: 1, facts: 0 })
+  assert.deepEqual(countByFilter(items), { all: 1, name: 0, text: 0, photo: 0, category: 1, facts: 0 })
   assert.equal(kindOfFilter(parseKindFilter('category')), 'category')
 })
 
@@ -439,5 +440,97 @@ test('BR-ROTA-010 item 3 (#1495): closing a suggestion of the app is refused by 
   const res = await reject.POST(request({ close: true }), ctx)
   assert.equal(res.status, 400)
   assert.equal((await res.json()).error, 'reason_invalid')
+  assert.deepEqual(pushes(), [])
+})
+
+// ── #1496: the edit of a discovered place, from the list of places of the portal ──
+
+const EDIT_A = '77777777-8888-4999-8aaa-bbbbbbbbbbbb'
+const EDIT_B = '88888888-9999-4aaa-8bbb-cccccccccccc'
+
+function placesRow(kind: 'name' | 'text' | 'photo', over: Record<string, unknown> = {}): Record<string, unknown> {
+  return row(kind === 'name' ? 'text' : kind, {
+    kind, origin: 'places', edit_id: EDIT_A, route_id: null, route_name: null, poi_block: 'not_live',
+    ...(kind === 'name' ? { proposed_text: 'Mirante do Pontal Velho', current_text: 'Mirante do Pontal', language: null, current_text_language: null } : {}),
+    ...over,
+  })
+}
+
+test('BR-ROTA-010 items 4.d and 11.c (#1496): the suggestions of one edit are one group, where its first one stood; app and route stay alone', () => {
+  const items = [
+    { suggestion_id: 'a', edit_id: null },
+    { suggestion_id: 'b', edit_id: EDIT_A },
+    { suggestion_id: 'c', edit_id: EDIT_B },
+    { suggestion_id: 'd', edit_id: EDIT_A },
+    { suggestion_id: 'e' },
+  ]
+  assert.deepEqual(groupByEdit(items).map((g) => [g.editId, g.items.map((i) => i.suggestion_id)]), [
+    [null, ['a']],
+    [EDIT_A, ['b', 'd']],
+    [EDIT_B, ['c']],
+    [null, ['e']],
+  ])
+})
+
+test('BR-ROTA-010 item 11 (#1496): the queue carries the origin places, the edit and no route; the name has its chip', async () => {
+  scenario.pending = [placesRow('name'), placesRow('text', { suggestion_id: '44444444-2222-4333-8444-555555555555' })]
+  const res = await list.GET(request(undefined, 'GET'), { params: Promise.resolve({}) })
+  const { items } = await res.json()
+  assert.deepEqual(items.map((i: Record<string, unknown>) => [i.kind, i.origin, i.edit_id, i.route_id, i.route_name]), [
+    ['name', 'places', EDIT_A, null, null],
+    ['text', 'places', EDIT_A, null, null],
+  ])
+  assert.deepEqual(countByFilter(items), { all: 2, name: 1, text: 1, photo: 0, category: 0, facts: 0 })
+  assert.equal(kindOfFilter(parseKindFilter('name')), 'name')
+})
+
+test('BR-ROTA-010 item 2.e (#1496): a name is approved with p_text, as sent or as the curator corrected it; its push 409 no_copy is expected', async () => {
+  scenario.pending = [placesRow('name')]
+  scenario.approve.data = [{ outcome: 'approved', kind: 'name' }]
+  scenario.push = { status: 409, body: { outcome: 'no_copy' } }
+  const errors = mock.method(console, 'error', () => {})
+  try {
+    const res = await approve.POST(request({ text: ' Mirante do Pontal Velho de Paraty ' }), ctx)
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), { outcome: 'approved', kind: 'name' })
+    assert.deepEqual(rpc('approve_poi_suggestion')[0].args, {
+      p_suggestion_id: SUGGESTION, p_photo_object_path: null, p_as_cover: false, p_text: 'Mirante do Pontal Velho de Paraty', p_category: null,
+    })
+    assert.deepEqual(pushes().map((p) => p.body), [{ suggestionId: SUGGESTION }], 'the approval of a name tells the author like the app (item 11.b)')
+    assert.equal(errors.mock.callCount(), 0, 'the 409 of an approved name without its variant is not a failure')
+  } finally {
+    errors.mock.restore()
+  }
+  scenario = fresh()
+  scenario.pending = [placesRow('name')]
+  await approve.POST(request({}), ctx)
+  assert.equal((rpc('approve_poi_suggestion')[0].args as Record<string, unknown>).p_text, null, 'as sent')
+})
+
+test('BR-ROTA-010 item 2.e (#1496): a name over 60 characters is 400 name_invalid before any call; TGQ04 DETAIL name is name_invalid', async () => {
+  scenario.pending = [placesRow('name')]
+  const res = await approve.POST(request({ text: 'a'.repeat(61) }), ctx)
+  assert.equal(res.status, 400)
+  assert.equal((await res.json()).error, 'name_invalid')
+  assert.deepEqual(rpc('approve_poi_suggestion'), [])
+  assert.deepEqual(pushes(), [])
+  assert.deepEqual(classifySuggestionError('TGQ04', 'name'), { status: 400, error: 'name_invalid' })
+  assert.deepEqual(parseCorrectedText('a'.repeat(60), null, 60), { ok: true, text: 'a'.repeat(60) })
+})
+
+test('BR-ROTA-010 items 3, 6 and 11.b (#1496): a places suggestion is refused with the reason and tells the author; closing it is refused by the database (TGQ08)', async () => {
+  scenario.pending = [placesRow('name')]
+  scenario.reject.data = [{ outcome: 'rejected', kind: 'name' }]
+  const res = await reject.POST(request({ reason: 'O nome tem o telefone do lugar.' }), ctx)
+  assert.equal(res.status, 200)
+  assert.deepEqual(rpc('reject_poi_suggestion')[0].args, { p_suggestion_id: SUGGESTION, p_reason: 'O nome tem o telefone do lugar.' })
+  assert.deepEqual(pushes().map((p) => p.body), [{ suggestionId: SUGGESTION }])
+  assert.ok(!JSON.stringify(pushes()).includes('telefone'))
+
+  scenario = fresh()
+  scenario.pending = [placesRow('name')]
+  scenario.reject = { data: null, error: { code: 'TGQ08' } }
+  const closed = await reject.POST(request({ close: true }), ctx)
+  assert.equal(closed.status, 400)
   assert.deepEqual(pushes(), [])
 })

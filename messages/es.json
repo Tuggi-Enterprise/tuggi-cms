@@ -2755,7 +2755,8 @@
         "text": "Texto",
         "photo": "Foto",
         "facts": "Qué hay en el lugar",
-        "category": "Categoría"
+        "category": "Categoría",
+        "name": "Nombre"
       },
       "empty": "Ninguna sugerencia esperando aprobación.",
       "headers": {
@@ -2794,7 +2795,8 @@
         "poi_blocked": "Este POI no recibe sugerencias: pasó a ser un local socio o un evento. Recházala con motivo.",
         "photo_failed": "La foto no se copió. Nada cambió en el POI. Inténtalo de nuevo.",
         "text_invalid": "El texto corregido tiene de 1 a {max} caracteres.",
-        "category_invalid": "Elige una de las categorías sugeridas."
+        "category_invalid": "Elige una de las categorías sugeridas.",
+        "name_invalid": "El nombre tiene de 1 a {max} caracteres."
       },
       "to_route_review": "Rutas para aprobar",
       "oldest_first": "Las más antiguas primero",
@@ -2830,7 +2832,12 @@
       "closing": "Cerrando…",
       "close_hint": "Cierra sin motivo y sin avisar al autor. Nada sale de la ruta.",
       "closed": "Sugerencia cerrada. El contenido sigue en la ruta.",
-      "approved_category": "Sugerencia aprobada. La categoría del POI cambió."
+      "approved_category": "Sugerencia aprobada. La categoría del POI cambió.",
+      "origin_places": "Lista de lugares",
+      "approved_name": "Sugerencia aprobada. El nombre del POI cambió.",
+      "name_label": "Nombre que se publica",
+      "name_effect": "Aprobado, el nombre reemplaza el actual del POI.",
+      "edit_group": "Un envío de @{handle} · {count, plural, one {# campo} other {# campos}}"
     },
     "PublicNames": {
       "title": "Nombres públicos",

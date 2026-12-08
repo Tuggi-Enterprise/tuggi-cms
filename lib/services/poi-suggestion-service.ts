@@ -16,8 +16,10 @@ import { getSupabaseService } from '@/lib/core/supabase-client'
 import { DIARY_PHOTO_BUCKET, POI_IMAGE_BUCKET, REVIEW_PHOTO_URL_TTL_S } from '@/lib/routes/route-revisions'
 import { authorPartners, notifyDecisionAuthor } from '@/lib/services/route-revision-service'
 import {
+  SUGGESTION_NAME_MAX,
   classifySuggestionError,
   parseApprovedCategory,
+  parseCorrectedText,
   photoFormatOf,
   publicPhotoPath,
   type CreditLine,
@@ -143,10 +145,11 @@ function decision(data: unknown, fallbackKind: PoiSuggestionKind | null): Decisi
 }
 
 /**
- * The push of an approved category answers 409 until the copy writes its variant (notificacoes.md
- * §22, #1495): expected, so it is not logged as a failure.
+ * The push of an approved category (#1495) or name (#1496) answers 409 `no_copy` until the copy
+ * writes its variant (notificacoes.md §22): expected, so it is not logged as a failure.
  */
-const CATEGORY_PUSH_WITHOUT_COPY = 409
+const PUSH_WITHOUT_COPY = 409
+const KINDS_WITHOUT_PUSH_COPY: ReadonlySet<PoiSuggestionKind> = new Set(['category', 'name'])
 
 /**
  * BR-ROTA-010 item 4: approves one suggestion, with the curator's correction of a text (`text`,
@@ -173,6 +176,11 @@ export async function approveSuggestion(
   const chosen = row ? parseApprovedCategory(category, row) : { ok: true as const, category: null }
   if (!chosen.ok) return { ok: false, status: 400, error: chosen.error }
 
+  // #1496, BR-ROTA-010 item 2.e: a name is 1 to 60, checked before any call; the database checks it again (TGQ04 DETAIL name).
+  if (row?.kind === 'name' && !parseCorrectedText(text, null, SUGGESTION_NAME_MAX).ok) {
+    return { ok: false, status: 400, error: 'name_invalid' }
+  }
+
   let photoPath: string | null = null
   if (row?.kind === 'photo') {
     const published = await publishPhoto(db, row, publicStore, encode)
@@ -184,7 +192,8 @@ export async function approveSuggestion(
     p_suggestion_id: suggestionId,
     p_photo_object_path: photoPath,
     p_as_cover: false,
-    p_text: row?.kind === 'text' ? text : null,
+    // `p_text` corrects a text and, since #1496, a name; any other kind takes none (TGQ04 DETAIL text).
+    p_text: row?.kind === 'text' || row?.kind === 'name' ? text : null,
     p_category: chosen.category,
   })
   if (error) {
@@ -194,7 +203,7 @@ export async function approveSuggestion(
   const outcome = decision(data, row?.kind ?? null)
   if (!outcome) return fail(undefined)
   if (outcome.outcome === 'approved') {
-    const expected = outcome.kind === 'category' ? CATEGORY_PUSH_WITHOUT_COPY : undefined
+    const expected = KINDS_WITHOUT_PUSH_COPY.has(outcome.kind) ? PUSH_WITHOUT_COPY : undefined
     await notifyDecisionAuthor('poi-suggestion', { suggestionId }, accessToken, TAG, expected)
   }
   return { ok: true, data: outcome }
@@ -207,7 +216,7 @@ export async function approveSuggestion(
  *
  * `reason` null closes a route suggestion that is not promoted (item 10.c, #1495): the database
  * answers `closed`, keeps no reason and the author is not told, so no push. On a suggestion of the
- * app the database refuses the missing reason (`TGQ08`).
+ * app or of the list of places (#1496, item 11.b) the database refuses the missing reason (`TGQ08`).
  */
 export async function rejectSuggestion(
   db: Db,

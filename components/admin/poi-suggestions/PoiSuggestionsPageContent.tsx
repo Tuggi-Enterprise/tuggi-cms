@@ -19,6 +19,11 @@
  * content on a POI stop of an approved version), shown with the route's name. Not promoting it closes
  * it without a reason and without a push ("Não promover", item 10.c). A category suggestion shows
  * the POI's category now and the 1 to 3 suggested; the curator approves one, which replaces it.
+ *
+ * #1496 (BR-ROTA-010 items 2.e and 11): the author who discovered a place edits it from the list of
+ * places of the portal. Each changed field is one suggestion, and the suggestions of one edit
+ * (`edit_id`) are shown together as one submission. A name suggestion shows the name now against the
+ * proposed one, in a field the curator may correct (1 to 60). Refused, it takes a reason like the app's.
  */
 
 import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -59,8 +64,12 @@ import {
   KIND_FILTERS,
   SUGGESTION_TEXT_MAX,
   attributeChanges,
+  SUGGESTION_NAME_MAX,
   closesWithoutReason,
+  correctionMax,
   countByFilter,
+  groupByEdit,
+  isFromPlacesList,
   kindOfFilter,
   parseCorrectedText,
   parseKindFilter,
@@ -90,7 +99,7 @@ export interface PoiSuggestionsViewProps {
   onRetry: () => void
 }
 
-const KIND_LABEL = { text: 'kinds.text', photo: 'kinds.photo', attributes: 'kinds.facts', category: 'kinds.category' } as const
+const KIND_LABEL = { name: 'kinds.name', text: 'kinds.text', photo: 'kinds.photo', attributes: 'kinds.facts', category: 'kinds.category' } as const
 
 /** The name of a language code (`pt-br`) in the curator's language; the code when the browser has none. */
 function useLanguageName(): (code: string | null) => string {
@@ -177,9 +186,21 @@ export function PoiSuggestionsView({ items, loading, error, notice, filter, card
         </div>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-4 p-0">
-          {shown.map((item) => (
-            <SuggestionCard key={item.suggestion_id} item={item} state={cards[item.suggestion_id] ?? { busy: false, error: null }} onDecide={onDecide} />
-          ))}
+          {groupByEdit(shown).map((group) => {
+            const card = (item: QueueItem) => (
+              <SuggestionCard key={item.suggestion_id} item={item} state={cards[item.suggestion_id] ?? { busy: false, error: null }} onDecide={onDecide} />
+            )
+            if (!group.editId || group.items.length < 2) return group.items.map(card)
+            // BR-ROTA-010 items 4.d and 11.c (#1496): one edit of the portal is one submission.
+            return (
+              <li key={group.key} data-edit={group.editId} className="border-l-2 border-tuggi-blue/40 pl-3">
+                <p className="mb-2 text-xs font-semibold text-gray-600 dark:text-gray-400">
+                  {t('edit_group', { handle: group.items[0].author_nickname ?? '—', count: group.items.length })}
+                </p>
+                <ul className="m-0 flex list-none flex-col gap-4 p-0">{group.items.map(card)}</ul>
+              </li>
+            )
+          })}
         </ul>
       )}
     </>
@@ -198,10 +219,12 @@ function SuggestionCard({ item, state, onDecide }: { item: QueueItem; state: Car
   // One suggested category is the choice already; two or three wait for the curator (item 4.d).
   const [category, setCategory] = useState<string | null>(suggestedCategories.length === 1 ? suggestedCategories[0] : null)
   const fromRoute = closesWithoutReason(item)
+  // A name is always shown in its field: the curator approves it as sent or corrected (#1496, item 2.e).
+  const isName = item.kind === 'name'
   const others = item.other_text_suggestion_ids ?? []
   const blocked = item.poi_block === 'partner' || item.poi_block === 'event'
   const place = [item.city, item.state].filter(Boolean).join(', ')
-  const correction = parseCorrectedText(correcting ? corrected : null, item.proposed_text)
+  const correction = parseCorrectedText(correcting || isName ? corrected : null, item.proposed_text, correctionMax(item.kind))
 
   return (
     <li id={`suggestion-${item.suggestion_id}`} data-suggestion={item.suggestion_id} className={cn(CARD, 'scroll-mt-6 p-5')}>
@@ -216,6 +239,7 @@ function SuggestionCard({ item, state, onDecide }: { item: QueueItem; state: Car
           {place && <span className="text-sm text-gray-500 dark:text-gray-400">{place}</span>}
           {item.poi_block && <span className={cn(STATUS_PILL.base, STATUS_PILL.off)}>{t('offline_pill')}</span>}
           {fromRoute && <span className="text-sm font-semibold text-primary-800 dark:text-tuggi-blue">{item.route_name ? t('origin_route', { name: item.route_name }) : t('origin_route_gone')}</span>}
+          {isFromPlacesList(item) && <span className="text-sm font-semibold text-primary-800 dark:text-tuggi-blue">{t('origin_places')}</span>}
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
           <span className="font-semibold text-gray-900 dark:text-white">@{item.author_nickname ?? '—'}</span>
@@ -245,6 +269,7 @@ function SuggestionCard({ item, state, onDecide }: { item: QueueItem; state: Car
       {item.kind === 'text' && (
         <TextSides item={item} correcting={correcting} corrected={corrected} onCorrected={setCorrected} busy={state.busy} />
       )}
+      {isName && <NameSides item={item} value={corrected} onChange={setCorrected} busy={state.busy} />}
       {item.kind === 'photo' && <PhotoSides item={item} />}
       {item.kind === 'attributes' && <AttributeTable item={item} />}
       {item.kind === 'category' && <CategorySides item={item} chosen={category} onChoose={setCategory} busy={state.busy} />}
@@ -348,6 +373,8 @@ function EffectLine({ item }: { item: QueueItem }) {
     line = t('credit_photo', { handle })
   } else if (item.kind === 'category') {
     line = t('category_effect')
+  } else if (item.kind === 'name') {
+    line = t('name_effect')
   }
   if (!line) return null
   return <p className="min-w-0 max-w-xl text-[11px] leading-snug text-gray-600 dark:text-gray-400">{line}</p>
@@ -429,6 +456,38 @@ function TextSides({
             </Meta>
           </>
         )}
+      </Side>
+    </div>
+  )
+}
+
+/** The name of the POI now and the proposed one, in a field of 1 to 60 (BR-ROTA-010 item 2.e, #1496). */
+function NameSides({ item, value, onChange, busy }: { item: QueueItem; value: string; onChange: (v: string) => void; busy: boolean }) {
+  const t = useTranslations('Pages.PoiSuggestions')
+  const fieldId = `name-${item.suggestion_id}`
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <Side title={t('before')}>
+        <p className="text-sm text-gray-900 dark:text-white">{item.current_text ?? item.poi_name ?? '—'}</p>
+      </Side>
+      <Side title={t('after')} accent>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={fieldId} className={FIELD_LABEL}>
+            {t('name_label')}
+          </label>
+          <input
+            id={fieldId}
+            type="text"
+            disabled={busy}
+            maxLength={SUGGESTION_NAME_MAX}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            className={cn(FIELD_INPUT, 'text-sm')}
+          />
+          <div className="flex justify-end">
+            <CharCount value={value} max={SUGGESTION_NAME_MAX} />
+          </div>
+        </div>
       </Side>
     </div>
   )
@@ -576,7 +635,7 @@ async function fetchQueue(): Promise<Fetched> {
   }
 }
 
-const APPROVED_NOTICE = { text: 'approved_text', photo: 'approved_photo', attributes: 'approved_facts', category: 'approved_category' } as const
+const APPROVED_NOTICE = { name: 'approved_name', text: 'approved_text', photo: 'approved_photo', attributes: 'approved_facts', category: 'approved_category' } as const
 
 /** The words of a failed decision, by the code of the route. */
 function decisionError(t: ReturnType<typeof useTranslations>, code: string): string {
@@ -587,6 +646,7 @@ function decisionError(t: ReturnType<typeof useTranslations>, code: string): str
     case 'poi_blocked': return t('errors.poi_blocked')
     case 'photo_missing': case 'photo_publish_failed': return t('errors.photo_failed')
     case 'text_invalid': return t('errors.text_invalid', { max: SUGGESTION_TEXT_MAX })
+    case 'name_invalid': return t('errors.name_invalid', { max: SUGGESTION_NAME_MAX })
     case 'category_invalid': return t('errors.category_invalid')
     default: return t('errors.generic')
   }
