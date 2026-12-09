@@ -120,9 +120,9 @@ const STORY_TEXT_INPUTS: ReadonlyArray<readonly [key: string, label: string, kin
   ['signature_item', 'o que é a cara do lugar', 'text'],
   ['amenities', 'comodidades', 'codes'],
   ['languages', 'idiomas do atendimento', 'codes'],
-  ['story_founder', 'quem fundou e como começou', 'text'],
-  ['story_unique', 'o que só existe ali', 'text'],
-  ['story_event', 'uma história que o bairro conta', 'text'],
+  ['story_founder', 'quem começou, com nome e ano', 'text'],
+  ['story_unique', 'prato, produto ou objeto que só existe ali', 'text'],
+  ['story_event', 'um caso que aconteceu ali ou uma cena de todo dia', 'text'],
 ];
 
 const CODE = /^[a-z][a-z0-9_]{0,40}$/;

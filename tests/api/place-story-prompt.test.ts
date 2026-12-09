@@ -63,7 +63,7 @@ test('#1505 item 6: the registration goes in through the allowlist, and nothing 
   assert.deepEqual(
     mod.storyTextInputs(ANSWERS).map(([label]: [string, string]) => label),
     ['nome do local', 'categoria', 'subtipos', 'cidade', 'bairro', 'o que é a cara do lugar', 'comodidades',
-      'idiomas do atendimento', 'quem fundou e como começou', 'o que só existe ali', 'uma história que o bairro conta'],
+      'idiomas do atendimento', 'quem começou, com nome e ano', 'prato, produto ou objeto que só existe ali', 'um caso que aconteceu ali ou uma cena de todo dia'],
   )
 })
 
