@@ -61,6 +61,10 @@ export const DRAFT_RPCS = [
   // #1482 (BR-B2B-070 9.g.iv, `parceiro-sem-local.md` §4.6): the months of the pilot of a partner
   // without a place, read at the call, for the acceptance page. Takes no argument and returns a number.
   'no_place_pilot_months',
+  // #1507 (#1505, BR-B2B-051): the story in two steps for the draft without login, `places-cms.md` "História em
+  // dois passos". The counter and the text-to-audio binding are the database's; this only forwards.
+  'portal_draft_consume_story_generation',
+  'portal_draft_story_state',
 ] as const;
 export type DraftRpc = (typeof DRAFT_RPCS)[number];
 
@@ -484,6 +488,29 @@ async function call(deps: Deps, fn: DraftRpc, args: Record<string, unknown>): Pr
   return error ? { ok: false, result: rpcFailure(error) } : { ok: true, data };
 }
 
+/**
+ * #1507: the codes that mean the story functions of `20261208220000` are not in the database yet: `PGRST202` through
+ * PostgREST, `42883` by plain SQL. The portal then shows only the text box (BR-B2B-051 item 6, #1505 item 11).
+ */
+export const NOT_MIGRATED_CODES: ReadonlySet<string> = new Set(['PGRST202', '42883']);
+
+/** Above the 600 the database allows after normalizing: a longer raw value is noise, refused before the key. */
+const STORY_TEXT_RAW_MAX = 2000;
+
+/** `text` of the two story actions: absent is `null`; a string up to the raw cap; anything else `undefined`. */
+function storyText(v: unknown): string | null | undefined {
+  if (v === undefined || v === null) return null;
+  return typeof v === 'string' && v.length <= STORY_TEXT_RAW_MAX ? v : undefined;
+}
+
+/** `call`, with the migration not applied answered as `409 not_migrated` instead of `503`. */
+async function storyCall(deps: Deps, fn: DraftRpc, args: Record<string, unknown>): Promise<{ ok: true; data: unknown } | { ok: false; result: Result }> {
+  const { data, error } = await deps.rpc(fn, args);
+  if (!error) return { ok: true, data };
+  if (error.code && NOT_MIGRATED_CODES.has(error.code)) return { ok: false, result: { status: 409, body: { error: 'not_migrated' } } };
+  return { ok: false, result: rpcFailure(error) };
+}
+
 function decodeBase64(s: string): Uint8Array | null {
   if (!BASE64.test(s) || s.length > Math.ceil(PHOTO_MAX_BYTES / 3) * 4) return null;
   try {
@@ -592,6 +619,40 @@ export async function handle(deps: Deps, raw: unknown, jwt: string): Promise<Res
       if (!r.ok) return r.result;
       const row = firstRow(r.data);
       return row?.generation_id ? { status: 200, body: { generation_id: row.generation_id, used: row.used, remaining: row.remaining } } : { status: 502, body: { error: 'unavailable' } };
+    }
+    case 'consume_story_generation': {
+      // #1507 (BR-B2B-051 items 1 and 1.b): one generation of the story text or audio. `text` is the box at the
+      // click (optional for the text, the confirmed text for the audio); the database normalizes, caps at 600 and
+      // answers `reused` when this text already has its audio.
+      if (b.kind !== 'story_text' && b.kind !== 'story_audio') return bad('kind');
+      const text = storyText(b.text);
+      if (text === undefined) return bad('text');
+      const r = await storyCall(deps, 'portal_draft_consume_story_generation', { p_token_sha256: token, p_kind: b.kind, p_text: text });
+      if (!r.ok) return r.result;
+      const row = firstRow(r.data);
+      return row?.generation_id
+        ? { status: 200, body: { generation_id: row.generation_id, used: row.used, remaining: row.remaining, reused: row.reused === true } }
+        : { status: 502, body: { error: 'unavailable' } };
+    }
+    case 'story_state': {
+      // #1507: what is left of the 3 texts and 3 audios, and the audio already made of `text`, if any.
+      const text = storyText(b.text);
+      if (text === undefined) return bad('text');
+      const r = await storyCall(deps, 'portal_draft_story_state', { p_token_sha256: token, p_text: text });
+      if (!r.ok) return r.result;
+      const row = firstRow(r.data);
+      return row
+        ? {
+            status: 200,
+            body: {
+              texts_used: row.texts_used,
+              texts_limit: row.texts_limit,
+              audios_used: row.audios_used,
+              audios_limit: row.audios_limit,
+              audio_generation_id: row.audio_generation_id ?? null,
+            },
+          }
+        : { status: 502, body: { error: 'unavailable' } };
     }
     case 'terms': {
       const r = await call(deps, 'portal_draft_get_terms', { p_token_sha256: token });
