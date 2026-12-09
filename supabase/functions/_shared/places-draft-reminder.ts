@@ -172,25 +172,31 @@ const SECOND: Record<StepName, { subject: string; preheader: string; lead: strin
     preheader: 'Basta uma pessoa responder pelo local.',
     lead: 'no passo do responsável, basta uma pessoa: quem assina o termo e com quem a Tuggi fala se precisar ajustar algo na validação. O CPF dela não aparece no app nem na ficha do local.',
   },
+  // True for every draft at this step, with or without a free-period voucher: the claim does not carry the voucher,
+  // and with one nothing is paid, so a refund line would be false (BR-B2B-045 items 5 and 10).
   pagamento: {
-    subject: 'Se o seu local não for aprovado, devolvemos 100%',
-    preheader: 'E, se desistir em até 7 dias do aceite, devolvemos tudo.',
-    lead: 'no plano Experiência, se o seu local não for aprovado na validação, devolvemos 100% do valor pago. Não tem fidelidade: você cancela quando quiser, sem multa.',
+    subject: 'No plano Experiência, você cancela quando quiser',
+    preheader: 'Falta escolher a forma de pagamento e aceitar o termo.',
+    lead: 'no plano Experiência, a cobrança é mensal, sem fidelidade nem multa, e você cancela quando quiser.',
   },
+  // No validation deadline: BR-B2B-077 item 6 forbids it in the reminder.
   aceite: {
     subject: 'Falta só o aceite para o seu local ir à validação',
-    preheader: 'Uma pessoa da Tuggi confere o local em até 2 dias úteis.',
-    lead: 'falta só revisar o resumo e aceitar o termo. Depois disso, uma pessoa da Tuggi confere o seu local em até 2 dias úteis, e avisamos por este e-mail a cada etapa.',
+    preheader: 'Depois do aceite, uma pessoa da Tuggi confere o seu local.',
+    lead: 'falta só revisar o resumo e aceitar o termo. Depois disso, uma pessoa da Tuggi confere o seu local, e avisamos por este e-mail a cada etapa.',
   },
 };
 
+/**
+ * Copy §2 and §3. `subject1` and `lead1` never say "local": they also go to the path without an address (guide,
+ * transfer), which gets `preheaderNoStep` and no `why1`.
+ */
 const TEXT = {
   hello: 'Olá,',
-  subject1: 'Continue o cadastro do seu local no Tuggi',
+  subject1: 'Continue o seu cadastro no Tuggi',
   preheader1: (where: string) => `Você parou ${where}, e o que já preencheu está guardado.`,
-  /** Provisional, the copy has no preheader without `{onde}` (path without an address, unknown step). */
-  preheaderNoStep: 'O que você já preencheu está guardado.',
-  lead1: 'você começou o cadastro do seu local no Tuggi, e o botão abaixo leva direto ao passo onde parou.',
+  preheaderNoStep: 'Você continua do passo onde parou, e o que já preencheu está guardado.',
+  lead1: 'você começou o seu cadastro no Tuggi, e o botão abaixo leva direto ao passo onde parou.',
   why1: 'Com o cadastro validado, o seu local entra no mapa do Tuggi, o guia em áudio do turista. No plano Experiência, quem passa na sua porta com o guia ligado ouve a história do seu local no idioma dele.',
   kept2: 'O que você já preencheu continua guardado, e o botão abaixo leva direto ao passo onde parou.',
   cta: 'Continuar de onde parei',

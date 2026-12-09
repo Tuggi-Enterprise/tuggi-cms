@@ -206,9 +206,9 @@ test('#1512: the Resend error name comes back; a thrown fetch is status null', a
 
 test('BR-B2B-077 item 6: the copy of e-mail 1, with the step in the preheader and no validity line', () => {
   const m = rem.reminderEmail(ORIGIN, row(), 'responsavel')
-  assert.equal(m.subject, 'Continue o cadastro do seu local no Tuggi')
+  assert.equal(m.subject, 'Continue o seu cadastro no Tuggi')
   assert.ok(m.html.includes('Você parou nos dados de quem responde pelo local, e o que já preencheu está guardado.'))
-  assert.ok(m.text.startsWith('Olá,\n\nvocê começou o cadastro do seu local no Tuggi, e o botão abaixo leva direto ao passo onde parou.'))
+  assert.ok(m.text.startsWith('Olá,\n\nvocê começou o seu cadastro no Tuggi, e o botão abaixo leva direto ao passo onde parou.'))
   assert.ok(m.text.includes('Continuar de onde parei: '))
   assert.ok(m.text.includes('Não reconhece este cadastro? Escreva para suporte@tuggi.app.'))
   assert.ok(!/vale por|funciona uma vez|último lembrete/.test(m.text))
@@ -216,7 +216,12 @@ test('BR-B2B-077 item 6: the copy of e-mail 1, with the step in the preheader an
 
 test('BR-B2B-077 item 6: e-mail 2 by step, and the line that it is the last one', () => {
   const pay = rem.reminderEmail(ORIGIN, row({ reminder_number: 2 }), 'pagamento')
-  assert.equal(pay.subject, 'Se o seu local não for aprovado, devolvemos 100%')
+  assert.equal(pay.subject, 'No plano Experiência, você cancela quando quiser')
+  // BR-B2B-045 items 5 and 10: with a free-period voucher nothing is paid, and the claim does not carry the voucher.
+  assert.ok(!/devolv/.test(pay.text + pay.subject))
+  // BR-B2B-077 item 6: no validation deadline.
+  const accept = rem.reminderEmail(ORIGIN, row({ reminder_number: 2 }), 'aceite')
+  assert.ok(!/dias úteis|prazo/.test(accept.text + accept.subject))
   assert.ok(pay.text.includes('Este é o último lembrete deste cadastro.'))
   assert.ok(pay.text.includes('O que você já preencheu continua guardado'))
   const story = rem.reminderEmail(ORIGIN, row({ reminder_number: 2 }), 'historia')
@@ -249,9 +254,10 @@ test('#1512: without the step (read failed, or the path without an address) the 
   const f = fake({ steps: 'fail', claim: { data: [row(), row({ submission_id: SID_B, reminder_number: 2 })], error: null } })
   const r = await rem.runDraftReminders(f.deps)
   assert.equal(r.sent, 2)
-  assert.ok(f.sent[0].html.includes('O que você já preencheu está guardado.'))
+  assert.ok(f.sent[0].html.includes('Você continua do passo onde parou, e o que já preencheu está guardado.'))
+  assert.ok(!/seu local/.test(f.sent[0].text + f.sent[0].subject))
   assert.ok(!f.sent[0].text.includes('mapa do Tuggi'))
-  assert.equal(f.sent[1].subject, 'Continue o cadastro do seu local no Tuggi')
+  assert.equal(f.sent[1].subject, 'Continue o seu cadastro no Tuggi')
 })
 
 test('#1512: the log carries counts and codes, never an address, a token or a submission id', async () => {
