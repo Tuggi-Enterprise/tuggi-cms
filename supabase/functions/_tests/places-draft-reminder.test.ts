@@ -41,7 +41,7 @@ Deno.test('BR-B2B-077 items 4 and 5 (#1512): claim on the service role, one e-ma
       error: null,
     },
   };
-  scenario.tables = { place_submissions: [{ id: SID, wizard_step: '2', plan_choice: 'map_only' }] };
+  scenario.tables = { place_submissions: [{ id: SID, wizard_step: '3', plan_choice: 'map_only' }] };
   network.reply = (url) => (url === 'https://api.resend.com/emails' ? new Response('{"id":"r1"}', { status: 200 }) : new Response('{}', { status: 400 }));
   const res = await call('Bearer test-service-role-key');
   assertEquals(res.status, 200);

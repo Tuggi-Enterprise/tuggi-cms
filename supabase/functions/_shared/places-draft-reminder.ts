@@ -133,8 +133,8 @@ export function stepName(s: DraftStep | undefined): StepName | null {
   if (!Number.isInteger(i) || i < 1) return null;
   const steps: StepName[] =
     s.planChoice === 'map_and_description'
-      ? ['local', 'endereco', 'historia', 'plano', 'responsavel', 'pagamento', 'aceite']
-      : ['local', 'endereco', 'historia', 'plano', 'responsavel', 'aceite'];
+      ? ['local', 'historia', 'endereco', 'plano', 'responsavel', 'pagamento', 'aceite']
+      : ['local', 'historia', 'endereco', 'plano', 'responsavel', 'aceite'];
   return steps[i - 1] ?? null;
 }
 

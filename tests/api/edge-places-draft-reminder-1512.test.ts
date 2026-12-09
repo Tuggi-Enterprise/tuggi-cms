@@ -253,7 +253,10 @@ test('#1512: the step name follows the wizard list of the path (paid has pagamen
   assert.equal(rem.stepName({ wizardStep: '6', planChoice: 'map_and_description' }), 'pagamento')
   assert.equal(rem.stepName({ wizardStep: '7', planChoice: 'map_and_description' }), 'aceite')
   assert.equal(rem.stepName({ wizardStep: '6', planChoice: 'map_only' }), 'aceite')
-  assert.equal(rem.stepName({ wizardStep: '2', planChoice: null }), 'endereco')
+  // #1518: the story comes before the CNPJ and address step (portal `stepsFor`).
+  assert.equal(rem.stepName({ wizardStep: '2', planChoice: null }), 'historia')
+  assert.equal(rem.stepName({ wizardStep: '3', planChoice: 'map_only' }), 'endereco')
+  assert.equal(rem.stepName({ wizardStep: '3', planChoice: 'map_and_description' }), 'endereco')
   assert.equal(rem.stepName({ wizardStep: '3', planChoice: 'no_place' }), null)
   assert.equal(rem.stepName({ wizardStep: 'x', planChoice: 'map_only' }), null)
   assert.equal(rem.stepName({ wizardStep: '9', planChoice: 'map_only' }), null)
