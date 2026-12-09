@@ -141,7 +141,7 @@ export function stepName(s: DraftStep | undefined): StepName | null {
 /** `{onde}` of the copy, §1. */
 const WHERE: Record<StepName, string> = {
   local: 'nos dados do local',
-  endereco: 'no endereço',
+  endereco: 'no CNPJ e no endereço',
   historia: 'na história do local',
   plano: 'na escolha do plano',
   responsavel: 'nos dados de quem responde pelo local',

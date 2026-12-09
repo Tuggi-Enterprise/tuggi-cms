@@ -52,7 +52,7 @@ Deno.test('BR-B2B-077 items 4 and 5 (#1512): claim on the service role, one e-ma
   assertEquals(body.to, [EMAIL]);
   assertEquals(body.headers['List-Unsubscribe'], `<https://partner.tuggi.app/api/portal/reminder-stop?t=${STOP}>`);
   assertEquals(body.headers['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click');
-  assert(String(body.html).includes('Você parou no endereço'), 'the step reached the preheader');
+  assert(String(body.html).includes('Você parou no CNPJ e no endereço'), 'the step reached the preheader');
 });
 
 Deno.test('#1512: Resend refusing hands the reservation back', async () => {

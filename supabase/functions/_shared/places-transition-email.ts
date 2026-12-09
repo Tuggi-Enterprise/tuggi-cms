@@ -132,7 +132,7 @@ const cancelLinks = (origin: string) => [{ label: 'Cancelar o plano', url: cance
 const paidWith = (method: string | null) => (method === 'pix_automatic' ? 'pelo Pix Automático que você autorizou' : 'no cartão que você cadastrou');
 const paidWithShort = (method: string | null) => (method === 'pix_automatic' ? 'pelo Pix Automático autorizado' : 'no cartão cadastrado');
 
-/** The first fee charged on the day of the approval (BR-B2B-045 item 5, BR-B2B-046 item 11.3). */
+/** The first fee charged within 2 days of the approval (BR-B2B-045 item 5, BR-B2B-046 item 11.3). */
 export type ChargeToday = { amountCents: number; on: string; paymentMethod: string | null };
 
 const STRANGER = 'Não reconhece este cadastro? Escreva para suporte@tuggi.app.';
@@ -156,9 +156,9 @@ export function approvedEmail(plan: Plan | null, claim: boolean, charge: ChargeT
         plan === 'map_and_description'
           ? 'Agora preparamos a história do seu local. Avisamos por este e-mail quando ela estiver no ar no app.'
           : 'Avisamos por este e-mail quando o seu local estiver no mapa do app.',
-        // BR-B2B-046 item 11.3: approved after the free-until date, the first fee is charged today.
+        // BR-B2B-046 item 11.3: approved after the free-until date, the first fee is charged within 2 days of the approval (BR-B2B-045 item 5, #1516).
         ...(charge
-          ? [`A 1ª mensalidade do Experiência, de ${formatBrl(charge.amountCents)}, é cobrada hoje, ${formatDateBr(charge.on)}, ${paidWith(charge.paymentMethod)}, e depois todo mês, pelo mesmo valor, sem fidelidade.`]
+          ? [`A 1ª mensalidade do Experiência, de ${formatBrl(charge.amountCents)}, é cobrada em até 2 dias, ${paidWith(charge.paymentMethod)}, e depois todo mês, pelo mesmo valor, sem fidelidade.`]
           : []),
       ],
       cta: { label: 'Baixar o kit', url },
@@ -187,12 +187,15 @@ export function firstChargeNoticeEmail(r: FirstChargeRow): LinkMail {
     const free = `${r.voucherCode ? `Com o voucher ${r.voucherCode}, o` : 'O'} Experiência é grátis até ${formatDateBr(r.freeUntil)}.`;
     return portalMail({
       subject: 'O seu local continua no Tuggi com o Experiência',
-      preheader: `A 1ª mensalidade, de ${amount}, é cobrada em ${on} ${paidWithShort(r.paymentMethod)}.`,
+      preheader: approved
+        ? `A 1ª mensalidade, de ${amount}, é cobrada em ${on} ${paidWithShort(r.paymentMethod)}.`
+        : `A 1ª mensalidade, de ${amount}, só é cobrada com o local aprovado, a partir de ${on}.`,
       paragraphs: [
         'Olá,',
         intro,
-        `${free} A 1ª mensalidade, de ${amount}, é cobrada em ${on} ${paidWith(r.paymentMethod)}, e depois todo mês, pelo mesmo valor, sem fidelidade.`,
-        ...(approved ? [] : [`Se o seu local não estiver aprovado até ${on}, a 1ª mensalidade é cobrada no dia da aprovação.`]),
+        approved
+          ? `${free} A 1ª mensalidade, de ${amount}, é cobrada em ${on} ${paidWith(r.paymentMethod)}, e depois todo mês, pelo mesmo valor, sem fidelidade.`
+          : `${free} A 1ª mensalidade, de ${amount}, é cobrada em ${on} ${paidWith(r.paymentMethod)} se o seu local for aprovado antes dessa data. Se a aprovação sair depois, a cobrança vem em até 2 dias depois dela, nunca antes. Daí em diante, todo mês, pelo mesmo valor, sem fidelidade.`,
         'Para continuar, você não precisa fazer nada.',
       ],
       cta: { label: 'Ver o meu plano', url: planUrl(origin) },
@@ -314,7 +317,7 @@ export async function notifyApproved(d: TransitionDeps, submissionId: string): P
 
 /**
  * BR-B2B-046 item 11.3: a free-until acceptance approved on or after the day after `free_until` has
- * its first fee due today (`place_trial_ends_at` = the approval day). A read failure does not hold
+ * its first fee charged within 2 days of the approval (BR-B2B-045 item 5, #1516). A read failure does not hold
  * the approval e-mail: it goes without the line, and the operator is alerted.
  */
 async function chargeToday(d: TransitionDeps, submissionId: string): Promise<ChargeToday | null> {
