@@ -50,7 +50,7 @@ import {
   type PartnerKind,
 } from '@/lib/partnerships/partner-kind'
 import { copyFacadeToProfilePhoto, guideRpcErrorOf } from '@/lib/services/guide-profile-service'
-import { publishOwnerStoryAudio } from '@/lib/services/place-story-audio-publish'
+import { publishOwnerStoryAudio, publishOwnerStoryTranslations } from '@/lib/services/place-story-audio-publish'
 
 function partner() {
   return getSupabaseService().schema('partner')
@@ -361,6 +361,10 @@ async function approveClaimed(
     const story = (answers.story_script ?? '').trim()
     const audio = await publishOwnerStoryAudio({ submissionId: submission.id, attractionId, story })
     if (audio !== 'published' && audio !== 'no_audio') console.warn('[portal-validation] owner audio', audio, submission.id)
+    // #1509 (BR-B2B-010 item 5): each language the owner made of this very text goes on air with it; the database
+    // writes none where the curation changed the text. Never fails the approval either.
+    const translations = await publishOwnerStoryTranslations({ submissionId: submission.id, attractionId, story })
+    if (translations.status !== 'done') console.warn('[portal-validation] owner translations', translations.status, submission.id)
   }
 
   // The relationship is approved by the same act (#872): `status = 'approved'` is what makes the
