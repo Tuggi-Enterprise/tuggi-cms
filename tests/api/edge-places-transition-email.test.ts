@@ -490,15 +490,15 @@ test('BR-B2B-046 item 11.4: the notice carries the server amount, the dd/mm/yyyy
   const f = fake({ firstCharges: [CHARGE], now: spNoon('2027-02-05') })
   await mod.runFirstChargeNotices(f.deps)
   const m = f.mails[0]
-  assert.match(m.text, /a história de Pousada do Farol está no app do Tuggi/)
+  assert.match(m.text, /a história do seu local, Pousada do Farol, está no app do Tuggi/)
   assert.match(m.text, /Com o voucher RESERVEON, o Experiência é grátis até 10\/02\/2027\./)
   assert.match(m.text, /A 1ª mensalidade, de R\$ 314,15, é cobrada em 11\/02\/2027 no cartão que você cadastrou, e depois todo mês, pelo mesmo valor, sem fidelidade\./)
   assert.match(m.text, /Ver o meu plano: https:\/\/places\.tuggi\.app\/status\/plano\n/)
   assert.match(m.text, /Cancelar o plano: https:\/\/places\.tuggi\.app\/status\/cobrancas#cancelar/)
   assert.ok(m.html.includes('href="https://places.tuggi.app/status/cobrancas#cancelar"'))
-  assert.match(m.text, /Sem fidelidade: cancele quando quiser pelo portal, sem multa\./)
+  assert.match(m.text, /Cancele quando quiser pelo portal, sem multa\./)
   assert.match(m.html, /A 1ª mensalidade, de R\$ 314,15, é cobrada em 11\/02\/2027 no cartão cadastrado\./, 'preheader')
-  assert.doesNotMatch(m.text, /aprovado nessa data/, 'a live place has no 11.3 condition')
+  assert.doesNotMatch(m.text, /não estiver aprovado até/, 'a live place has no 11.3 condition')
   assert.doesNotMatch(m.text, /R\$ 250/)
 })
 
@@ -513,12 +513,12 @@ test('BR-B2B-046 item 11.5: the notice is not the cancellation flow: no "cancel 
 test('BR-B2B-046 item 11.3: a place not approved yet is told that, not approved on that day, the first fee is charged on the approval day', () => {
   for (const status of ['in_review', 'changes_requested']) {
     const m = mod.firstChargeNoticeEmail({ ...CHARGE, status })('u', ORIGIN)
-    assert.match(m.text, /o cadastro do seu local, Pousada do Farol, está em validação no Tuggi\./)
-    assert.match(m.text, /Se o seu local ainda não estiver aprovado nessa data, a 1ª mensalidade é cobrada no dia da aprovação\./)
+    assert.match(m.text, /o cadastro do seu local, Pousada do Farol, está em análise no Tuggi\./)
+    assert.match(m.text, /Se o seu local não estiver aprovado até 11\/02\/2027, a 1ª mensalidade é cobrada no dia da aprovação\./)
   }
   const approved = mod.firstChargeNoticeEmail({ ...CHARGE, status: 'approved' })('u', ORIGIN)
   assert.match(approved.text, /o seu local, Pousada do Farol, foi aprovado no Tuggi/)
-  assert.doesNotMatch(approved.text, /aprovado nessa data/)
+  assert.doesNotMatch(approved.text, /não estiver aprovado até/)
   const noName = mod.firstChargeNoticeEmail({ ...CHARGE, placeName: null })('u', ORIGIN)
   assert.match(noName.text, /a história do seu local está no app/)
 })
@@ -530,7 +530,7 @@ test('BR-B2B-046 item 11.3: the approval of a place approved after the free-unti
   const m = f.mails[0]
   assert.equal(m.subject, 'Seu local foi aprovado no Tuggi')
   assert.match(m.text, /A 1ª mensalidade do Experiência, de R\$ 314,15, é cobrada hoje, 15\/02\/2027, no cartão que você cadastrou, e depois todo mês, pelo mesmo valor, sem fidelidade\./)
-  assert.match(m.text, /Sem fidelidade: cancele quando quiser pelo portal, sem multa\./)
+  assert.match(m.text, /Cancele quando quiser pelo portal, sem multa\./)
   assert.match(m.text, /Cancelar o plano: https:\/\/places\.tuggi\.app\/status\/cobrancas#cancelar/)
 
   // Approved before the free-until date: the charge is not today, the approval says nothing of it.

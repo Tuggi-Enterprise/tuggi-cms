@@ -126,7 +126,7 @@ export const planUrl = (origin: string): string => `${origin}/status/plano`;
 export const cancelUrl = (origin: string): string => `${origin}/status/cobrancas#cancelar`;
 
 /** BR-B2B-046 item 11.5: about cancelling, only what BR-B2B-045 item 10 lets us say. */
-const CANCEL_LINE = 'Sem fidelidade: cancele quando quiser pelo portal, sem multa.';
+const CANCEL_LINE = 'Cancele quando quiser pelo portal, sem multa.';
 const cancelLinks = (origin: string) => [{ label: 'Cancelar o plano', url: cancelUrl(origin) }];
 /** BR-B2B-046 item 11.4.d: the database keeps no card digits, so the card is named without them. */
 const paidWith = (method: string | null) => (method === 'pix_automatic' ? 'pelo Pix Automático que você autorizou' : 'no cartão que você cadastrou');
@@ -180,10 +180,10 @@ export function firstChargeNoticeEmail(r: FirstChargeRow): LinkMail {
     const approved = r.status === 'approved' || r.status === 'live';
     const intro =
       r.status === 'live'
-        ? `a história ${r.placeName ? `de ${r.placeName}` : 'do seu local'} está no app do Tuggi, com as fotos, o seu logo, a sua página e os seus roteiros. O turista que passa na sua porta com o guia ligado ouve essa história no idioma dele.`
+        ? `a história do seu local${r.placeName ? `, ${r.placeName},` : ''} está no app do Tuggi, com as fotos, o seu logo, a sua página e os seus roteiros. O turista que passa na sua porta com o guia ligado ouve essa história no idioma dele.`
         : r.status === 'approved'
           ? `o seu local${r.placeName ? `, ${r.placeName},` : ''} foi aprovado no Tuggi, e estamos preparando a história dele para o app, com as fotos, o seu logo, a sua página e os seus roteiros.`
-          : `o cadastro do seu local${r.placeName ? `, ${r.placeName},` : ''} está em validação no Tuggi.`;
+          : `o cadastro do seu local${r.placeName ? `, ${r.placeName},` : ''} está em análise no Tuggi.`;
     const free = `${r.voucherCode ? `Com o voucher ${r.voucherCode}, o` : 'O'} Experiência é grátis até ${formatDateBr(r.freeUntil)}.`;
     return portalMail({
       subject: 'O seu local continua no Tuggi com o Experiência',
@@ -192,7 +192,7 @@ export function firstChargeNoticeEmail(r: FirstChargeRow): LinkMail {
         'Olá,',
         intro,
         `${free} A 1ª mensalidade, de ${amount}, é cobrada em ${on} ${paidWith(r.paymentMethod)}, e depois todo mês, pelo mesmo valor, sem fidelidade.`,
-        ...(approved ? [] : ['Se o seu local ainda não estiver aprovado nessa data, a 1ª mensalidade é cobrada no dia da aprovação.']),
+        ...(approved ? [] : [`Se o seu local não estiver aprovado até ${on}, a 1ª mensalidade é cobrada no dia da aprovação.`]),
         'Para continuar, você não precisa fazer nada.',
       ],
       cta: { label: 'Ver o meu plano', url: planUrl(origin) },
