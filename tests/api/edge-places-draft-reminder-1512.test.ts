@@ -86,7 +86,7 @@ test('BR-B2B-077 item 2: one claim of 100 per round, one e-mail per claimed row,
   const r = await rem.runDraftReminders(f.deps)
   assert.deepEqual(f.claims, [100])
   assert.equal(f.sent.length, 2)
-  assert.deepEqual(r, { claimed: 2, sent: 2, released: 0, release_failed: 0, invalid: 0, already_sent: 0 })
+  assert.deepEqual(r, { claimed: 2, sent: 2, released: 0, release_failed: 0, invalid: 0, already_sent: 0, uncertain: 0 })
   assert.deepEqual(f.released, [])
 })
 
@@ -96,15 +96,25 @@ test('BR-B2B-077 item 2: the Resend idempotency key is the pair (draft, number)'
   assert.deepEqual(f.sent.map((m) => m.idempotencyKey), [`draft-reminder/${SID_A}/1`, `draft-reminder/${SID_B}/2`])
 })
 
-test('#1512: a send that failed is released with its own pair; a network error too', async () => {
+test('#1512: a send that failed with an HTTP error is released with its own pair', async () => {
+  const f = fake({ send: () => ({ status: 500, error: 'application_error' }) })
+  const r = await rem.runDraftReminders(f.deps)
+  assert.deepEqual(f.released, [[SID_A, 1]])
+  assert.equal(r.sent, 0)
+  assert.equal(r.released, 1)
+  assert.equal(r.uncertain, 0)
+})
+
+test('BR-B2B-077 item 2: a send with no answer (network, timeout) is kept as uncertain, never released, so it never goes twice', async () => {
   const f = fake({
     claim: { data: [row(), row({ submission_id: SID_B, reminder_number: 2 })], error: null },
-    send: (_m, i) => (i === 0 ? { status: 500, error: 'application_error' } : { status: null }),
+    send: (_m, i) => (i === 0 ? { status: null } : { status: 500, error: 'application_error' }),
   })
   const r = await rem.runDraftReminders(f.deps)
-  assert.deepEqual(f.released, [[SID_A, 1], [SID_B, 2]])
+  assert.deepEqual(f.released, [[SID_B, 2]])
+  assert.equal(r.uncertain, 1)
+  assert.equal(r.released, 1)
   assert.equal(r.sent, 0)
-  assert.equal(r.released, 2)
 })
 
 test('#1512: Resend answering that the pair was already sent is kept as sent, never released (no hourly loop)', async () => {

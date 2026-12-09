@@ -8,9 +8,11 @@
  * - One e-mail per row through Resend. The idempotency of the reminder is the pair (draft, number): the primary key
  *   of the reservation. Resend gets the same pair as `Idempotency-Key` (`draft-reminder/<id>/<n>`), so a retry of
  *   the same request inside 24 h does not send twice (resend.com/docs/dashboard/emails/idempotency-keys).
- * - A send that did not go out (any answer but 2xx, a network error, the round budget) is handed back with
+ * - A send that did not go out (an HTTP error answer, the round budget) is handed back with
  *   `partner.release_places_draft_reminder`, and the next hourly round takes it again while its window is open.
  *   Exception: `409 invalid_idempotent_request` means Resend already sent that pair; releasing it would loop.
+ * - A send with no answer (network error, timeout) is kept, counted as `uncertain`, never released: Resend may have
+ *   accepted and sent it, and a release would send it again next round (BR-B2B-077 item 2: each number at most once).
  * - The trade name stays out of the e-mail (security review of #1512, item 5): the address was never confirmed, and
  *   the name is free text typed by whoever opened the draft.
  * - Logs carry counts and codes only: never the address, a token or a submission id.
@@ -87,6 +89,8 @@ export type ReminderReport = {
   invalid: number;
   /** Resend had already sent this pair (`invalid_idempotent_request`): kept as sent. */
   already_sent: number;
+  /** No answer from Resend (network, timeout): it may have gone out, so it is kept, not released. */
+  uncertain: number;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -284,7 +288,7 @@ const ALREADY_SENT = 'invalid_idempotent_request';
 
 /** One round: claim once, send each row, hand back what did not go out. */
 export async function runDraftReminders(d: ReminderDeps): Promise<ReminderReport> {
-  const report: ReminderReport = { claimed: 0, sent: 0, released: 0, release_failed: 0, invalid: 0, already_sent: 0 };
+  const report: ReminderReport = { claimed: 0, sent: 0, released: 0, release_failed: 0, invalid: 0, already_sent: 0, uncertain: 0 };
   const started = d.now();
   const { data, error } = await d.claim(CLAIM_LIMIT);
   if (error) {
@@ -326,8 +330,11 @@ export async function runDraftReminders(d: ReminderDeps): Promise<ReminderReport
       report.sent += 1;
     } else if (res.status === 409 && 'error' in res && res.error === ALREADY_SENT) {
       report.already_sent += 1;
+    } else if (res.status === null) {
+      d.log('[places-draft-reminder] send without answer, kept');
+      report.uncertain += 1;
     } else {
-      d.log(`[places-draft-reminder] send failed ${res.status ?? 'network'}`);
+      d.log(`[places-draft-reminder] send failed ${res.status}`);
       await release(r);
     }
   }

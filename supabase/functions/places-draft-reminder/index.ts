@@ -3,7 +3,7 @@
  * `docs/contracts/places-cms.md`, "Lembrete do rascunho").
  *
  *   POST, any body, machine key only (pg_cron job `places-draft-reminder`, minute 17 of every hour)
- *   -> 200 { claimed, sent, released, release_failed, invalid, already_sent }
+ *   -> 200 { claimed, sent, released, release_failed, invalid, already_sent, uncertain }
  *   -> 409 { error: 'not_migrated' } before the operator applies `20261209130000`
  *   -> 401 any other caller, 405 any other method, 500 when the claim fails
  *

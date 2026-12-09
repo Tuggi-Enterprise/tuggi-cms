@@ -45,7 +45,7 @@ Deno.test('BR-B2B-077 items 4 and 5 (#1512): claim on the service role, one e-ma
   network.reply = (url) => (url === 'https://api.resend.com/emails' ? new Response('{"id":"r1"}', { status: 200 }) : new Response('{}', { status: 400 }));
   const res = await call('Bearer test-service-role-key');
   assertEquals(res.status, 200);
-  assertEquals(await res.json(), { claimed: 1, sent: 1, released: 0, release_failed: 0, invalid: 0, already_sent: 0 });
+  assertEquals(await res.json(), { claimed: 1, sent: 1, released: 0, release_failed: 0, invalid: 0, already_sent: 0, uncertain: 0 });
   assertEquals(scenario.calls, ['rpc:claim_places_draft_reminders', 'from:place_submissions']);
   assertEquals(fetchCalls, ['https://api.resend.com/emails']);
   const body = JSON.parse(fetchBodies[0] ?? '{}');
@@ -68,6 +68,24 @@ Deno.test('#1512: Resend refusing hands the reservation back', async () => {
   const res = await call('Bearer test-service-role-key');
   assertEquals((await res.json()).released, 1);
   assert(scenario.calls.includes('rpc:release_places_draft_reminder'));
+});
+
+Deno.test('BR-B2B-077 item 2 (#1512): Resend not answering (network, timeout) keeps the reservation, never released', async () => {
+  Deno.env.set('RESEND_API_KEY', 're_test');
+  scenario.rpcs = {
+    claim_places_draft_reminders: {
+      data: [{ submission_id: SID, reminder_number: 1, email: EMAIL, access: 'account', unsubscribe_token: STOP, resume_token: RESUME }],
+      error: null,
+    },
+    release_places_draft_reminder: { data: true, error: null },
+  };
+  network.reply = () => {
+    throw new TypeError('network down');
+  };
+  const res = await call('Bearer test-service-role-key');
+  const body = await res.json();
+  assertEquals([body.uncertain, body.released, body.sent], [1, 0, 0]);
+  assert(!scenario.calls.includes('rpc:release_places_draft_reminder'), 'an unanswered send is not handed back');
 });
 
 Deno.test('#1512: before the migration the claim answers not_migrated and nothing is sent', async () => {
