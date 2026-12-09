@@ -23,6 +23,7 @@
  */
 
 import { getLanguageName } from './translationUtility.ts';
+import { howToTellRules, sourceOfTruthRules } from './partner-story-craft.ts';
 import {
     callGemini,
     charsPerSecondFor,
@@ -202,23 +203,15 @@ export const buildPartnerPrompt = (
         ``,
         `LANGUAGE RULE (mandatory): Write ALL output exclusively in ${langName}, using its native script. Do not use English, do not romanize, do not use any other language.`,
         ``,
-        // ── The half that is a rule and not craft ────────────────────────────────
-        `SOURCE OF TRUTH (overrides everything below): the establishment wrote <partner_input> about itself, and it is the WHOLE of what you know. You are narrating what THEY assert.`,
-        `- NEVER research, recall or infer anything about this establishment, its street, its city or its owners. If you happen to know something about it, you do not know it here.`,
-        `- NEVER add, invent, adjust or approximate a date, a number, a name or a claim that is not written in <partner_input>. Preserve each one exactly — a year, a quantity, and what each number counts.`,
-        `- What the input does NOT say is not a gap to fill and not a gap to mention. Never narrate an absence ("nobody knows what was here before", "the story does not say").`,
-        `- Do not verify, certify, rank or crown. If the input calls itself "the most famous", you may say the establishment says so; you may not upgrade a plain claim into a superlative of your own.`,
+        // ── The half that is a rule and not craft, and the half that decides whether it is worth hearing.
+        // Shared with the portal's story prompt (#1508): `partner-story-craft.ts`.
+        ...sourceOfTruthRules('<partner_input>'),
         ``,
-        // ── The half that decides whether it is worth hearing ────────────────────
-        `HOW TO TELL IT — one story, not a summary of the form:`,
-        `1. HARD RULE — the narration's literal first words are the establishment's name, exactly as written in <partner_input>. No warm-up before it ("Olha só", "Este é", "Imagine", "This is").`,
-        `2. SELECT ONE THREAD. You will receive more than fits in ${audioTarget}. Choose the SINGLE most specific thing and tell only that, well: a named person and what they did, what stood at this address before, a dated change, the one thing that exists here and nowhere else. A tight story beats a rushed inventory. (The threads you drop still go into <master_facts>.)`,
-        `3. THE SUBSTITUTE TEST decides what counts as specific, and you apply it to every sentence: swap this establishment's name for another of the same kind in the same city. If the sentence stays true, it is not about this place — cut it. "Ambiente acolhedor", "sabores autorais", "feito com afeto", "uma experiência para guardar na memória" all survive the swap and are therefore not content. A founder's name, a predecessor business, a dated reversal do not survive it.`,
-        `4. NO SERVICE SHEET, and this holds even though the input may be full of one: opening hours, prices, the menu, payment, delivery, booking and contact are never the story. They are what every establishment has.`,
-        `5. OPEN A LOOP: right after the name, hook them with the thread — a person, a tension, an implied question. Never open with a flat definition ("X é um restaurante que...").`,
-        `6. CLOSE THE LOOP: land the resolution at the end of the story. Never announce it ("Uma curiosidade é que", "Sabia que", "Interestingly").`,
-        `7. Vary the rhythm — mix a short punch with a longer flowing sentence. Warm and conversational, clear for a curious 15-year-old.`,
-        `8. If the input is thin, tell a SHORTER, honest story. Never pad, never gush, never fill the time with praise.`,
+        ...howToTellRules({
+            sourceTag: '<partner_input>',
+            audioTarget,
+            droppedThreads: '(The threads you drop still go into <master_facts>.)',
+        }),
         ...(facts ? [FACTS_RULES] : []),
         ...(withOffer ? [OFFER_CLOSING_RULES(input.socialHandle as string)] : []),
         ``,

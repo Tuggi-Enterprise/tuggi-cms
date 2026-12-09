@@ -174,3 +174,16 @@ test('#887 · a fact never switches the closing on: no handle, no closing, with 
   assert.equal(withOffer, false)
   assert.match(composeUser, /There is no commercial closing/)
 })
+
+// ── #1508: the craft moved to `partner-story-craft.ts`, and the app prompt did not change ───────────────────────
+
+test('BR-B2B-025 #1508: buildPartnerPrompt is byte for byte the prompt captured before the craft was extracted', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const snapshot = JSON.parse(
+    await readFile(resolve(process.cwd(), 'tests/api/fixtures/partner-prompt-1508.json'), 'utf8')
+  ) as Record<string, { input: Input; language: string; audioDuration: number; output: unknown }>
+  assert.deepEqual(Object.keys(snapshot), ['plain', 'facts_offer', 'facts_no_handle'])
+  for (const [name, { input, language, audioDuration, output }] of Object.entries(snapshot)) {
+    assert.deepEqual(mod.buildPartnerPrompt(input, language, audioDuration), output, name)
+  }
+})
