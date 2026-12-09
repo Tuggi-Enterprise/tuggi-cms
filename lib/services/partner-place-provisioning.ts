@@ -195,17 +195,19 @@ export async function applyPrefillDescription(
   description: PartnerDescriptionInput,
   operator: SupabaseClient
 ): Promise<PrefillWriteOutcome> {
+  let outcome: PartnerDescriptionOutcome
   try {
-    await applyPartnerPlaceDescription(attractionId, description, operator)
+    outcome = await applyPartnerPlaceDescription(attractionId, description, operator)
   } catch (error) {
     console.error('[partner-approval] place description not written', attractionId, error)
     return { status: 'failed', reason: 'description_failed', attractionId }
   }
-  return { status: 'created', attractionId }
+  return { status: 'created', attractionId, description: outcome }
 }
 
 type PrefillWriteOutcome =
-  | { status: 'created'; attractionId: string }
+  // `description`: what the tier's description did, when this step ran (#1507 reads it to publish the owner's audio).
+  | { status: 'created'; attractionId: string; description?: PartnerDescriptionOutcome }
   | Extract<PartnerPlaceOutcome, { status: 'failed' }>
 
 /** The one non-repeatable write: the row itself (`cms_create_place`). */

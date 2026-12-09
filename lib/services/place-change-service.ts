@@ -89,8 +89,11 @@ export async function removeVoicedAudio(db: SupabaseClient, attractionId: string
   return !removed.error
 }
 
-/** `core.app_poi_read_build` for the place — best effort, never throws (the cron is the fallback). */
-async function rebuildReadModel(db: SupabaseClient, attractionId: string): Promise<void> {
+/**
+ * `core.app_poi_read_build` for the place — best effort, never throws (the cron is the fallback). Also run by the
+ * approval that publishes the owner's story audio (`place-story-audio-publish.ts`, #1507).
+ */
+export async function rebuildReadModel(db: SupabaseClient, attractionId: string): Promise<void> {
   try {
     const { error } = await db.schema('core').rpc('app_poi_read_build', { p_ids: [attractionId] })
     if (error) console.warn('[place-changes] read model rebuild failed:', error.code)

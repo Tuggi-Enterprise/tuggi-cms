@@ -50,6 +50,7 @@ import {
   type PartnerKind,
 } from '@/lib/partnerships/partner-kind'
 import { copyFacadeToProfilePhoto, guideRpcErrorOf } from '@/lib/services/guide-profile-service'
+import { publishOwnerStoryAudio } from '@/lib/services/place-story-audio-publish'
 
 function partner() {
   return getSupabaseService().schema('partner')
@@ -344,7 +345,7 @@ async function approveClaimed(
   // #888: the place is born with its tier's description — `story_script` on the paid tier, the
   // name on the free one. The tier is the one the client accepted AND paid on the portal (payment
   // is confirmed before validation, BR-B2B-046 item 1), and `describeDescriptionPolicy` decides.
-  // Text only: nothing here generates or queues audio (the app voices the description).
+  // Nothing here synthesizes: the audio is the owner's file (below) or `generate-description`'s, later.
   const described = await applyPrefillDescription(
     attractionId,
     { story: answers.story_script ?? null, acceptedPlanChoice: acceptance.planChoice },
@@ -352,6 +353,14 @@ async function approveClaimed(
   )
   if (described.status === 'failed') {
     return { ok: false, httpStatus: 503, error: described.reason, attractionId }
+  }
+  // #1507 (BR-B2B-051 item 5.a): the story approved unchanged keeps the audio the owner heard in the portal. Only
+  // when the row holds the story (`written`, `unchanged`); never fails the approval, and before the migration it
+  // answers `not_migrated` and this is the approval of before.
+  if (described.description === 'written' || described.description === 'unchanged') {
+    const story = (answers.story_script ?? '').trim()
+    const audio = await publishOwnerStoryAudio({ submissionId: submission.id, attractionId, story })
+    if (audio !== 'published' && audio !== 'no_audio') console.warn('[portal-validation] owner audio', audio, submission.id)
   }
 
   // The relationship is approved by the same act (#872): `status = 'approved'` is what makes the
