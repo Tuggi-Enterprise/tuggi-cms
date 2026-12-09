@@ -69,6 +69,10 @@ export const DRAFT_RPCS = [
   // história". The database counts the 3 translations and holds the language list; this only forwards.
   'portal_draft_consume_story_translation',
   'portal_draft_story_translations',
+  // #1512 (BR-B2B-077 items 4 and 5, `places-cms.md` "Lembrete do rascunho"): the resume link of the reminder e-mail
+  // and its stop link. Both arrive as the sha256 of the token in the link; the database never sees the token.
+  'resume_places_draft',
+  'unsubscribe_places_draft_reminders',
 ] as const;
 export type DraftRpc = (typeof DRAFT_RPCS)[number];
 
@@ -592,7 +596,8 @@ export async function handle(deps: Deps, raw: unknown, jwt: string): Promise<Res
   if (!b) return bad('body');
   const action = b.action;
   const token = typeof b.token_sha256 === 'string' && HEX64.test(b.token_sha256) ? b.token_sha256 : null;
-  const needsToken = action !== 'request_link' && action !== 'claim' && action !== 'document_change_accept' && action !== 'no_place_pilot';
+  const needsToken =
+    action !== 'request_link' && action !== 'claim' && action !== 'document_change_accept' && action !== 'no_place_pilot' && action !== 'reminder_stop';
   if (needsToken && !token) return bad('token_sha256');
 
   switch (action) {
@@ -943,6 +948,30 @@ export async function handle(deps: Deps, raw: unknown, jwt: string): Promise<Res
       // The object of `core.portal_my_partner_data_v1()` (§9.12 with §9.14.2): masked by the database.
       const state = obj(data);
       return state ? { status: 200, body: state } : { status: 502, body: { error: 'unavailable' } };
+    }
+    case 'resume': {
+      // #1512 (BR-B2B-077 item 4): the resume link of the reminder. `token_sha256` is the hash of the NEW cookie token
+      // the Worker drew; `resume_sha256` the hash of the link's token. `TGP10` keeps its DETAIL (`resume_used`,
+      // `resume_expired`, `draft_submitted`) so the Worker can open `/cadastro` on a double click of the same browser;
+      // the page shows one answer for every other refusal.
+      const resume = typeof b.resume_sha256 === 'string' && HEX64.test(b.resume_sha256) ? b.resume_sha256 : null;
+      if (!resume) return bad('resume_sha256');
+      const { data, error } = await deps.rpc('resume_places_draft', { p_token_sha256: resume, p_draft_token_sha256: token });
+      if (error?.code && NOT_MIGRATED_CODES.has(error.code)) return { status: 409, body: { error: 'not_migrated' } };
+      if (error) return rpcFailure(error);
+      const row = firstRow(data);
+      if (!row || typeof row.submission_id !== 'string' || (row.access !== 'anonymous' && row.access !== 'account')) return { status: 502, body: { error: 'unavailable' } };
+      return { status: 200, body: { submission_id: row.submission_id, access: row.access, expires_at: row.expires_at ?? null } };
+    }
+    case 'reminder_stop': {
+      // #1512 (BR-B2B-077 item 5): the stop link and the one-click POST. `true` = the address of that reminder is out
+      // of every promotional e-mail now; `false` = unknown token, or the draft is gone. No login, no cookie.
+      const stop = typeof b.stop_sha256 === 'string' && HEX64.test(b.stop_sha256) ? b.stop_sha256 : null;
+      if (!stop) return bad('stop_sha256');
+      const { data, error } = await deps.rpc('unsubscribe_places_draft_reminders', { p_token_sha256: stop });
+      if (error?.code && NOT_MIGRATED_CODES.has(error.code)) return { status: 409, body: { error: 'not_migrated' } };
+      if (error) return rpcFailure(error);
+      return data === true ? { status: 200, body: { stopped: true } } : { status: 404, body: { error: 'not_found' } };
     }
     default:
       return bad('action');
