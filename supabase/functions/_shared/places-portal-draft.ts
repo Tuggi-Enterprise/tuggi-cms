@@ -65,6 +65,10 @@ export const DRAFT_RPCS = [
   // dois passos". The counter and the text-to-audio binding are the database's; this only forwards.
   'portal_draft_consume_story_generation',
   'portal_draft_story_state',
+  // #1509: the story in another language of the app for the draft without login, `places-cms.md` "Tradução da
+  // história". The database counts the 3 translations and holds the language list; this only forwards.
+  'portal_draft_consume_story_translation',
+  'portal_draft_story_translations',
 ] as const;
 export type DraftRpc = (typeof DRAFT_RPCS)[number];
 
@@ -503,6 +507,9 @@ function storyText(v: unknown): string | null | undefined {
   return typeof v === 'string' && v.length <= STORY_TEXT_RAW_MAX ? v : undefined;
 }
 
+/** The shape of a language tag of the app's content catalog (`de-de`, `cmn-cn`); the database holds the list. */
+const STORY_LANGUAGE = /^[a-z]{2,3}-[a-z]{2}$/;
+
 /** `call`, with the migration not applied answered as `409 not_migrated` instead of `503`. */
 async function storyCall(deps: Deps, fn: DraftRpc, args: Record<string, unknown>): Promise<{ ok: true; data: unknown } | { ok: false; result: Result }> {
   const { data, error } = await deps.rpc(fn, args);
@@ -650,6 +657,38 @@ export async function handle(deps: Deps, raw: unknown, jwt: string): Promise<Res
               audios_used: row.audios_used,
               audios_limit: row.audios_limit,
               audio_generation_id: row.audio_generation_id ?? null,
+            },
+          }
+        : { status: 502, body: { error: 'unavailable' } };
+    }
+    case 'consume_story_translation': {
+      // #1509: one translation of the story into `language`, from the pt-BR text of the box, whose pt-BR audio the
+      // database requires (`TGP22 source_audio`). Same text and language already made: `reused`, nothing counted.
+      const text = storyText(b.text);
+      if (!text) return bad('text');
+      if (typeof b.language !== 'string' || !STORY_LANGUAGE.test(b.language)) return bad('language');
+      const r = await storyCall(deps, 'portal_draft_consume_story_translation', { p_token_sha256: token, p_text: text, p_language: b.language });
+      if (!r.ok) return r.result;
+      const row = firstRow(r.data);
+      return row?.generation_id
+        ? { status: 200, body: { generation_id: row.generation_id, used: row.used, remaining: row.remaining, reused: row.reused === true } }
+        : { status: 502, body: { error: 'unavailable' } };
+    }
+    case 'story_translations': {
+      // #1509: what is left of the 3 translations, the languages offered, and the ones already made of `text`.
+      const text = storyText(b.text);
+      if (text === undefined) return bad('text');
+      const r = await storyCall(deps, 'portal_draft_story_translations', { p_token_sha256: token, p_text: text });
+      if (!r.ok) return r.result;
+      const row = firstRow(r.data);
+      return row
+        ? {
+            status: 200,
+            body: {
+              translations_used: row.translations_used,
+              translations_limit: row.translations_limit,
+              languages: Array.isArray(row.languages) ? row.languages : [],
+              ready: obj(row.ready) ?? {},
             },
           }
         : { status: 502, body: { error: 'unavailable' } };

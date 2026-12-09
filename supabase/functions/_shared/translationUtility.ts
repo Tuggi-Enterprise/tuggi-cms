@@ -81,7 +81,7 @@ const buildThinkingConfig = (model: string, level: GeminiThinkingLevel = 'low'):
  */
 // Tradução no gemini-2.5-flash-lite (barato: $0.10/$0.40, testado ativo e OK em
 // multiscript). Fallback vivo no 3.1-flash-lite se o 2.5-flash-lite flapar.
-const DEFAULT_GEMINI_MODELS: readonly string[] = [
+export const DEFAULT_GEMINI_MODELS: readonly string[] = [
     'gemini-2.5-flash-lite',
     'gemini-3.1-flash-lite'
 ];
@@ -187,6 +187,12 @@ const runGeminiPrompt = async (
     const { text } = await runGeminiPromptWithUsage(prompt, apiKey, maxOutputTokens, temperature);
     return text;
 };
+
+/**
+ * The version of `buildPoiTranslationPrompt`, stamped on every row that records a translation made with it (#1509,
+ * `partner.place_generations.prompt_version` of a `story_translation`). Change the prompt, bump this.
+ */
+export const POI_TRANSLATION_PROMPT_VERSION = 'poi-translation-v1';
 
 const buildPoiTranslationPrompt = (text: string, targetLanguage: string): string => {
     const langName = getLanguageName(targetLanguage);

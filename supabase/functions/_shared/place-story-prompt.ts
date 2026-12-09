@@ -102,6 +102,76 @@ export function storyAudioCostMicros(usage: {
   );
 }
 
+/**
+ * Cloud TTS WaveNet: US$ 4 / 1M characters, SSML tags included, checked on Google's official pricing page on
+ * 2026-12-09 (#1509). The app's male narration voice in `pt-pt` and `cmn-cn` (`getVoiceConfig`, tier `legacy`).
+ */
+export const TTS_WAVENET_MICROS_PER_CHARACTER = 4;
+
+/**
+ * The price per character of the voice that spoke, by its Google name. A voice that is neither WaveNet nor Neural2 is
+ * priced as Neural2, the dearer of the two: the column may overstate a cost, never hide one.
+ */
+export function ttsMicrosPerCharacter(voiceName: string): number {
+  return /-Wavenet-/i.test(voiceName) ? TTS_WAVENET_MICROS_PER_CHARACTER : TTS_NEURAL2_MICROS_PER_CHARACTER;
+}
+
+/** Cost of one `story_translation` (#1509): the translation, priced on the rung that answered, then the voice. */
+export function storyTranslationCostMicros(usage: {
+  model?: string;
+  inputTokens: number;
+  outputTokens: number;
+  ttsCharacters: number;
+  voiceName: string;
+}): number {
+  return Math.ceil(
+    geminiCostMicros(usage.model, usage.inputTokens, usage.outputTokens) +
+      usage.ttsCharacters * ttsMicrosPerCharacter(usage.voiceName),
+  );
+}
+
+// ── The translation of the story (#1509) ────────────────────────────────────────────────────────────────────────
+
+/**
+ * The length of a translation against its pt-BR source, in characters, out of which the answer is not a translation
+ * of this story (cut, padded, or a reply instead of a text). Latin-script languages run close to the source; Korean
+ * and Mandarin write the same story in far fewer characters (Han about a third, Hangul about half), so the 0.4 floor
+ * would refuse a good translation there and the bounds are wider. The script check is what catches a wrong language.
+ */
+const TRANSLATION_LENGTH_RATIO: Readonly<Record<'latin' | 'cjk', { min: number; max: number }>> = {
+  latin: { min: 0.4, max: 2.5 },
+  cjk: { min: 0.15, max: 2.5 },
+};
+
+/** The script a language must be written in, for the ones whose answer can come back romanized. */
+const REQUIRED_SCRIPT: Readonly<Record<string, RegExp>> = {
+  'ko-kr': /\p{Script=Hangul}/u,
+  'cmn-cn': /\p{Script=Han}/u,
+};
+
+export type StoryTranslationObjection = 'empty' | 'same_as_source' | 'length' | 'script';
+
+/** NFC, trimmed, inner whitespace collapsed, case folded: the "same text" test of a translation. */
+const comparable = (s: string) => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * The automatic refusal of a translation before any voice is paid for (#1509): an empty answer, the source sent back,
+ * a length no translation of this text has, or Korean without Hangul and Mandarin without Han. `null` = speak it.
+ * There is no second model check: the database only takes a translation of a text whose pt-BR audio already passed
+ * `buildStoryCheckPrompt` (BR-B2B-051 item 4.c).
+ */
+export function storyTranslationObjection(source: string, translated: string, language: string): StoryTranslationObjection | null {
+  const out = translated.trim();
+  if (!out) return 'empty';
+  if (comparable(out) === comparable(source)) return 'same_as_source';
+  const script = REQUIRED_SCRIPT[language];
+  const bounds = TRANSLATION_LENGTH_RATIO[script ? 'cjk' : 'latin'];
+  const ratio = out.length / Math.max(1, source.trim().length);
+  if (ratio < bounds.min || ratio > bounds.max) return 'length';
+  if (script && !script.test(out)) return 'script';
+  return null;
+}
+
 // ── Step 1: the text ────────────────────────────────────────────────────────────────────────────────────────────
 
 type InputKind = 'text' | 'code' | 'codes';

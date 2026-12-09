@@ -47,13 +47,16 @@ export const PLACE_STORY_MAX_OUTPUT_TOKENS = 400;
  * pricing page (aistudio.google.com/docs/pricing), checked on 2026-12-09. Output includes the
  * thinking tokens, which `runGeminiPromptWithUsage` adds to `output_tokens`.
  *  · Gemini 3.5 Flash-Lite: US$ 0.30 / 1M input tokens, US$ 2.50 / 1M output tokens;
- *  · Gemini 2.5 Flash-Lite: US$ 0.10 / 1M input tokens, US$ 0.40 / 1M output tokens.
+ *  · Gemini 2.5 Flash-Lite: US$ 0.10 / 1M input tokens, US$ 0.40 / 1M output tokens;
+ *  · Gemini 3.1 Flash-Lite: US$ 0.25 / 1M input tokens, US$ 1.50 / 1M output tokens, the translation's reserve rung
+ *    (`DEFAULT_GEMINI_MODELS`), checked on ai.google.dev/gemini-api/docs/pricing on 2026-12-09 (#1509).
  * Cloud TTS Standard voices: US$ 4 / 1M characters (SSML tags count), after 4M free a month,
  * checked on 2026-10-04. The free tier is ignored on purpose: the column is the marginal cost.
  */
 export const GEMINI_MICROS_PER_TOKEN: Readonly<Record<string, { input: number; output: number }>> = {
   'gemini-3.5-flash-lite': { input: 0.3, output: 2.5 },
   'gemini-2.5-flash-lite': { input: 0.1, output: 0.4 },
+  'gemini-3.1-flash-lite': { input: 0.25, output: 1.5 },
 };
 export const TTS_STANDARD_MICROS_PER_CHARACTER = 4;
 
