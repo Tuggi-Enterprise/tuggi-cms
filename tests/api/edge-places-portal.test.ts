@@ -64,8 +64,8 @@ test('BR-B2B-044 item 3 (#1503): the Deno story length and its CMS twin are the 
   assert.equal(mod.PLACE_STORY_MAX_WORDS, cms.PLACE_STORY_MAX_WORDS)
 })
 
-test('BR-B2B-051 item 4: Gemini 2.5 Flash-Lite and a pt-BR Standard voice, pinned', () => {
-  assert.equal(mod.PLACE_STORY_MODEL, 'gemini-2.5-flash-lite')
+test('BR-B2B-051 item 4 #1508: the story model and a pt-BR Standard voice, pinned', () => {
+  assert.equal(mod.PLACE_STORY_MODEL, 'gemini-3.5-flash-lite')
   assert.match(mod.PLACE_STORY_VOICE, /^pt-BR-Standard-[A-Z]$/)
   assert.equal(mod.PLACE_STORY_LANGUAGE, 'pt-BR')
 })
@@ -85,9 +85,9 @@ test('cleanStoryText strips quotes and markdown the model adds', () => {
   assert.equal(mod.cleanStoryText('"**Bar do Zé**, desde 1978."\n'), 'Bar do Zé, desde 1978.')
 })
 
-test('cost: Flash-Lite tokens plus Standard characters, in micro-USD, rounded up', () => {
-  // 300 in × 0.1 + 60 out × 0.4 + 250 chars × 4 = 30 + 24 + 1000
-  assert.equal(mod.placeStoryCostMicros({ inputTokens: 300, outputTokens: 60, ttsCharacters: 250 }), 1054)
+test('cost #1508: story-model tokens plus Standard characters, in micro-USD, rounded up', () => {
+  // 300 in × 0.3 + 60 out × 2.5 + 250 chars × 4 = 90 + 150 + 1000
+  assert.equal(mod.placeStoryCostMicros({ inputTokens: 300, outputTokens: 60, ttsCharacters: 250 }), 1240)
   assert.equal(mod.placeStoryCostMicros({ inputTokens: 1, outputTokens: 0, ttsCharacters: 0 }), 1)
 })
 

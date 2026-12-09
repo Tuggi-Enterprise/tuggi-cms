@@ -63,11 +63,13 @@ export interface GeminiTextResult {
  * generationConfig.thinkingConfig. Se a API rejeitar (campo desconhecido), o
  * fallback de modelos flash-lite + maxOutputTokens maior já cobre — ver plano.
  *  - gemini-2.5*  → thinkingBudget: 0 (desliga; flash-lite já vem off)
- *  - gemini-3*    → thinkingLevel: 'low'
+ *  - gemini-3*    → thinkingLevel: 'low', or the level the caller passes
  */
-const buildThinkingConfig = (model: string): Record<string, unknown> | undefined => {
+export type GeminiThinkingLevel = 'minimal' | 'low';
+
+const buildThinkingConfig = (model: string, level: GeminiThinkingLevel = 'low'): Record<string, unknown> | undefined => {
     const m = model.toLowerCase();
-    if (m.startsWith('gemini-3')) return { thinkingLevel: 'low' };
+    if (m.startsWith('gemini-3')) return { thinkingLevel: level };
     if (m.startsWith('gemini-2.5')) return { thinkingBudget: 0 };
     return undefined;
 };
@@ -93,7 +95,9 @@ export const runGeminiPromptWithUsage = async (
     apiKey: string,
     maxOutputTokens = 2048,
     temperature = 0.3,
-    models: readonly string[] = DEFAULT_GEMINI_MODELS
+    models: readonly string[] = DEFAULT_GEMINI_MODELS,
+    // gemini-3* only; the 2.5 models keep thinking off. The portal story passes 'minimal' (#1508).
+    thinkingLevel: GeminiThinkingLevel = 'low'
 ): Promise<GeminiTextResult> => {
 
     let lastError: Error | null = null;
@@ -103,7 +107,7 @@ export const runGeminiPromptWithUsage = async (
         try {
             console.log(`[Translation Utility] Trying model: ${model}`);
 
-            const thinkingConfig = buildThinkingConfig(model);
+            const thinkingConfig = buildThinkingConfig(model, thinkingLevel);
             const response = await fetch(
                 `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
                 {

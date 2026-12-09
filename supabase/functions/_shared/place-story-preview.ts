@@ -4,12 +4,27 @@
 // `docs/contracts/places-cms.md` (workspace). Import-free, so the CMS tests run it under
 // Node; the `index.ts` files hold the network and the database.
 //
-// BR-B2B-051 item 4: text by Gemini 2.5 Flash-Lite from the submission's own answers, no
-// search; voice by Google Cloud TTS, Standard tier, pt-BR only. BR-B2B-053 item 5: no offer is
-// ever narrated, so `offer_*` is outside the allowlist below.
+// BR-B2B-051 item 4: text by Gemini from the submission's own answers, no search; voice by
+// Google Cloud TTS, Standard tier, pt-BR only. BR-B2B-053 item 5: no offer is ever narrated, so
+// `offer_*` is outside the allowlist below.
 
-/** The one model, pinned: the price below is this model's. */
-export const PLACE_STORY_MODEL = 'gemini-2.5-flash-lite';
+/**
+ * The model of the place story (#1508), first rung of `PLACE_STORY_MODELS`. The card asked for
+ * `gemini-2.5-flash`, but Google shut that model down on 2026-12-01 and routes its calls to
+ * `gemini-3.5-flash-lite` (deprecations page, checked on 2026-12-09; a call to the old name
+ * answers `modelVersion: gemini-3.5-flash-lite`). The name that answers is the one pinned, so the
+ * `model` column of `partner.place_generations` says what ran.
+ */
+export const PLACE_STORY_MODEL = 'gemini-3.5-flash-lite';
+/** Second rung: Google lists no shutdown for it. Takes over when the first answers an error, no text or a cut. */
+export const PLACE_STORY_FALLBACK_MODEL = 'gemini-2.5-flash-lite';
+/** The ladder `runGeminiPromptWithUsage` walks, in order; the answer reports the rung that wrote it. */
+export const PLACE_STORY_MODELS: readonly string[] = [PLACE_STORY_MODEL, PLACE_STORY_FALLBACK_MODEL];
+/**
+ * The check before the audio keeps the model it was written for (#1506), alone: its answer is one JSON line inside
+ * `PLACE_STORY_CHECK_MAX_OUTPUT_TOKENS`, and a thinking model spends that budget before it answers.
+ */
+export const PLACE_STORY_CHECK_MODEL = 'gemini-2.5-flash-lite';
 export const PLACE_STORY_PROMPT_VERSION = 'place-story-preview-v2';
 
 /** Standard voice, MALE. Confirmed on Google's voice list on 2026-10-04 (A and C are FEMALE). */
@@ -28,23 +43,38 @@ export const PLACE_STORY_MAX_WORDS = 80;
 export const PLACE_STORY_MAX_OUTPUT_TOKENS = 400;
 
 /**
- * Unit prices in micro-USD, from Google's official pricing pages, checked on 2026-10-04:
- *  · Gemini 2.5 Flash-Lite, paid tier: US$ 0.10 / 1M input tokens, US$ 0.40 / 1M output tokens;
- *  · Cloud TTS Standard voices: US$ 4 / 1M characters (SSML tags count), after 4M free a month.
- * The free tier is ignored on purpose: the column is the marginal cost of one preview.
+ * Unit prices in micro-USD per token, Standard paid tier, from Google's official Gemini API
+ * pricing page (aistudio.google.com/docs/pricing), checked on 2026-12-09. Output includes the
+ * thinking tokens, which `runGeminiPromptWithUsage` adds to `output_tokens`.
+ *  · Gemini 3.5 Flash-Lite: US$ 0.30 / 1M input tokens, US$ 2.50 / 1M output tokens;
+ *  · Gemini 2.5 Flash-Lite: US$ 0.10 / 1M input tokens, US$ 0.40 / 1M output tokens.
+ * Cloud TTS Standard voices: US$ 4 / 1M characters (SSML tags count), after 4M free a month,
+ * checked on 2026-10-04. The free tier is ignored on purpose: the column is the marginal cost.
  */
-export const GEMINI_INPUT_MICROS_PER_TOKEN = 0.1;
-export const GEMINI_OUTPUT_MICROS_PER_TOKEN = 0.4;
+export const GEMINI_MICROS_PER_TOKEN: Readonly<Record<string, { input: number; output: number }>> = {
+  'gemini-3.5-flash-lite': { input: 0.3, output: 2.5 },
+  'gemini-2.5-flash-lite': { input: 0.1, output: 0.4 },
+};
 export const TTS_STANDARD_MICROS_PER_CHARACTER = 4;
 
+/**
+ * The Gemini part of a cost, in micro-USD, not rounded. A model missing from the table is priced
+ * as `PLACE_STORY_MODEL`, the dearest in it: the column may overstate a cost, never hide one.
+ */
+export function geminiCostMicros(model: string | undefined, inputTokens: number, outputTokens: number): number {
+  const known = model ? GEMINI_MICROS_PER_TOKEN[model] : undefined;
+  const price = known ?? GEMINI_MICROS_PER_TOKEN[PLACE_STORY_MODEL];
+  return inputTokens * price.input + outputTokens * price.output;
+}
+
+/** Cost of one preview of the old single-step function, which calls `PLACE_STORY_MODEL` alone. */
 export function placeStoryCostMicros(usage: {
   inputTokens: number;
   outputTokens: number;
   ttsCharacters: number;
 }): number {
   return Math.ceil(
-    usage.inputTokens * GEMINI_INPUT_MICROS_PER_TOKEN +
-      usage.outputTokens * GEMINI_OUTPUT_MICROS_PER_TOKEN +
+    geminiCostMicros(PLACE_STORY_MODEL, usage.inputTokens, usage.outputTokens) +
       usage.ttsCharacters * TTS_STANDARD_MICROS_PER_CHARACTER,
   );
 }

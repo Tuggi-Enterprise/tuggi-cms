@@ -22,10 +22,13 @@ import {
   PLACE_STORY_AUDIO_GENDER,
   PLACE_STORY_AUDIO_LANGUAGE,
   PLACE_STORY_CHECK_MAX_OUTPUT_TOKENS,
+  PLACE_STORY_CHECK_MODEL,
   PLACE_STORY_CHECK_PROMPT_VERSION,
-  PLACE_STORY_MAX_OUTPUT_TOKENS,
   PLACE_STORY_MODEL,
+  PLACE_STORY_MODELS,
+  PLACE_STORY_TEXT_MAX_OUTPUT_TOKENS,
   PLACE_STORY_TEXT_PROMPT_VERSION,
+  PLACE_STORY_TEXT_THINKING,
   storyAudioCostMicros,
   storyTextCostMicros,
   storyTextObjection,
@@ -77,7 +80,8 @@ export interface StoryDb {
 
 export interface GeminiResult {
   text: string;
-  usage?: { input_tokens?: number; output_tokens?: number } | null;
+  /** `model` is the rung of the ladder that answered: the `model` column and the price follow it. */
+  usage?: { input_tokens?: number; output_tokens?: number; model?: string } | null;
 }
 
 export interface SpeechResult {
@@ -96,6 +100,7 @@ export interface StoryDeps {
     maxOutputTokens: number,
     temperature: number,
     models: readonly string[],
+    thinkingLevel?: 'minimal' | 'low',
   ): Promise<GeminiResult>;
   /**
    * `synthesizeSpeech` of `_shared/ttsGenerator.ts`, called with four arguments and NO options: the request the
@@ -191,11 +196,20 @@ export async function handleStoryText(deps: StoryDeps, req: Request): Promise<Re
   if (!prompt) return giveBack();
 
   let text: string | null;
+  let model = PLACE_STORY_MODEL;
   let inputTokens = 0;
   let outputTokens = 0;
   try {
-    const result = await deps.runGemini(prompt, deps.keys.gemini, PLACE_STORY_MAX_OUTPUT_TOKENS, TEXT_TEMPERATURE, [PLACE_STORY_MODEL]);
+    const result = await deps.runGemini(
+      prompt,
+      deps.keys.gemini,
+      PLACE_STORY_TEXT_MAX_OUTPUT_TOKENS,
+      TEXT_TEMPERATURE,
+      PLACE_STORY_MODELS,
+      PLACE_STORY_TEXT_THINKING,
+    );
     text = fitStoryText(result.text);
+    model = result.usage?.model ?? PLACE_STORY_MODEL;
     inputTokens = result.usage?.input_tokens ?? 0;
     outputTokens = result.usage?.output_tokens ?? 0;
   } catch (e) {
@@ -209,11 +223,11 @@ export async function handleStoryText(deps: StoryDeps, req: Request): Promise<Re
     .update({
       output_text: text,
       completed_at: deps.now().toISOString(),
-      model: PLACE_STORY_MODEL,
+      model,
       prompt_version: PLACE_STORY_TEXT_PROMPT_VERSION,
       input_tokens: inputTokens,
       output_tokens: outputTokens,
-      cost_usd_micros: storyTextCostMicros({ inputTokens, outputTokens }),
+      cost_usd_micros: storyTextCostMicros({ model, inputTokens, outputTokens }),
     })
     .eq('id', row.id)
     .is('output_text', null)
@@ -286,7 +300,7 @@ export async function handleStoryAudio(deps: StoryDeps, req: Request): Promise<R
       deps.keys.gemini,
       PLACE_STORY_CHECK_MAX_OUTPUT_TOKENS,
       0,
-      [PLACE_STORY_MODEL],
+      [PLACE_STORY_CHECK_MODEL],
     );
     inputTokens = check.usage?.input_tokens ?? 0;
     outputTokens = check.usage?.output_tokens ?? 0;
@@ -319,12 +333,12 @@ export async function handleStoryAudio(deps: StoryDeps, req: Request): Promise<R
       output_text: text,
       audio_path: path,
       completed_at: deps.now().toISOString(),
-      model: `${PLACE_STORY_MODEL}+${speech.voice.name}`,
+      model: `${PLACE_STORY_CHECK_MODEL}+${speech.voice.name}`,
       prompt_version: PLACE_STORY_CHECK_PROMPT_VERSION,
       input_tokens: inputTokens,
       output_tokens: outputTokens,
       tts_characters: ttsCharacters,
-      cost_usd_micros: storyAudioCostMicros({ inputTokens, outputTokens, ttsCharacters }),
+      cost_usd_micros: storyAudioCostMicros({ model: PLACE_STORY_CHECK_MODEL, inputTokens, outputTokens, ttsCharacters }),
     })
     .eq('id', row.id)
     .is('output_text', null)

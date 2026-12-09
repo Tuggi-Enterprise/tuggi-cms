@@ -46,6 +46,8 @@ interface World {
   updates: Update[]
   geminiCalls: unknown[][]
   geminiAnswers: (string | Error)[]
+  /** The rung of the ladder that answered, as `runGeminiPromptWithUsage` reports it; absent = not reported. */
+  geminiModel?: string
   ttsCalls: unknown[][]
   ttsFails: boolean
   uploads: string[]
@@ -120,7 +122,7 @@ function deps(w: World, secretOk = true) {
       w.geminiCalls.push(args)
       const next = w.geminiAnswers.shift()
       if (next === undefined || next instanceof Error) throw next ?? new Error('no answer')
-      return { text: next, usage: { input_tokens: 400, output_tokens: 8 } }
+      return { text: next, usage: { input_tokens: 400, output_tokens: 8, ...(w.geminiModel ? { model: w.geminiModel } : {}) } }
     },
     synthesizeSpeech: async (...args: unknown[]) => {
       w.ttsCalls.push(args)
@@ -193,22 +195,39 @@ for (const handler of ['handleStoryText', 'handleStoryAudio']) {
 
 // ── places-story-text ─────────────────────────────────────────────────────────────────────────────────────────────
 
-test('BR-B2B-051 item 1.a · the text: Gemini Flash-Lite with the box text in the prompt, written once with its cost, answered as text', async () => {
-  const w = world({ row: textRow({ input_text: 'Texto que o dono escreveu.' }), geminiAnswers: [STORY] })
+test('BR-B2B-051 item 1.a #1508 · the text: the model ladder with the box text in the prompt, written once with its cost, answered as text', async () => {
+  const w = world({ row: textRow({ input_text: 'Texto que o dono escreveu.' }), geminiAnswers: [STORY], geminiModel: 'gemini-3.5-flash-lite' })
   const r = await call('handleStoryText', w)
   assert.deepEqual(r, { status: 200, body: { text: STORY } })
-  const [prompt, , maxTokens, temperature, models] = w.geminiCalls[0] as [string, string, number, number, string[]]
+  const [prompt, , maxTokens, temperature, models, thinking] = w.geminiCalls[0] as [string, string, number, number, string[], string]
   assert.match(prompt, /<texto_atual>Texto que o dono escreveu\.<\/texto_atual>/)
-  assert.equal(maxTokens, 400)
+  assert.equal(maxTokens, 1024)
   assert.equal(temperature, 0.7)
-  assert.deepEqual(models, ['gemini-2.5-flash-lite'])
+  assert.deepEqual(models, ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'])
+  assert.equal(thinking, 'minimal')
   const [write] = finalWrites(w)
   assert.equal(write.values.output_text, STORY)
-  assert.equal(write.values.prompt_version, 'place-story-text-v1')
-  assert.equal(write.values.model, 'gemini-2.5-flash-lite')
-  assert.equal(write.values.cost_usd_micros, Math.ceil(400 * 0.1 + 8 * 0.4))
+  assert.equal(write.values.prompt_version, 'place-story-text-v2')
+  assert.equal(write.values.model, 'gemini-3.5-flash-lite')
+  assert.equal(write.values.cost_usd_micros, Math.ceil(400 * 0.3 + 8 * 2.5))
   assert.deepEqual(write.filters.filter((f) => f[0] === 'is'), [['is', 'output_text', null]])
   assert.equal(w.ttsCalls.length, 0)
+})
+
+test('#1508 · the text: when the reserve model answered, the row says so and is priced on it', async () => {
+  const w = world({ row: textRow(), geminiAnswers: [STORY], geminiModel: 'gemini-2.5-flash-lite' })
+  assert.equal((await call('handleStoryText', w)).status, 200)
+  const [write] = finalWrites(w)
+  assert.equal(write.values.model, 'gemini-2.5-flash-lite')
+  assert.equal(write.values.cost_usd_micros, Math.ceil(400 * 0.1 + 8 * 0.4))
+})
+
+test('#1508 · the text: an answer that does not report its model is recorded and priced as the first rung', async () => {
+  const w = world({ row: textRow(), geminiAnswers: [STORY] })
+  assert.equal((await call('handleStoryText', w)).status, 200)
+  const [write] = finalWrites(w)
+  assert.equal(write.values.model, 'gemini-3.5-flash-lite')
+  assert.equal(write.values.cost_usd_micros, Math.ceil(400 * 0.3 + 8 * 2.5))
 })
 
 test('BR-B2B-051 item 6 · the text: a provider failure writes nothing, gives the claim back and answers 502 (the retry takes the same id)', async () => {
@@ -243,6 +262,7 @@ test('BR-B2B-051 items 1.b and 4.b · the audio: checked, spoken with the master
     body: { audio_url: `https://signed.example/${SID}/${GEN}.mp3`, expires_in: 3600, mime: 'audio/mpeg', reused: false },
   })
   assert.equal(w.geminiCalls[0][3], 0, 'the check runs at temperature 0')
+  assert.deepEqual(w.geminiCalls[0][4], ['gemini-2.5-flash-lite'], 'the check keeps its own model (#1508)')
   assert.equal(w.ttsCalls.length, 1)
   assert.deepEqual(w.ttsCalls[0], [STORY, 'pt-br', 'male', 't'])
   assert.deepEqual(w.uploads, [`${SID}/${GEN}.mp3`])
