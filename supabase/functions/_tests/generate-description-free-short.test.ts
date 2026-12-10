@@ -328,6 +328,53 @@ Deno.test('BR-CONTEUDO-011 item 4: a single-version POI with no text anywhere is
   assertEquals(response.status, 404);
   assertEquals(searches(), 0);
   assertEquals(paidCalls(), 0);
+  assertEquals(slotCalls, 0, 'nothing produced, so no slot of the day (contract section 7)');
+  assertEquals(scenario.writes.filter((w) => w.table === 'attraction_descriptions').length, 0, 'no lock row either');
+});
+
+// ── A POI without a row (#1378 security review) ─────────────────────────────────────────────────
+
+const FREE_BATCH = { requests: [{ poi_id: POI_ID }], language: 'pt-br', device_language: 'pt-BR', accepts_variant: true, origin: 'guide' };
+
+for (const [label, breakRead] of [
+  ['a poi_id that does not exist', () => {
+    scenario.tableErrors.attractions = (chain: string[]) => (chain.includes('single') ? { code: 'PGRST116' } : null);
+    scenario.tables.attractions = (chain: string[]) => (chain.includes('in') ? [] : null);
+  }],
+  ['a read of core.attractions that fails', () => {
+    scenario.tableErrors.attractions = () => ({ code: '57014' });
+  }],
+] as const) {
+  Deno.test(`BR-CONTEUDO-010: ${label} answers content_unavailable to the free account, with no slot and no paid call (single)`, async () => {
+    arrange({ longs: [], facts: null });
+    breakRead();
+    suppliers();
+    const response = await handler(request(FREE_BODY));
+    assertEquals(response.status, 404);
+    assertEquals((await response.json()).error, 'content_unavailable');
+    assertEquals([slotCalls, searches(), paidCalls(), shortWrites().length], [0, 0, 0, 0]);
+  });
+
+  Deno.test(`BR-CONTEUDO-010: ${label} answers content_unavailable to the free account, with no slot and no paid call (batch)`, async () => {
+    arrange({ longs: [], facts: null });
+    breakRead();
+    suppliers();
+    const response = await handler(request(FREE_BATCH));
+    assertEquals(response.status, 200);
+    const { batch_results } = await response.json();
+    assertEquals([batch_results[0].status, batch_results[0].error], ['error', 'content_unavailable']);
+    assertEquals([slotCalls, searches(), paidCalls(), shortWrites().length], [0, 0, 0, 0]);
+  });
+}
+
+Deno.test('BR-CONTEUDO-011 item 4: a partner place whose row could not be read is not taken for a two-version POI', async () => {
+  // The place exists, but the read fails: it is never seen as single-version, so no short may be produced for it.
+  arrange({ poi: { id: POI_ID, name: 'Bar', partner_client_id: 'c1', entity_kind: 'place' }, longs: [], facts: null });
+  scenario.tableErrors.attractions = () => ({ code: '57014' });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 404);
+  assertEquals([slotCalls, paidCalls(), shortWrites().length], [0, 0, 0]);
 });
 
 Deno.test('BR-MONETIZACAO-093: with poi_audience on, premium_only without sponsorship answers variant null for the free account', async () => {

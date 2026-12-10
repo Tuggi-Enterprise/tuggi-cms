@@ -365,6 +365,35 @@ async function answerFromImportedOriginal(
     return { ...visible, audio_url: audioUrl, status: "generated" };
 }
 
+/**
+ * What the other rows of a POI offer to reuse for `language`. `source`: a translation source in another language, the
+ * original first (#1336, an approved suggestion), then pt-br; for a linked event it must have been composed with the
+ * SAME host (BR-EVENTO-002 item 2), and the choice lives in `_shared/venueComposition.ts` with its tests. `sameName`:
+ * the name of a creator place in the other voice of the same language, which only needs the TTS (#1337); a
+ * translation source must be another language, so without it the other voice would be mute. A failed read offers
+ * nothing, which the caller treats as no source.
+ */
+async function readReuseSource(
+    poiId: string,
+    language: string,
+    venueId: string | null,
+    nameOnlyPlace: boolean,
+    // deno-lint-ignore no-explicit-any
+): Promise<{ source: any; sameName: any }> {
+    const { data: candidates } = await supabaseAdmin.schema("core")
+        .from("attraction_descriptions")
+        .select("description, facts_pack_json, language, generation_meta, is_original, generation_kind")
+        .eq("attraction_id", poiId)
+        .neq("description", "[PROCESSING]") // Ignore locks
+        .limit(10);
+    if (!candidates?.length) return { source: null, sameName: undefined };
+    return {
+        source: selectTranslationSource(candidates, language, venueId),
+        // deno-lint-ignore no-explicit-any
+        sameName: nameOnlyPlace ? candidates.find((c: any) => c.language === language) : undefined,
+    };
+}
+
 async function processPOIItem(
     poi_id: string,
     language: string,
@@ -662,6 +691,19 @@ async function processPOIItem(
     }
     mark("lookup");
 
+    // #1378, BR-CONTEUDO-011 item 4 (docs/contracts/edge-functions.md section 7): the free account on a single-version
+    // POI with no text to voice or translate gets nothing, spends nothing and takes no slot, so it is answered before
+    // the claim. An imported text in another language and a stored text both always give a result below. The same
+    // check after the lock stays, for a source that disappears in between.
+    if (reuseOnly && !imported && !cachedForAudioOnly) {
+        const { source, sameName } = await readReuseSource(poi_id, language, venueId, nameOnlyPlace);
+        if (!source && !sameName) {
+            console.log(`${LOG_PREFIX} Single-version POI for the free account with no text in any language: nothing produced.`);
+            logTiming("unavailable");
+            throw new GenerationFailure(GenerationFailureCode.CONTENT_UNAVAILABLE, "single_version_without_text");
+        }
+    }
+
     // Nothing above spent anything and every hit has returned: from the lock on, this pass produces.
     await sampleGuard?.claim();
 
@@ -763,72 +805,54 @@ async function processPOIItem(
                 source_description_hash: imported.description_hash,
             };
         } else if (!force && !result) {
-            const { data: candidates } = await supabaseAdmin.schema("core")
-                .from("attraction_descriptions")
-                .select("description, facts_pack_json, language, generation_meta, is_original, generation_kind")
-                .eq("attraction_id", poi_id)
-                .neq("description", "[PROCESSING]") // Ignore locks
-                .limit(10);
+            const { source, sameName } = await readReuseSource(poi_id, language, venueId, nameOnlyPlace);
 
-            if (candidates && candidates.length > 0) {
-                // Find a source that is different from our target language: the original
-                // first (#1336, an approved suggestion), then pt-br. Para evento vinculado, a fonte precisa ter sido
-                // composta com o MESMO anfitrião (BR-EVENTO-002 item 2) — a escolha
-                // inteira mora em _shared/venueComposition.ts, com os testes.
-                // Sem fonte utilizável, cai na geração fresca abaixo, que compõe.
-                const source = selectTranslationSource(candidates, language, venueId);
-                // #1337: the name of a creator place in the other voice of the same language is the same name,
-                // and only needs the TTS. A translation source must be another language, so without this the
-                // other voice would reach the refusal below and the place would be mute in it.
-                const sameName = nameOnlyPlace ? candidates.find((c) => c.language === language) : undefined;
-
-                if (sameName) {
-                    console.log(`${LOG_PREFIX} Creator place: reusing its ${language} name in the other voice, TTS only.`);
-                    result = { description: sameName.description, facts_pack_json: sameName.facts_pack_json };
-                    generationMeta = { kind: "tts_only", grounded: null };
-                } else if (source) {
-                    // #1340: the translation of a partner's name row is still the name row (see `isNameOnlyRow`).
-                    if (isNameOnlyRow(source.generation_meta)) {
-                        nameOnlySource ??= source.generation_meta as { origin?: unknown };
-                    }
-                    console.log(
-                        `${LOG_PREFIX} Translating from existing ${source.language} to ${language}...`,
-                    );
-                    paying();
-                    const { text: translated, usage: tUsage } = await translateWithGeminiWithUsage(
-                        source.description,
-                        language,
-                        GEMINI_API_KEY,
-                    );
-                    result = {
-                        description: translated,
-                        facts_pack_json: source.facts_pack_json,
-                    };
-                    if (tUsage) {
-                        callUsage = { ...tUsage, kind: "translation" };
-                    }
-                    // Trilha: traduzido de outro idioma (grounding herdado do master).
-                    // A marca do anfitrião também é herdada: a fonte só chegou aqui
-                    // por ter sido composta com ele, e o texto traduzido carrega o
-                    // POI junto — sem isto, o idioma novo seria regerado a cada
-                    // disparo por parecer não-composto (BR-EVENTO-002 item 2).
-                    generationMeta = {
-                        kind: "translation",
-                        source_language: source.language,
-                        grounded: null,
-                        // #1336: a translation of an author's text has no facts; this mark is what
-                        // makes it a cache hit next time instead of a paid translation per play.
-                        ...(source.generation_kind === AUTHOR_TEXT_KIND ? { source_kind: AUTHOR_TEXT_KIND } : {}),
-                        ...(venueId
-                            ? venueCompositionMeta(
-                                venueId,
-                                (source.generation_meta as { venue_facts_language?: string | null })
-                                    ?.venue_facts_language ?? null,
-                                true,
-                            )
-                            : {}),
-                    };
+            if (sameName) {
+                console.log(`${LOG_PREFIX} Creator place: reusing its ${language} name in the other voice, TTS only.`);
+                result = { description: sameName.description, facts_pack_json: sameName.facts_pack_json };
+                generationMeta = { kind: "tts_only", grounded: null };
+            } else if (source) {
+                // #1340: the translation of a partner's name row is still the name row (see `isNameOnlyRow`).
+                if (isNameOnlyRow(source.generation_meta)) {
+                    nameOnlySource ??= source.generation_meta as { origin?: unknown };
                 }
+                console.log(
+                    `${LOG_PREFIX} Translating from existing ${source.language} to ${language}...`,
+                );
+                paying();
+                const { text: translated, usage: tUsage } = await translateWithGeminiWithUsage(
+                    source.description,
+                    language,
+                    GEMINI_API_KEY,
+                );
+                result = {
+                    description: translated,
+                    facts_pack_json: source.facts_pack_json,
+                };
+                if (tUsage) {
+                    callUsage = { ...tUsage, kind: "translation" };
+                }
+                // Trilha: traduzido de outro idioma (grounding herdado do master).
+                // A marca do anfitrião também é herdada: a fonte só chegou aqui
+                // por ter sido composta com ele, e o texto traduzido carrega o
+                // POI junto — sem isto, o idioma novo seria regerado a cada
+                // disparo por parecer não-composto (BR-EVENTO-002 item 2).
+                generationMeta = {
+                    kind: "translation",
+                    source_language: source.language,
+                    grounded: null,
+                    // #1336: a translation of an author's text has no facts; this mark is what
+                    // makes it a cache hit next time instead of a paid translation per play.
+                    ...(source.generation_kind === AUTHOR_TEXT_KIND ? { source_kind: AUTHOR_TEXT_KIND } : {}),
+                    ...(venueId
+                        ? venueCompositionMeta(
+                            venueId,
+                            (source.generation_meta as { venue_facts_language?: string | null })
+                                ?.venue_facts_language ?? null,
+                            true,
+                        )
+                        : {}),
+                };
             }
         } else if (force) {
             console.log(`${LOG_PREFIX} Force flag detected. Skipping translation and generating fresh.`);
@@ -1599,7 +1623,15 @@ serve(async (req) => {
             item: { language: string; gender: "male" | "female"; withVoice: boolean; force?: boolean; audioDuration?: number; rawContext?: string; partnerInput?: PartnerPackInput },
         ): Promise<Record<string, unknown>> => {
             if (freeShort) {
-                const audience = contentConfig?.poi_audience ? await audienceOf(poiId) : null;
+                // #1378 security review: a POI without a row (an id that does not exist, or a read of core.attractions
+                // that failed) is answered before any slot or paid call. Nothing could be kept for it (the tables
+                // point at core.attractions), so producing would pay the search again on every request; and a row
+                // that was not read cannot tell a partner's place from a two-version POI.
+                if (!poiData?.id) {
+                    console.log(`[Gen-Desc::${poiId}] free account on a POI without a readable row: nothing served`);
+                    throw new GenerationFailure(GenerationFailureCode.CONTENT_UNAVAILABLE, "poi_not_found");
+                }
+                const audience =contentConfig?.poi_audience ? await audienceOf(poiId) : null;
                 const outcome = audience ? freeOutcomeOf(audience.audience, audience.freeHears, true) : "short";
                 if (outcome === "premium_only") {
                     console.log(`[Gen-Desc::${poiId}] premium_only POI for the free account (BR-MONETIZACAO-093): nothing served`);
@@ -1666,7 +1698,7 @@ serve(async (req) => {
             const poiIds = Array.from(
                 new Set(targetRequests.map((r) => r.poi_id)),
             );
-            const { data: poiInfos } = await supabaseAdmin.schema("core")
+            const { data: poiInfos, error: poiReadError } = await supabaseAdmin.schema("core")
                 .from("attractions")
                 // ✅ entity_kind + extensões 1:1 — core.attractions guarda POI,
                 // evento e local na mesma tabela, e o prompt precisa saber qual é
@@ -1675,6 +1707,9 @@ serve(async (req) => {
                 // `audience` and `source_annotation_id` decide the variant of the free account (#1378).
                 .select(ATTRACTION_COLUMNS)
                 .in("id", poiIds);
+            if (poiReadError) {
+                console.error(`[Generate-Description] batch read of core.attractions failed (${poiReadError.code ?? "unknown"})`);
+            }
 
             // 3. Process Sequentially (or chunked)
             // Sequential is safer for rate limits and order priority
@@ -1745,13 +1780,17 @@ serve(async (req) => {
             const gender = manual.gender || "male";
 
             // Fetch POI Data
-            const { data: poiData } = await supabaseAdmin.schema("core")
+            const { data: poiData, error: poiReadError } = await supabaseAdmin.schema("core")
                 .from("attractions")
                 // ✅ ver o comentário no caminho de batch: o prompt ramifica por
                 // entity_kind (poi | event | place).
                 .select(ATTRACTION_COLUMNS)
                 .eq("id", manual.poi_id)
                 .single();
+            if (poiReadError) {
+                // `.single()` also answers this way for an id that does not exist (no row).
+                console.error(`[Gen-Desc::${manual.poi_id}] read of core.attractions failed (${poiReadError.code ?? "unknown"})`);
+            }
 
             let result;
             try {

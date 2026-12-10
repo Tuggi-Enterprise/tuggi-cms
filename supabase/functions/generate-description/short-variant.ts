@@ -268,7 +268,13 @@ function pickLong(longs: LongRow[], language: string): LongRow | undefined {
  */
 export async function serveOrProduceShort(deps: ShortDeps, req: ShortRequest): Promise<ShortAnswer> {
     const log = `[Gen-Desc::${req.poiId}][short]`;
-    const poiName = typeof req.poi?.name === "string" && req.poi.name ? req.poi.name : "Unknown Point";
+    // #1378 security review: no row of `core.attractions` means nothing exists to serve and nothing produced could be
+    // kept (the shorts and the facts point at that table), so step 5 would pay its search again on every request.
+    if (!req.poi?.id) {
+        console.log(`${log} no readable row of the POI: nothing served or produced`);
+        throw unavailable("poi_not_found");
+    }
+    const poiName = typeof req.poi.name === "string" && req.poi.name ? req.poi.name : "Unknown Point";
 
     let shorts = await readShorts(deps, req.poiId);
     const longs = await readLongs(deps, req.poiId);
