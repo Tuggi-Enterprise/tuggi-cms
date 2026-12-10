@@ -269,7 +269,7 @@ export const parseNarrationOutput = (rawText: string): ParsedNarration | null =>
     };
 };
 
-interface MasterPackResult {
+export interface MasterPackResult {
     description: string;
     facts_pack_json: any;
     usage: GeminiUsage | null;
@@ -302,6 +302,12 @@ interface MasterPackResult {
     /** Latência por etapa, em ms. Quem consome é o orquestrador, que soma TTS e gravação e emite
      *  uma linha só — sem isto, "a geração está lenta" não tem onde ser medida. */
     timings?: MasterPackTimings;
+    /** #1404: the facts came from `core.attraction_grounding_facts` and the search did not run. */
+    factsReused?: boolean;
+    /** #1404: the raw facts the writing read (`null` in SAFE MODE). */
+    facts?: string | null;
+    /** #1404: `generation_meta.prompt_version` of the writing. */
+    promptVersion?: string;
 }
 
 export interface MasterPackTimings {
@@ -442,49 +448,25 @@ export type EntityContext = {
 export const RETRIEVAL_MODELS: readonly string[] = ['gemini-3.8-flash', 'gemini-3.6-flash'];
 export const COMPOSE_MODELS: readonly string[] = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 
-export const generateMasterPack = async (
-    poiName: string,
-    // #654 — cidade + estado + país do POI, já montado pelo chamador (não é só a cidade,
-    // apesar do que o nome antigo `city` dizia). É o que faz a busca do passo 1 achar ESTE
-    // "Fonte da Juventude" e não um homônimo a mil quilômetros. Pode vir só com a cidade,
-    // ou com "an unknown location" quando não há nada.
-    locationContext: string,
-    rawContext: string,
-    language: string,
-    apiKey: string,
-    poiData: any = {},
-    audioDuration: number = 25,
-    memberPois: any[] = [],
-    referenceLinks: string[] = [], // Links de referência do CMS (Wikipedia, sites oficiais, etc.)
-    entity: EntityContext = { kind: 'poi' }
-): Promise<MasterPackResult> => {
+/**
+ * #1404, BR-CONTEUDO-011 item 3: the search (grounding) is fixed on the target of the long and never learns the tier
+ * nor the length a request asked for. 25 s is the length the app has always asked for (it sends no `audio_duration`),
+ * so the search prompt every app request sends today is the one it sent before the split.
+ */
+export const FULL_AUDIO_SECONDS = 25;
 
-    const audioTarget = `${audioDuration}s`;
-    // Chars per second of speech vary a lot by script — see `charsPerSecondFor`, which the
-    // partner generator shares.
-    const maxChars = Math.floor(audioDuration * charsPerSecondFor(language));
-    const langName = getLanguageName(language);
+/** Recorded in `generation_meta.prompt_version` by every row the compose of the long writes (#1404). */
+export const FULL_PROMPT_VERSION = 'full-1404';
 
-    const isComplex = memberPois && memberPois.length > 0;
-    const membersSummary = isComplex
-        ? memberPois.map(p => `- ${p.name} (${p.category || p.type || 'highlight'})`).join('\n')
-        : '';
-    const hasReferenceLinks = referenceLinks && referenceLinks.length > 0;
+interface EntityFrame {
+    isEvent: boolean;
+    isPlace: boolean;
+    venue: { name: string; facts?: string | null } | null;
+    eventWhen: string | null;
+}
 
-    const attempts: string[] = [];
-    let step1Usage: GeminiUsage | null = null;
-    let step2Usage: GeminiUsage | null = null;
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // PASSO 1 — BUSCAR (grounded). Framing de LOOKUP força a busca de verdade.
-    // ─────────────────────────────────────────────────────────────────────────
-    // Lista de compras EXPANDIDA: além de datas, busca personagem/conflito/sensorial/
-    // por-que-importa/curiosidade/lenda — a matéria-prima de uma HISTÓRIA, não de um
-    // almanaque. Continua 100% grounded (só o que as fontes dizem). Bullets etiquetados
-    // por tipo p/ o compose escolher o melhor fio.
-    // ── Ramos por tipo de entidade ────────────────────────────────────────────
-    // #653 — POI e local passaram a aceitar material do entorno, sempre etiquetado [area].
-    // Evento não: o ramo dele continua palavra por palavra como era.
+/** What both stages read about the kind of entity. One place, so the search and the compose never disagree on it. */
+const frameOf = (entity: EntityContext): EntityFrame => {
     const isEvent = entity.kind === 'event';
     const isPlace = entity.kind === 'place';
     // Evento COM POI anfitrião. Gate de tudo que é do cenário 1 — nulo para POI,
@@ -503,6 +485,82 @@ export const generateMasterPack = async (
     const eventWhen = eventStart
         ? (eventEnd && eventEnd !== eventStart ? `${eventStart} to ${eventEnd}` : eventStart)
         : null;
+    return { isEvent, isPlace, venue, eventWhen };
+};
+
+/** One source the search returned (`groundingChunks[].web`), kept with the facts. */
+export interface GroundingSource {
+    uri: string | null;
+    title: string | null;
+}
+
+const sourcesOf = (gm: any): GroundingSource[] =>
+    (Array.isArray(gm?.groundingChunks) ? gm.groundingChunks : []).map((c: any) => ({
+        uri: typeof c?.web?.uri === 'string' ? c.web.uri : null,
+        title: typeof c?.web?.title === 'string' ? c.web.title : null,
+    }));
+
+/** The facts of a POI as `core.attraction_grounding_facts` keeps them (#1377, #1404). */
+export interface StoredGroundingFacts {
+    facts_text: string;
+    sources?: unknown;
+}
+
+/** What the search stage hands back. `facts` is null when nothing usable came out (SAFE MODE). */
+export interface RetrievalResult {
+    facts: string | null;
+    sources: GroundingSource[];
+    sourceCount: number;
+    grounded: boolean;
+    factScope?: FactScope;
+    searchQueryCount: number;
+    usage: GeminiUsage | null;
+    modelUsed: string;
+    modelVersion: string | null;
+    via: GeminiVia | null;
+    timings: { model: string; ms: number; verdict: string }[];
+    attempts: string[];
+}
+
+/**
+ * STAGE 1, THE SEARCH (#1404). Runs the grounded lookup and returns the raw bullet list. It writes nothing: the
+ * caller keeps the facts (`core.attraction_grounding_facts`), because the database is the caller's, and a search
+ * that is paid for once must not be paid for again by the next variant or language.
+ *
+ * O google_search do Gemini é DISCRICIONÁRIO e não dispara num prompt de "escreva uma narração" (o modelo responde
+ * de memória → alucina/confunde). Por isso a busca é um prompt de LOOKUP factual, separado da escrita.
+ */
+export const retrieveGroundingFacts = async (
+    poiName: string,
+    // #654 — cidade + estado + país do POI, já montado pelo chamador.
+    locationContext: string,
+    rawContext: string,
+    apiKey: string,
+    memberPois: any[] = [],
+    referenceLinks: string[] = [],
+    entity: EntityContext = { kind: 'poi' },
+): Promise<RetrievalResult> => {
+    const audioTarget = `${FULL_AUDIO_SECONDS}s`;
+    const isComplex = memberPois && memberPois.length > 0;
+    const membersSummary = isComplex
+        ? memberPois.map(p => `- ${p.name} (${p.category || p.type || 'highlight'})`).join('\n')
+        : '';
+    const hasReferenceLinks = referenceLinks && referenceLinks.length > 0;
+    const attempts: string[] = [];
+    let step1Usage: GeminiUsage | null = null;
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // PASSO 1 — BUSCAR (grounded). Framing de LOOKUP força a busca de verdade.
+    // ─────────────────────────────────────────────────────────────────────────
+    // Lista de compras EXPANDIDA: além de datas, busca personagem/conflito/sensorial/
+    // por-que-importa/curiosidade/lenda — a matéria-prima de uma HISTÓRIA, não de um
+    // almanaque. Continua 100% grounded (só o que as fontes dizem). Bullets etiquetados
+    // por tipo p/ o compose escolher o melhor fio.
+    // ── Ramos por tipo de entidade ────────────────────────────────────────────
+    // #653 — POI e local passaram a aceitar material do entorno, sempre etiquetado [area].
+    // Evento não: o ramo dele continua palavra por palavra como era.
+    const { isEvent, isPlace, eventWhen } = frameOf(entity);
+
 
     // #654 — o lugar é `in`, não `near`: `locationContext` é a cidade DO PRÓPRIO POI
     // (`attractions.city`, com fallback para `osm_tags["addr:city"]`), não a cidade mais
@@ -581,6 +639,7 @@ export const generateMasterPack = async (
             : `NONE is the last resort, not the safe answer: two honest [area] bullets are worth more than NONE. Reply with exactly NONE only if the sources give you nothing usable at all — nothing about this place AND nothing about its street, neighbourhood, town or kind. Never fill the gap by inventing or by guessing what a place like this "probably" is.`,
     ].filter(Boolean).join('\n');
 
+
     // Retrieval PRECISA buscar de verdade. Testado: gemini-3.1-flash-lite NÃO dispara o
     // google_search em POIs obscuros — por isso nenhum lite entra aqui.
     //
@@ -603,6 +662,7 @@ export const generateMasterPack = async (
     // a decidir por estimativa.
     const retrievalModels = RETRIEVAL_MODELS;
     let facts: string | null = null;
+    let sources: GroundingSource[] = [];
     let sourceCount = 0;
     // #652 — SOMA, nunca máximo nem última tentativa: o pedágio do 3.x é cobrado por search
     // query executada, e o fallback executa um segundo lote que a fatura cobra igual.
@@ -610,9 +670,7 @@ export const generateMasterPack = async (
     let retrievalModelUsed = '';
     let retrievalModelVersion: string | null = null;
     let retrievalVia: GeminiVia | null = null;
-    const startedAt = Date.now();
     const retrieveTimings: { model: string; ms: number; verdict: string }[] = [];
-    const composeTimings: { model: string; ms: number }[] = [];
 
     for (const model of retrievalModels) {
         const body: any = {
@@ -654,7 +712,7 @@ export const generateMasterPack = async (
         const verdict = judgeRetrievalOutput(txt);
         retrieveTimings.push({ model, ms: res.elapsedMs ?? 0, verdict: verdict.reason });
         console.log(`[MasterPack][retrieve] ${model} queries=${queriesThisAttempt} chunks=${sc} chars=${txt.length} usable=${verdict.usable} reason=${verdict.reason} bullets=${verdict.taggedBullets} ms=${res.elapsedMs ?? 0}`);
-        if (verdict.usable) { facts = txt; break; } // achou fatos → segue
+        if (verdict.usable) { facts = txt; sources = sourcesOf(res.gm); break; } // achou fatos → segue
         // NONE, recusa em prosa ou saída fora do contrato → tenta o próximo modelo.
     }
     const retrieveMs = retrieveTimings.reduce((a, t) => a + t.ms, 0);
@@ -669,6 +727,72 @@ export const generateMasterPack = async (
     // lastro; isto diz de QUEM ele é, e é a única coisa que torna a população de narração por
     // entorno contável (e reversível) depois do deploy.
     const factScope = scopeOfFacts(facts);
+    void retrieveMs;
+
+    return {
+        facts,
+        sources,
+        sourceCount,
+        grounded,
+        factScope,
+        searchQueryCount: searchQueries,
+        usage: step1Usage,
+        modelUsed: retrievalModelUsed,
+        modelVersion: retrievalModelVersion,
+        via: retrievalVia,
+        timings: retrieveTimings,
+        attempts,
+    };
+};
+
+/**
+ * What the compose writes from (#1404): the facts of the search (`null` is SAFE MODE, the generic text), or an
+ * existing narration of the same place, in any language, which is the only thing the text is allowed to rely on.
+ */
+export type ComposeSource = { facts: string | null } | { narration: string; language: string };
+
+export interface ComposeResult {
+    description: string;
+    facts_pack_json: { category: string; text: string }[];
+    usage: GeminiUsage | null;
+    model: string;
+    modelVersion: string | null;
+    via: GeminiVia | null;
+    timings: { model: string; ms: number }[];
+    promptVersion: string;
+}
+
+/** Every compose model failed or refused. `attempts` is the trail, one entry per try. */
+export class ComposeFailure extends Error {
+    constructor(readonly attempts: string[], readonly usage: GeminiUsage | null) {
+        super(`compose failed: ${attempts.join(' | ')}`);
+        this.name = 'ComposeFailure';
+    }
+}
+
+/**
+ * STAGE 2, THE WRITING (#1404). No search: it writes `audioDuration` seconds in `language` from the source it is
+ * given, and nothing else. The prompt of the long is the one of before the split, word for word
+ * (`_tests/fixtures/master-pack-prompts-before-1404.json` holds it).
+ */
+export const composeNarration = async (
+    poiName: string,
+    language: string,
+    apiKey: string,
+    source: ComposeSource,
+    audioDuration: number = FULL_AUDIO_SECONDS,
+    entity: EntityContext = { kind: 'poi' },
+): Promise<ComposeResult> => {
+    const audioTarget = `${audioDuration}s`;
+    // Chars per second of speech vary a lot by script — see `charsPerSecondFor`, which the
+    // partner generator shares.
+    const maxChars = Math.floor(audioDuration * charsPerSecondFor(language));
+    const langName = getLanguageName(language);
+    const { isEvent, isPlace, venue, eventWhen } = frameOf(entity);
+    const facts = 'facts' in source ? source.facts : null;
+    const attempts: string[] = [];
+    let step2Usage: GeminiUsage | null = null;
+    const composeTimings: { model: string; ms: number }[] = [];
 
     // ─────────────────────────────────────────────────────────────────────────
     // PASSO 2 — ESCREVER (sem busca). Usa SÓ os fatos do passo 1, no idioma/formato.
@@ -767,18 +891,22 @@ export const generateMasterPack = async (
             : `\n\nThe listener is standing at "${venue.name}" (the event's venue). OPEN by grounding them at ${venue.name} by name, THEN present the event above happening HERE, with its dates. Do not invent facts about the venue.`)
         : '';
 
+
     // #653 — o ramo genérico ficou como último recurso de verdade: com o raio ampliado, chegar
     // aqui passou a significar "as fontes não deram NADA", nem sobre o lugar nem sobre a rua.
     // O texto dele não afrouxou e não pode afrouxar — é o mesmo genérico sem fato que
     // BR-CONTEUDO-008 item 2 já declara não publicável, divergência registrada pelo `produto`
     // em 2026-09-01 e que não é deste card.
-    const composeUser = (facts
+    // #1404: an existing narration is read as the verified material, so the grounding rule of the system
+    // instruction binds it exactly as it binds the facts of a search.
+    const composeUser = ('narration' in source
+        ? `<verified_facts poi="${poiName}">\nAn existing narration of this place, in ${getLanguageName(source.language)}. Every statement in it is verified; nothing outside it is.\n${source.narration}\n</verified_facts>\n\nBased only on the facts above, write <master_description> and <master_facts> in ${langName}.`
+        : facts
         ? `<verified_facts poi="${poiName}">\n${facts}\n</verified_facts>\n\nBased only on the facts above, write <master_description> and <master_facts> in ${langName}.`
         : `No verified facts were found for "${poiName}". Write a SHORT, generic, atmospheric description based ONLY on its name and category — include NO date, number, founder, statistic, legend or specific claim. For <master_facts> give at most 2 generic facts, or leave it minimal.`)
         + venueBlock;
 
-    // Primeira descrição (compose) no gemini-2.5-flash, como o grounding. Fallback vivo
-    // no 3.1-flash-lite p/ quando o 2.5-flash flapar (404 de aposentadoria em rollout).
+    // Compose asks for COMPOSE_MODELS in order (#1403): the first one, then the live fallback.
     const composeModels = COMPOSE_MODELS;
     let lastError: Error | null = null;
 
@@ -820,48 +948,145 @@ export const generateMasterPack = async (
             continue;
         }
 
-        const usage: GeminiUsage = {
-            input_tokens: (step1Usage?.input_tokens ?? 0) + (step2Usage?.input_tokens ?? 0),
-            output_tokens: (step1Usage?.output_tokens ?? 0) + (step2Usage?.output_tokens ?? 0),
-            thinking_tokens: (step1Usage?.thinking_tokens ?? 0) + (step2Usage?.thinking_tokens ?? 0),
-            model: `${retrievalModelUsed || 'n/a'}+${model}`,
-        };
-
-        const composeMs = composeTimings.reduce((a, t) => a + t.ms, 0);
-        const timings: MasterPackTimings = {
-            retrieve: retrieveTimings,
-            retrieveMs,
-            compose: composeTimings,
-            composeMs,
-            totalMs: Date.now() - startedAt,
-        };
-
-        console.log(`[MasterPack] grounded=${grounded} scope=${factScope ?? 'none'} sources=${sourceCount} queries=${searchQueries} retrieve_attempts=${retrieveTimings.length} facts=${!!facts} compose=${model} descLen=${finalDescription.length}`);
-        // Uma linha, em ms, com a etapa que gastou. `retrieve` traz UMA entrada por modelo
-        // tentado: é assim que o custo do fallback aparece em vez de se diluir no total.
-        console.log(`[MasterPack][timing] total_ms=${timings.totalMs} retrieve_ms=${retrieveMs} compose_ms=${composeMs} retrieve=${retrieveTimings.map((t) => `${t.model}:${t.ms}:${t.verdict}`).join(',')} compose=${composeTimings.map((t) => `${t.model}:${t.ms}`).join(',')}`);
-
         return {
             description: finalDescription,
             facts_pack_json,
-            usage,
-            grounded,
-            sourceCount,
-            retrieveUsage: step1Usage,
-            composeUsage: step2Usage,
-            searchQueryCount: searchQueries,
-            // SSOT: a contagem de tentativas é a mesma lista que o timing publica — uma entrada
-            // por chamada tentada. Um contador próprio aqui seria o segundo dono do mesmo fato.
-            retrievalAttempts: retrieveTimings.length,
-            factScope,
-            modelUsed: `retrieve:${retrievalModelUsed || 'none'} compose:${model}`,
-            servedBy: { retrieve: retrievalModelVersion, compose: res.modelVersion ?? null, via: res.via ?? retrievalVia },
-            timings,
+            usage: step2Usage,
+            model,
+            modelVersion: res.modelVersion ?? null,
+            via: res.via ?? null,
+            timings: composeTimings,
+            promptVersion: FULL_PROMPT_VERSION,
         };
     }
+    void lastError;
+    throw new ComposeFailure(attempts, step2Usage);
+};
 
-    const finalErrorMessage = `MasterPack failed: ${attempts.join(' | ')}`;
-    console.error(`[MasterPack] ${finalErrorMessage}`);
-    console.log(`[MasterPack][timing] total_ms=${Date.now() - startedAt} retrieve_ms=${retrieveMs} compose_ms=${composeTimings.reduce((a, t) => a + t.ms, 0)} outcome=failed`);
-    throw lastError ? new Error(finalErrorMessage) : new Error(finalErrorMessage);
+/**
+ * Master Content Generator: the search, then the writing (#1404 split them; this runs both, in order).
+ *
+ * `stages.storedFacts`: the facts the POI already has (`core.attraction_grounding_facts`). With them the search does
+ * not run, and the writing reads them. `stages.onFacts`: called with the facts of a usable search, before the writing,
+ * so a writing that fails does not throw away the search that was paid for.
+ *
+ * CUSTO DO PASSO 1 — o grounding NÃO é grátis (#652). Gemini 3.x: US$ 14 por 1.000 SEARCH QUERIES executadas,
+ * 5.000 grátis/mês compartilhadas pela família; quantas o modelo executa por prompt é DECISÃO DELE. O passo 2 não
+ * usa a tool e por isso não paga pedágio nenhum, só token. Guardar os fatos é o que faz o passo 1 rodar uma vez.
+ */
+export interface MasterPackStages {
+    storedFacts?: StoredGroundingFacts | null;
+    onFacts?: (facts: { facts_text: string; sources: GroundingSource[]; model: string | null }) => Promise<void>;
+}
+
+export const generateMasterPack = async (
+    poiName: string,
+    // #654 — cidade + estado + país do POI, já montado pelo chamador (não é só a cidade,
+    // apesar do que o nome antigo `city` dizia). É o que faz a busca do passo 1 achar ESTE
+    // "Fonte da Juventude" e não um homônimo a mil quilômetros. Pode vir só com a cidade,
+    // ou com "an unknown location" quando não há nada.
+    locationContext: string,
+    rawContext: string,
+    language: string,
+    apiKey: string,
+    _poiData: any = {},
+    audioDuration: number = FULL_AUDIO_SECONDS,
+    memberPois: any[] = [],
+    referenceLinks: string[] = [], // Links de referência do CMS (Wikipedia, sites oficiais, etc.)
+    entity: EntityContext = { kind: 'poi' },
+    stages: MasterPackStages = {},
+): Promise<MasterPackResult> => {
+    const startedAt = Date.now();
+    const stored = stages.storedFacts && typeof stages.storedFacts.facts_text === 'string' &&
+            stages.storedFacts.facts_text.trim()
+        ? stages.storedFacts
+        : null;
+
+    let retrieval: RetrievalResult;
+    if (stored) {
+        // #1404: the POI was searched before. Zero searches, and the facts read as they were kept.
+        const keptSources = Array.isArray(stored.sources) ? stored.sources.length : 0;
+        retrieval = {
+            facts: stored.facts_text,
+            sources: [],
+            sourceCount: keptSources,
+            grounded: keptSources > 0,
+            factScope: scopeOfFacts(stored.facts_text),
+            searchQueryCount: 0,
+            usage: null,
+            modelUsed: '',
+            modelVersion: null,
+            via: null,
+            timings: [],
+            attempts: [],
+        };
+        console.log(`[MasterPack][retrieve] stored facts reused, no search (sources=${keptSources})`);
+    } else {
+        retrieval = await retrieveGroundingFacts(
+            poiName, locationContext, rawContext, apiKey, memberPois, referenceLinks, entity,
+        );
+        if (retrieval.facts && stages.onFacts) {
+            await stages.onFacts({
+                facts_text: retrieval.facts,
+                sources: retrieval.sources,
+                model: retrieval.modelVersion || retrieval.modelUsed || null,
+            });
+        }
+    }
+    const retrieveMs = retrieval.timings.reduce((a, t) => a + t.ms, 0);
+
+    let composed: ComposeResult;
+    try {
+        composed = await composeNarration(poiName, language, apiKey, { facts: retrieval.facts }, audioDuration, entity);
+    } catch (e) {
+        const composeAttempts = e instanceof ComposeFailure ? e.attempts : [e instanceof Error ? e.message : String(e)];
+        const finalErrorMessage = `MasterPack failed: ${[...retrieval.attempts, ...composeAttempts].join(' | ')}`;
+        console.error(`[MasterPack] ${finalErrorMessage}`);
+        console.log(`[MasterPack][timing] total_ms=${Date.now() - startedAt} retrieve_ms=${retrieveMs} outcome=failed`);
+        throw new Error(finalErrorMessage);
+    }
+
+    const step1Usage = retrieval.usage;
+    const step2Usage = composed.usage;
+    const retrievalLabel = stored ? 'stored' : (retrieval.modelUsed || 'n/a');
+    const usage: GeminiUsage = {
+        input_tokens: (step1Usage?.input_tokens ?? 0) + (step2Usage?.input_tokens ?? 0),
+        output_tokens: (step1Usage?.output_tokens ?? 0) + (step2Usage?.output_tokens ?? 0),
+        thinking_tokens: (step1Usage?.thinking_tokens ?? 0) + (step2Usage?.thinking_tokens ?? 0),
+        model: `${retrievalLabel}+${composed.model}`,
+    };
+    const composeMs = composed.timings.reduce((a, t) => a + t.ms, 0);
+    const timings: MasterPackTimings = {
+        retrieve: retrieval.timings,
+        retrieveMs,
+        compose: composed.timings,
+        composeMs,
+        totalMs: Date.now() - startedAt,
+    };
+
+    console.log(`[MasterPack] grounded=${retrieval.grounded} scope=${retrieval.factScope ?? 'none'} sources=${retrieval.sourceCount} queries=${retrieval.searchQueryCount} retrieve_attempts=${retrieval.timings.length} facts=${!!retrieval.facts} reused=${!!stored} compose=${composed.model} descLen=${composed.description.length}`);
+    // Uma linha, em ms, com a etapa que gastou. `retrieve` traz UMA entrada por modelo
+    // tentado: é assim que o custo do fallback aparece em vez de se diluir no total.
+    console.log(`[MasterPack][timing] total_ms=${timings.totalMs} retrieve_ms=${retrieveMs} compose_ms=${composeMs} retrieve=${retrieval.timings.map((t) => `${t.model}:${t.ms}:${t.verdict}`).join(',')} compose=${composed.timings.map((t) => `${t.model}:${t.ms}`).join(',')}`);
+
+    return {
+        description: composed.description,
+        facts_pack_json: composed.facts_pack_json,
+        usage,
+        grounded: retrieval.grounded,
+        sourceCount: retrieval.sourceCount,
+        retrieveUsage: step1Usage,
+        composeUsage: step2Usage,
+        searchQueryCount: retrieval.searchQueryCount,
+        // SSOT: a contagem de tentativas é a mesma lista que o timing publica — uma entrada
+        // por chamada tentada. Um contador próprio aqui seria o segundo dono do mesmo fato.
+        retrievalAttempts: retrieval.timings.length,
+        factScope: retrieval.factScope,
+        modelUsed: `retrieve:${stored ? 'stored' : (retrieval.modelUsed || 'none')} compose:${composed.model}`,
+        servedBy: { retrieve: retrieval.modelVersion, compose: composed.modelVersion, via: composed.via ?? retrieval.via },
+        timings,
+        factsReused: !!stored,
+        facts: retrieval.facts,
+        promptVersion: composed.promptVersion,
+    };
 };

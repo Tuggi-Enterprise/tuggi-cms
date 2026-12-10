@@ -1,0 +1,21 @@
+/**
+ * #1404, BR-CONTEUDO-010: the anti-abuse limit of generation is a server-only key. `drive.get_reward_settings` does
+ * not serve it (the app never learns the limit), so the CMS page reads its value from the map and its unit from here.
+ *
+ * Run: npx tsx --import ./tests/api/setup/console-to-stderr.mjs --experimental-test-module-mocks --test \
+ *   tests/api/reward-settings-server-only-units.test.ts
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mergeRewardReads } from '@/lib/rewards/settings'
+
+test('BR-CONTEUDO-010: the generation limit shows with its unit, count, though get_reward_settings leaves it out', () => {
+  const merged = mergeRewardReads(
+    { updated_at: '2026-12-10T00:00:00Z', settings: {} },
+    { 'content.generation_daily_abuse_limit': 1000 }
+  )
+  const limit = merged.settings.find((s) => s.key === 'content.generation_daily_abuse_limit')
+  assert.ok(limit, 'the key is on the page')
+  assert.equal(limit.value, 1000)
+  assert.equal(limit.unit, 'count')
+})

@@ -45,6 +45,8 @@ export const SERVER_ONLY_PREFIX = 'podium.'
 const SERVER_ONLY_UNITS: Record<string, RewardUnit> = {
   'podium.max_points_per_day': 'points',
   'podium.min_trips': 'count',
+  // #1377, BR-CONTEUDO-010: get_reward_settings never serves the anti-abuse limit to the app.
+  'content.generation_daily_abuse_limit': 'count',
 }
 
 /**
