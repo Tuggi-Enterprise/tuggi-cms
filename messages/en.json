@@ -1826,6 +1826,30 @@
           "period_applied_no_record": "The access period was applied and the user already has access. Only the record of the grant failed. Do not grant again: the new period would be added on top of the one that already exists, and revoking does not shorten it. This grant will not appear in the history. The audit log shows who applied it and until when.",
           "unknown": "Could not complete. Code {code}. The detail is in the server log.",
           "network": "Could not reach the server. The grant may have gone through anyway — check the grant history before trying again."
+        },
+        "pending": {
+          "title": "Day passes and premium day",
+          "forbidden": "Your CMS role does not allow viewing passes and the premium day.",
+          "error": "Could not load the passes and the premium day.",
+          "retry": "Try again",
+          "empty": "No day passes on this account.",
+          "col_bought": "Purchase",
+          "col_product": "Product",
+          "col_duration": "Duration",
+          "col_status": "Status",
+          "duration_days": "{count, plural, one {# day} other {# days}}",
+          "available_from": "Available from {date}",
+          "premium_day_label": "Premium day",
+          "premium_day_received": "received, active since {date}",
+          "premium_day_received_no_date": "received",
+          "premium_day_revoked": "revoked",
+          "premium_day_available": "not received yet, available",
+          "premium_day_unavailable": "not received and not available right now",
+          "status_pending": "Waiting for the first use of the guide",
+          "status_active": "Active since {date}",
+          "status_active_no_date": "Active",
+          "status_revoked": "Revoked",
+          "table_label": "List of day passes"
         }
       },
       "modal": {
@@ -4200,6 +4224,24 @@
         "heading": "This place’s plan could not be read",
         "body": "The partner band stays hidden until this clears. If the message below mentions PGRST202, PostgREST is still serving the schema cache from before the migration — run NOTIFY pgrst, 'reload schema'; in the panel."
       }
+    },
+    "FreeShortDescriptions": {
+      "title": "Free tier short",
+      "hint": "A 10 to 12 second text the server writes the first time a free account listens. Regenerating deletes the short (and its translations) and writes it again.",
+      "error": "Could not load this place's short.",
+      "retry": "Try again",
+      "empty": "This place has no short yet. It is written the first time a free account listens.",
+      "voice": {
+        "male": "male voice",
+        "female": "female voice"
+      },
+      "generating": "generating now",
+      "no_audio": "No audio yet",
+      "regenerate_cta": "Regenerate",
+      "regenerating": "Regenerating",
+      "regenerate_done": "Short regenerated.",
+      "regenerate_delete_failed": "Could not delete the short. Nothing changed.",
+      "regenerate_generate_failed": "The short was deleted but the new one was not generated. It is written on the next free listen, or try again."
     }
   },
   "POIManagement": {

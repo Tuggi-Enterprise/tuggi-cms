@@ -44,6 +44,7 @@ import { CELL, DIM, DenseTableScroller, HEAD_SOLO, ICON_CELL } from '@/component
 import { formatDuration } from '@/lib/format/duration'
 import { GRANT_SOURCES, missionOf } from '@/lib/credit/entitlement'
 import { DialogShell } from './DialogShell'
+import { PendingGrantsSection } from './PendingGrantsSection'
 import { GrantCreditDialog } from './GrantCreditDialog'
 import { creditFailureText, readFailure, type CreditFailure } from './errorText'
 import type { LedgerEnvelope, LedgerGrant, LedgerSession } from './types'
@@ -185,6 +186,8 @@ export function CreditPanel({
           </>
         )}
       </section>
+
+      <PendingGrantsSection userId={userId} />
 
       {envelope ? (
         <section className={SECTION_CARD} aria-labelledby="credit-usage-title">

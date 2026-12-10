@@ -15,6 +15,7 @@ import { getScoreColor, getScoreBackgroundColor } from '@/lib/score/compute'
 import { usePOIModalContext } from '../POIModalContext'
 import { PartnerDescriptionGate } from '@/components/entity-management/PartnerDescriptionGate'
 import { useDescriptionPolicy } from '@/lib/hooks/use-description-policy'
+import { FreeShortDescriptions } from '../FreeShortDescriptions'
 
 export function DescriptionTab() {
   const t = useTranslations('Modals.POIDetails')
@@ -431,6 +432,11 @@ export function DescriptionTab() {
                           ))}
                         </div>
                       </div>
+                    )}
+
+                    {/* The short of the free tier: server-written, read and regenerate only (#1385). */}
+                    {poi?.id && (
+                      <FreeShortDescriptions attractionId={poi.id} canEdit={canEdit} onFeedback={showFeedback} />
                     )}
                   </div>
                 )}

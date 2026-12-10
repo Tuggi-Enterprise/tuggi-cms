@@ -1824,6 +1824,30 @@
           "period_applied_no_record": "O prazo foi aplicado e o usuário já tem o acesso. Falhou só o registro da concessão. Não conceda de novo: o novo prazo seria somado ao que já existe, e estornar não encurta o prazo. Esta concessão não vai aparecer no histórico. O log de auditoria mostra quem aplicou e até quando.",
           "unknown": "Não foi possível concluir. Código {code}. O detalhe ficou no log do servidor.",
           "network": "Não foi possível falar com o servidor. A concessão pode ter sido feita mesmo assim — confira o histórico de concessões antes de tentar de novo."
+        },
+        "pending": {
+          "title": "Passes por dias e dia de premium",
+          "forbidden": "Seu papel no CMS não permite ver passes e dia de premium.",
+          "error": "Não foi possível carregar os passes e o dia de premium.",
+          "retry": "Tentar de novo",
+          "empty": "Nenhum passe por dias nesta conta.",
+          "col_bought": "Compra",
+          "col_product": "Produto",
+          "col_duration": "Duração",
+          "col_status": "Estado",
+          "duration_days": "{count, plural, one {# dia} other {# dias}}",
+          "available_from": "Liberado em {date}",
+          "premium_day_label": "Dia de premium",
+          "premium_day_received": "recebido, ativo desde {date}",
+          "premium_day_received_no_date": "recebido",
+          "premium_day_revoked": "revogado",
+          "premium_day_available": "ainda não recebido, disponível",
+          "premium_day_unavailable": "não recebido e não disponível agora",
+          "status_pending": "Aguardando o primeiro uso do guia",
+          "status_active": "Ativo desde {date}",
+          "status_active_no_date": "Ativo",
+          "status_revoked": "Revogado",
+          "table_label": "Lista de passes por dias"
         }
       },
       "modal": {
@@ -4560,6 +4584,24 @@
         "heading": "Não deu para ler o plano deste local",
         "body": "A faixa do parceiro não aparece enquanto isto não resolver. Se a mensagem abaixo citar PGRST202, o PostgREST ainda está com o cache de schema anterior à migration — rode NOTIFY pgrst, 'reload schema'; no painel."
       }
+    },
+    "FreeShortDescriptions": {
+      "title": "Curta do grátis",
+      "hint": "Texto de 10 a 12 segundos que o servidor escreve na primeira escuta de uma conta gratuita. Regenerar apaga a curta (e as traduzidas dela) e escreve de novo.",
+      "error": "Não foi possível carregar a curta deste ponto.",
+      "retry": "Tentar de novo",
+      "empty": "Este ponto ainda não tem curta. Ela nasce na primeira escuta de uma conta gratuita.",
+      "voice": {
+        "male": "voz masculina",
+        "female": "voz feminina"
+      },
+      "generating": "gerando agora",
+      "no_audio": "Sem áudio ainda",
+      "regenerate_cta": "Regenerar",
+      "regenerating": "Regenerando",
+      "regenerate_done": "Curta regenerada.",
+      "regenerate_delete_failed": "Não foi possível apagar a curta. Nada foi alterado.",
+      "regenerate_generate_failed": "A curta foi apagada, mas a nova não foi gerada. Ela nasce na próxima escuta gratuita, ou tente de novo."
     }
   },
   "POIManagement": {
