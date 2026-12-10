@@ -1460,6 +1460,13 @@ async function releaseGuideSample(userId: string): Promise<void> {
  * Marca de nascimento do isolate. `cold=true` sai UMA vez por isolate, na primeira requisição
  * atendida: é o único ponto em que "cold start" é observável de dentro da função.
  */
+/**
+ * #1378: the most items a batch may carry, for every tier. The app sends chunks of 5 (`chunkSize` in
+ * POILoadingService.kt and the .m), so 10 touches nobody; above it the request is refused before any entitlement read,
+ * slot, search or paid call. The only owner of this number; the contract `docs/contracts/edge-functions.md` cites it.
+ */
+const MAX_BATCH_ITEMS = 10;
+
 const ISOLATE_BOOTED_AT = Date.now();
 let requestsServed = 0;
 
@@ -1516,6 +1523,23 @@ serve(async (req) => {
         console.log(
             `[Generate-Description] ✅ Rate limit OK (${rateLimit.remaining} remaining)`,
         );
+
+        // #1378: the size of a batch is checked before the entitlement read, the slot or anything paid. The body is
+        // read from a clone, so the gate and the parse below still find it whole.
+        const sizeProbe = await req.clone().json().catch(() => null);
+        if (Array.isArray(sizeProbe?.requests) && sizeProbe.requests.length > MAX_BATCH_ITEMS) {
+            console.warn(
+                `[Generate-Description] batch of ${sizeProbe.requests.length} items refused (max ${MAX_BATCH_ITEMS})`,
+            );
+            return new Response(
+                JSON.stringify({
+                    error: "batch_too_large",
+                    max_items: MAX_BATCH_ITEMS,
+                    received_items: sizeProbe.requests.length,
+                }),
+                { status: 400, headers: createSecureHeaders(corsHeaders) },
+            );
+        }
 
         // ✅ BR-CONTEUDO-003 item 5 — GATE DE PRODUÇÃO, NO CORPO DA FUNÇÃO.
         // Both bodies of this endpoint spend LLM + TTS (contract

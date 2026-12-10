@@ -9,7 +9,7 @@
  *   _tests/generate-description-free-short.test.ts
  */
 import { assert, assertEquals } from './assert.ts';
-import { fetchBodies, fetchCalls, loadHandler, network, PERMANENT, request, scenario } from './harness.ts';
+import { callsPastTheGate, fetchBodies, fetchCalls, loadHandler, network, PERMANENT, request, scenario } from './harness.ts';
 import {
   freeLanguageOf,
   freeOutcomeOf,
@@ -454,6 +454,38 @@ Deno.test('BR-CONTEUDO-010: a slot that cannot be read produces nothing and answ
   const response = await handler(request(FREE_BODY));
   assertEquals(response.status, 503);
   assertEquals(paidCalls(), 0);
+});
+
+// ── The size of a batch (#1378) ─────────────────────────────────────────────────────────────────
+
+const batchOf = (n: number) => ({
+  requests: Array.from({ length: n }, (_, i) => ({ poi_id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}` })),
+  language: 'pt-br',
+});
+
+for (const [label, state] of [['free', 'free'], ['metered', 'metered']] as const) {
+  Deno.test(`#1378: a batch of 11 (${label} account) is refused with 400 before any entitlement read, slot, search, paid call or write`, async () => {
+    arrange({ state, facts: { facts_text: FACTS, sources: [] } });
+    suppliers();
+    const response = await handler(request(batchOf(11)));
+    assertEquals(response.status, 400);
+    const body = await response.json();
+    assertEquals([body.error, body.max_items, body.received_items], ['batch_too_large', 10, 11]);
+    assert(!scenario.calls.includes('rpc:get_entitlement'), 'the entitlement was read');
+    assertEquals(callsPastTheGate(), []);
+    assertEquals(slotCalls, 0);
+    assertEquals(paidCalls(), 0);
+    assertEquals(scenario.writes.length, 0);
+  });
+}
+
+Deno.test('#1378: a batch of 10 passes the size check and reaches the items', async () => {
+  arrange({ state: 'metered', slot: true });
+  scenario.tables.attractions = [{ id: POI_ID, name: 'Farol', entity_kind: 'poi' }];
+  suppliers();
+  const response = await handler(request(batchOf(10)));
+  assertEquals(response.status, 200);
+  assertEquals((await response.json()).batch_results.length, 10);
 });
 
 // ── Length, name, storage, and the hash of the long ─────────────────────────────────────────────
