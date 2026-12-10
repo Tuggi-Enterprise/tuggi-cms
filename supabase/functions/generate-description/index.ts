@@ -976,6 +976,9 @@ async function processPOIItem(
                 // que é o número que decide a família em outubro/2026 — equilíbrio em ~2,95.
                 // Fica na trilha porque ela já é payload JSON: nenhuma coluna nova.
                 search_queries: masterResult.searchQueryCount ?? 0,
+                // #1403 — o `modelVersion` que RESPONDEU em cada estágio (pode diferir do nome pedido, que o Google
+                // roteia quando aposenta um modelo) e a porta usada: `vertex` ou `api`.
+                served_by: masterResult.servedBy ?? null,
                 retrieval_attempts: masterResult.retrievalAttempts ?? 0,
                 // #716 — o custo por estágio, que `llm_model` não consegue dizer. Aquela coluna
                 // guarda o par colado `retrieve+compose` com os tokens SOMADOS, e desde que os

@@ -2,6 +2,8 @@
 
 // DRY: SSOT de nomes de idioma (cobre Ásia/Rússia/Tailândia com script).
 import { getLanguageName } from './translationUtility.ts';
+// #1403: where the call goes (Vertex AI behind an environment variable, the Developer API otherwise).
+import { resolveGeminiTarget, type GeminiVia } from './geminiTransport.ts';
 
 export interface GeminiUsage {
     input_tokens: number;
@@ -295,6 +297,8 @@ interface MasterPackResult {
      *  MODE), which `grounded === false` already reports. See `FactScope`. */
     factScope?: FactScope;
     modelUsed?: string;
+    /** `modelVersion` of the response that SERVED each stage, and the door it came through (#1403). */
+    servedBy?: { retrieve: string | null; compose: string | null; via: GeminiVia | null };
     /** Latência por etapa, em ms. Quem consome é o orquestrador, que soma TTS e gravação e emite
      *  uma linha só — sem isto, "a geração está lenta" não tem onde ser medida. */
     timings?: MasterPackTimings;
@@ -311,6 +315,8 @@ export interface MasterPackTimings {
 }
 
 // thinking baixo (tarefas determinísticas): gemini-3* → thinkingLevel low; 2.5* → off.
+// #1403: os modelos pedidos hoje (3.5-flash-lite, 3.8-flash, 3.6-flash) são todos 3.x e ficam em `low`;
+// o ramo 2.5 só atende quem ainda pedir a família antiga.
 const buildThinkingConfig = (model: string): Record<string, unknown> | undefined => {
     const m = model.toLowerCase();
     if (m.startsWith('gemini-3')) return { thinkingLevel: 'low' };
@@ -328,15 +334,21 @@ export interface GeminiCallResult {
     /** Tempo de parede da chamada, em ms. Medido aqui porque é aqui que a chamada existe:
      *  qualquer cronômetro do lado de fora mede também o que o chamador fez no meio. */
     elapsedMs?: number;
+    /** The `modelVersion` the response carries: the model that ANSWERED, which is not always the one
+     *  asked for (Google routes retired names, #1403). `generation_meta` records it. */
+    modelVersion?: string | null;
+    /** Which door served the call. */
+    via?: GeminiVia;
 }
 
 // Uma chamada generateContent crua, com tratamento de erro/finishReason.
 export const callGemini = async (model: string, fetchBody: any, apiKey: string): Promise<GeminiCallResult> => {
     const startedAt = Date.now();
     try {
+        const target = await resolveGeminiTarget(model, apiKey);
         const r = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-            { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fetchBody) },
+            target.url,
+            { method: 'POST', headers: target.headers, body: JSON.stringify(fetchBody) },
         );
         if (!r.ok) {
             const ed = await r.json().catch(() => ({ error: { message: r.statusText } }));
@@ -350,6 +362,8 @@ export const callGemini = async (model: string, fetchBody: any, apiKey: string):
         return {
             ok: true,
             finishReason: cand?.finishReason ?? null,
+            modelVersion: typeof data.modelVersion === 'string' ? data.modelVersion : null,
+            via: target.via,
             rawText,
             gm: cand?.groundingMetadata,
             // #716 — `thoughtsTokenCount` entra no output porque é assim que a fatura cobra.
@@ -413,6 +427,20 @@ export type EntityContext = {
     // de sempre, byte a byte.
     venue?: { name: string; facts?: string | null } | null;
 };
+
+/**
+ * The model asked for in each stage, by name (#1403). `gemini-2.5-flash` was shut down on 2026-12-01 and
+ * Google routes the old name to `gemini-3.5-flash-lite`, which is a lite model.
+ *  - Retrieval needs a model that really fires `google_search` on an obscure place, and no lite does
+ *    (see the note above the call), so it asks for `gemini-3.8-flash`, with `gemini-3.6-flash` behind it.
+ *    Both are Stable on the models page and the deprecations page names 3.8 as the target for 2.5 Pro
+ *    (aistudio.google.com/docs/models and /docs/deprecations, checked on 2026-12-10). 3.7 and 3.5 were
+ *    withdrawn and answer as 3.8 and 3.6 anyway.
+ *  - Compose asks for `gemini-3.5-flash-lite`, with `gemini-3.1-flash-lite` as the live fallback.
+ * Order matters: first is tried first.
+ */
+export const RETRIEVAL_MODELS: readonly string[] = ['gemini-3.8-flash', 'gemini-3.6-flash'];
+export const COMPOSE_MODELS: readonly string[] = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 
 export const generateMasterPack = async (
     poiName: string,
@@ -573,13 +601,15 @@ export const generateMasterPack = async (
     // `compose_usage` gravam custo por estágio e por modelo em cada linha gerada: a atribuição
     // vem do banco, no dia, por POI. Trocar a ordem daqui sem olhar aqueles dois campos é voltar
     // a decidir por estimativa.
-    const retrievalModels = ['gemini-2.5-flash', 'gemini-3.7-flash'];
+    const retrievalModels = RETRIEVAL_MODELS;
     let facts: string | null = null;
     let sourceCount = 0;
     // #652 — SOMA, nunca máximo nem última tentativa: o pedágio do 3.x é cobrado por search
     // query executada, e o fallback executa um segundo lote que a fatura cobra igual.
     let searchQueries = 0;
     let retrievalModelUsed = '';
+    let retrievalModelVersion: string | null = null;
+    let retrievalVia: GeminiVia | null = null;
     const startedAt = Date.now();
     const retrieveTimings: { model: string; ms: number; verdict: string }[] = [];
     const composeTimings: { model: string; ms: number }[] = [];
@@ -612,6 +642,8 @@ export const generateMasterPack = async (
         if (res.finishReason && res.finishReason !== 'STOP') { retrieveTimings.push({ model, ms: res.elapsedMs ?? 0, verdict: `finish_${res.finishReason}` }); attempts.push(`retrieve ${model}: finishReason ${res.finishReason}`); continue; }
 
         retrievalModelUsed = model;
+        retrievalModelVersion = res.modelVersion ?? null;
+        retrievalVia = res.via ?? null;
         const sc = res.gm?.groundingChunks?.length ?? 0;
         if (sc > sourceCount) sourceCount = sc;
 
@@ -747,7 +779,7 @@ export const generateMasterPack = async (
 
     // Primeira descrição (compose) no gemini-2.5-flash, como o grounding. Fallback vivo
     // no 3.1-flash-lite p/ quando o 2.5-flash flapar (404 de aposentadoria em rollout).
-    const composeModels = ['gemini-2.5-flash', 'gemini-3.1-flash-lite'];
+    const composeModels = COMPOSE_MODELS;
     let lastError: Error | null = null;
 
     for (const model of composeModels) {
@@ -823,6 +855,7 @@ export const generateMasterPack = async (
             retrievalAttempts: retrieveTimings.length,
             factScope,
             modelUsed: `retrieve:${retrievalModelUsed || 'none'} compose:${model}`,
+            servedBy: { retrieve: retrievalModelVersion, compose: res.modelVersion ?? null, via: res.via ?? retrievalVia },
             timings,
         };
     }

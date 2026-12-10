@@ -27,6 +27,7 @@ import { howToTellRules, sourceOfTruthRules } from './partner-story-craft.ts';
 import {
     callGemini,
     charsPerSecondFor,
+    COMPOSE_MODELS,
     parseNarrationOutput,
     type GeminiUsage,
 } from './masterPackGenerator.ts';
@@ -275,9 +276,8 @@ export const generatePartnerPack = async (
 ): Promise<PartnerPackResult> => {
     const { systemInstruction, composeUser, withOffer } = buildPartnerPrompt(input, language, audioDuration);
 
-    // Same ladder as the compose step of `generateMasterPack`, and for the same reason: the
-    // flash-lite is there for when 2.5-flash flaps with a retirement 404 mid-rollout.
-    const models = ['gemini-2.5-flash', 'gemini-3.1-flash-lite'];
+    // Same ladder as the compose step of `generateMasterPack` (#1403): one list, one owner.
+    const models = COMPOSE_MODELS;
     const attempts: string[] = [];
     let lastError: Error | null = null;
 
