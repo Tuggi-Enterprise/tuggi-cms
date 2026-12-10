@@ -6,19 +6,19 @@
  *   supabase/functions/_tests/
  */
 import { assert, assertEquals } from './assert.ts';
-import {
-  callsPastTheGate,
-  fetchBodies,
-  fetchCalls,
-  GUEST,
-  loadHandler,
-  network,
-  PERMANENT,
-  request,
-  scenario,
-} from './harness.ts';
+import { callsPastTheGate, fetchBodies, fetchCalls, GUEST, loadHandler, network, PERMANENT, request as harnessRequest, scenario } from './harness.ts';
 
 const handler = await loadHandler('generate-description');
+
+/**
+ * #1378, BR-CONTEUDO-010: every production for an app account takes a slot of its day first. This suite is about
+ * other rules, so the day always has room unless a test scripts `take_generation_slot` itself.
+ */
+function request(body: unknown): Request {
+  const built = harnessRequest(body);
+  scenario.rpcs.take_generation_slot ??= { data: true, error: null };
+  return built;
+}
 /** The three filters of the imported-row read: attraction, is_original, generated_by_source (any language, #1088). */
 const isImportedRead = (chain: string[]) => chain.includes('limit') && chain.filter((m) => m === 'eq').length === 3;
 const BODY = { poi_id: '33333333-3333-4333-8333-333333333333', language: 'fr-fr' };
@@ -645,7 +645,9 @@ Deno.test('#1337: a creator place that became a partner follows the partner guar
 
 Deno.test('#1337: both reads of the attraction (single and batch) bring type in the same query as partner_client_id', async () => {
   const source = await Deno.readTextFile(new URL('../generate-description/index.ts', import.meta.url));
-  assertEquals(source.split('entity_kind, type, partner_client_id').length - 1, 2);
+  // #1378: one list of columns, read by both paths.
+  assertEquals(source.split('entity_kind, type, partner_client_id').length - 1, 1);
+  assertEquals(source.split('.select(ATTRACTION_COLUMNS)').length - 1, 2);
 });
 
 // ── #1340: the name row of a partner's free tier keeps its trail (BR-B2B-016 item 10) ───────────────────────────

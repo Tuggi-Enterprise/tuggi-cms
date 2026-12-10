@@ -6,9 +6,19 @@
  *   supabase/functions/_tests/
  */
 import { assert, assertEquals } from './assert.ts';
-import { callsPastTheGate, fetchBodies, fetchCalls, GUEST, loadHandler, PERMANENT, request, scenario } from './harness.ts';
+import { callsPastTheGate, fetchBodies, fetchCalls, GUEST, loadHandler, PERMANENT, request as harnessRequest, scenario } from './harness.ts';
 
 const handler = await loadHandler('generate-translated-audio');
+
+/**
+ * #1378, BR-CONTEUDO-010: every production for an app account takes a slot of its day first. This suite is about
+ * other rules, so the day always has room unless a test scripts `take_generation_slot` itself.
+ */
+function request(body: unknown): Request {
+  const built = harnessRequest(body);
+  scenario.rpcs.take_generation_slot ??= { data: true, error: null };
+  return built;
+}
 const BODY = {
   attractionId: '33333333-3333-4333-8333-333333333333',
   targetLanguage: 'fr-fr',
@@ -105,4 +115,22 @@ Deno.test('BR-ROTA-010 item 4.a (#1336): the POI package translates from the ori
   const sent = fetchBodies.filter((b): b is string => typeof b === 'string');
   assert(sent.some((b) => b.includes('The author wrote this in English.')), `the original was not translated: ${fetchCalls}`);
   assert(sent.every((b) => !b.includes('Texto velho')), 'the outdated pt-br row reached the model');
+});
+
+Deno.test('BR-CONTEUDO-010 (#1378): an app account above the daily limit is refused with 429 before any paid call', async () => {
+  scenario.user = PERMANENT;
+  scenario.entitlement = { data: [{ state: 'metered' }], error: null };
+  scenario.tables = {
+    attraction_descriptions: [{ description: 'Texto de origem.', language: 'pt-br' }],
+    attractions: { name: 'Praia' },
+  };
+  scenario.rpcs = { take_generation_slot: { data: false, error: null } };
+  const response = await handler(request(BODY));
+  const body = await response.json();
+  scenario.tables = {};
+  scenario.rpcs = {};
+
+  assertEquals(response.status, 429);
+  assertEquals([body.error, body.rule], ['generation_limit_reached', 'BR-CONTEUDO-010']);
+  assertEquals(fetchCalls.length, 0, 'no translation nor voice was bought');
 });

@@ -1,0 +1,472 @@
+/**
+ * #1378: THE SHORT OF A POI, SERVED OR PRODUCED (BR-CONTEUDO-011, BR-MONETIZACAO-092).
+ *
+ * The order of reuse is the one of BR-CONTEUDO-011 item 3, for POI P, language L, this voice:
+ *   1. the short in L: served (only its voice is made when it has none);
+ *   2. a short in another voice of L, or in another language: voiced, or translated and voiced;
+ *   3. the facts kept of P: the short is written from them;
+ *   4. a long of P, in any language: the short is written from it (the whole catalogue of today is long);
+ *   5. nothing: the search runs, its facts are kept, the short is written from them. Only the guide gets here.
+ * The POI sheet (`origin: 'sheet'`) goes through 1 to 4 and writes text only; the voice comes with a tap or the guide.
+ *
+ * The short lives in `core.attraction_free_descriptions` (migration `20261210130000`). Two things the security review
+ * of #1377 asked, both here:
+ * - `audio_url` keeps the public URL whole, without a query (`storableAudioUrl`): the orphan sweep protects a file by
+ *   equality of its path.
+ * - a short written from a long keeps the hash of that long (`generation_meta.source_description_hash`). The trigger of
+ *   #1377 deletes the shorts of a long whose text changes, but a short written WHILE the long changed is born after
+ *   that delete, from the old text. So the hash is checked after the write and again before serving, and a short whose
+ *   long moved is discarded.
+ */
+import { generateAudioWithTTS } from "../_shared/ttsGenerator.ts";
+import { translatePoiNameWithUsage, translateWithGeminiWithUsage } from "../_shared/translationUtility.ts";
+import { ComposeFailure, retrieveGroundingFacts } from "../_shared/masterPackGenerator.ts";
+import { readGroundingFacts, saveGroundingFacts } from "../_shared/grounding-facts.ts";
+import { GenerationFailure, GenerationFailureCode } from "../_shared/generation-failures.ts";
+import {
+    composeShortNarration,
+    mp3DurationSeconds,
+    type NarrationOrigin,
+    opensWithName,
+    SHORT_AUDIO_SECONDS,
+    SHORT_PROMPT_VERSION,
+    shortAudioPath,
+    shortMaxChars,
+    type ShortSource,
+    storableAudioUrl,
+} from "../_shared/short-narration.ts";
+
+/**
+ * What a production on behalf of an app account hooks into (shared with the long, `processPOIItem`). `claim` runs once,
+ * after every way of serving what exists and before the first paid call: the generation slot (BR-CONTEUDO-010) and, on
+ * a guide sample, its once. It throws to stop, and nothing is paid. `paying` runs immediately before each paid call.
+ */
+export interface ProductionGuard {
+    claim(): Promise<void>;
+    paying(): void;
+}
+
+export interface ShortRequest {
+    poiId: string;
+    language: string;
+    gender: "male" | "female";
+    withVoice: boolean;
+    origin: NarrationOrigin;
+    /** The row of `core.attractions` (name, city, state, country, osm_tags, reference_links). */
+    poi: Record<string, unknown> | null;
+    /** A CMS request may ask for a new short over the one that exists. The app never does. */
+    force: boolean;
+    movementKind: string | null;
+    guard?: ProductionGuard;
+}
+
+export interface ShortAnswer {
+    poi_id: string;
+    variant: "short";
+    description: string;
+    audio_url: string | null;
+    name: string | null;
+    status: "hit" | "generated";
+}
+
+interface ShortRow {
+    id: string;
+    language: string;
+    gender: string;
+    name: string | null;
+    description_text: string;
+    audio_url: string | null;
+    source_description_id: string | null;
+    source_free_description_id: string | null;
+    generation_meta: Record<string, unknown> | null;
+    generating_since: string | null;
+    generating_by: string | null;
+}
+
+interface LongRow {
+    id: string;
+    language: string;
+    description: string;
+    description_hash: string | null;
+    name: string | null;
+}
+
+export interface ShortDeps {
+    // deno-lint-ignore no-explicit-any
+    admin: any;
+    geminiKey: string;
+    ttsKey: string;
+}
+
+const SHORT_COLUMNS =
+    "id, language, gender, name, description_text, audio_url, source_description_id, source_free_description_id, generation_meta, generating_since, generating_by";
+/** Same as the long: a lock older than this is a dead process, and is taken over. */
+const LOCK_MS = 60_000;
+/** BR-CONTEUDO-011 item 7.a: one rewrite after an audio that ran past the ceiling, and asking for less. */
+const REWRITE_SHARE = 0.75;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function unavailable(reason: string): GenerationFailure {
+    return new GenerationFailure(GenerationFailureCode.CONTENT_UNAVAILABLE, reason);
+}
+
+async function readShorts(deps: ShortDeps, poiId: string): Promise<ShortRow[]> {
+    const { data, error } = await deps.admin.schema("core").from("attraction_free_descriptions")
+        .select(SHORT_COLUMNS).eq("attraction_id", poiId).limit(40);
+    if (error) throw new Error(`short_read_failed: ${error.code ?? "unknown"}`);
+    return (data as ShortRow[] | null) ?? [];
+}
+
+async function readLongs(deps: ShortDeps, poiId: string): Promise<LongRow[]> {
+    const { data, error } = await deps.admin.schema("core").from("attraction_descriptions")
+        .select("id, language, description, description_hash, name")
+        .eq("attraction_id", poiId).neq("description", "[PROCESSING]").limit(20);
+    if (error) throw new Error(`long_read_failed: ${error.code ?? "unknown"}`);
+    return ((data as LongRow[] | null) ?? []).filter((r) => typeof r.description === "string" && r.description.trim());
+}
+
+/** The hash of the long a short was written from, read now. `null` when that long is gone or mid-generation. */
+async function currentLongHash(deps: ShortDeps, longId: string): Promise<string | null> {
+    const { data, error } = await deps.admin.schema("core").from("attraction_descriptions")
+        .select("description_hash, description").eq("id", longId).maybeSingle();
+    if (error) throw new Error(`long_read_failed: ${error.code ?? "unknown"}`);
+    const row = data as { description_hash?: string | null; description?: string } | null;
+    if (!row || row.description === "[PROCESSING]") return null;
+    return row.description_hash ?? null;
+}
+
+/**
+ * Is this short still the short of the text it came from? A short written from a long must carry the hash of that
+ * long as it is now; a translated short is as current as the short it was translated from.
+ */
+function isCurrent(row: ShortRow, shorts: ShortRow[], longs: LongRow[], depth = 0): boolean {
+    if (depth > 4) return false;
+    if (row.source_description_id) {
+        const long = longs.find((l) => l.id === row.source_description_id);
+        const recorded = row.generation_meta?.source_description_hash;
+        return !!long && typeof recorded === "string" && recorded === long.description_hash;
+    }
+    if (row.source_free_description_id) {
+        const source = shorts.find((s) => s.id === row.source_free_description_id);
+        return !!source && isCurrent(source, shorts, longs, depth + 1);
+    }
+    return true;
+}
+
+async function discard(deps: ShortDeps, row: ShortRow, log: string): Promise<void> {
+    // The cascade takes the shorts translated from it; the orphan sweep takes the file.
+    const { error } = await deps.admin.schema("core").from("attraction_free_descriptions").delete().eq("id", row.id);
+    if (error) console.error(`${log} could not discard a short whose source moved (${error.code ?? "unknown"})`);
+    else console.log(`${log} discarded the ${row.language}/${row.gender} short: the long it came from changed`);
+}
+
+const lockIsLive = (row: ShortRow) =>
+    !!row.generating_since && Date.now() - new Date(row.generating_since).getTime() < LOCK_MS;
+
+const hit = (poiId: string, row: ShortRow): ShortAnswer => ({
+    poi_id: poiId,
+    variant: "short",
+    description: row.description_text,
+    audio_url: row.audio_url,
+    name: row.name,
+    status: "hit",
+});
+
+/** Voices a text and measures it. Throws `audio_synthesis_failed` when Google does not answer. */
+async function speak(deps: ShortDeps, text: string, req: ShortRequest): Promise<{ audio: ArrayBuffer; seconds: number | null }> {
+    req.guard?.paying();
+    try {
+        const audio = await generateAudioWithTTS(text, req.language, req.gender, deps.ttsKey);
+        return { audio, seconds: mp3DurationSeconds(audio) };
+    } catch (e) {
+        console.error(`[Gen-Desc::${req.poiId}][short] TTS failed: ${e instanceof Error ? e.message : String(e)}`);
+        throw new GenerationFailure(GenerationFailureCode.AUDIO_SYNTHESIS_FAILED, "tts_failed");
+    }
+}
+
+const tooLong = (seconds: number | null) => seconds !== null && seconds > SHORT_AUDIO_SECONDS.ceiling;
+
+async function upload(deps: ShortDeps, req: ShortRequest, audio: ArrayBuffer): Promise<string> {
+    const path = shortAudioPath(req.poiId, req.language, req.gender);
+    const bucket = deps.admin.storage.from("travel-app-audios");
+    const { error } = await bucket.upload(path, audio, { contentType: "audio/mpeg", upsert: true });
+    if (error) {
+        console.error(`[Gen-Desc::${req.poiId}][short] upload of ${path} failed: ${error.message}`);
+        throw new GenerationFailure(GenerationFailureCode.AUDIO_SYNTHESIS_FAILED, "storage_upload_failed");
+    }
+    return storableAudioUrl(bucket.getPublicUrl(path).data.publicUrl);
+}
+
+/** Writes the audio onto the row this request locked, and frees the lock. 0 rows: the row was replaced or discarded. */
+async function attachAudio(deps: ShortDeps, rowId: string, lockId: string, audioUrl: string, meta: Record<string, unknown> | null) {
+    const { data, error } = await deps.admin.schema("core").from("attraction_free_descriptions")
+        .update({ audio_url: audioUrl, generating_since: null, generating_by: null, ...(meta ? { generation_meta: meta } : {}) })
+        .eq("id", rowId).eq("generating_by", lockId).select("id");
+    if (error) throw new GenerationFailure(GenerationFailureCode.DESCRIPTION_WRITE_FAILED, error.code ?? "short_audio_write_failed");
+    if (!data?.length) throw new GenerationFailure(GenerationFailureCode.GENERATION_LOCKED, "short_replaced");
+}
+
+async function releaseLock(deps: ShortDeps, rowId: string, lockId: string) {
+    await deps.admin.schema("core").from("attraction_free_descriptions")
+        .update({ generating_since: null, generating_by: null }).eq("id", rowId).eq("generating_by", lockId);
+}
+
+/** Step 1 without a voice: only the TTS, under the row's lock. */
+async function voiceStoredShort(deps: ShortDeps, req: ShortRequest, row: ShortRow, log: string): Promise<ShortAnswer> {
+    await req.guard?.claim();
+    const lockId = crypto.randomUUID();
+    const stale = new Date(Date.now() - LOCK_MS).toISOString();
+    const { data: locked, error } = await deps.admin.schema("core").from("attraction_free_descriptions")
+        .update({ generating_since: new Date().toISOString(), generating_by: lockId })
+        .eq("id", row.id).or(`generating_since.is.null,generating_since.lt.${stale}`).select("id");
+    if (error) throw new GenerationFailure(GenerationFailureCode.DESCRIPTION_WRITE_FAILED, error.code ?? "short_lock_failed");
+    if (!locked?.length) throw new GenerationFailure(GenerationFailureCode.GENERATION_LOCKED);
+    let spoken: { audio: ArrayBuffer; seconds: number | null };
+    try {
+        spoken = await speak(deps, row.description_text, req);
+    } catch (e) {
+        await releaseLock(deps, row.id, lockId);
+        throw e;
+    }
+    if (tooLong(spoken.seconds)) {
+        // BR-CONTEUDO-011 item 7.a: the stored text speaks past the ceiling. It is not published; the next request
+        // writes it again from the facts or the long.
+        console.warn(`${log} stored short speaks ${spoken.seconds?.toFixed(1)} s, over ${SHORT_AUDIO_SECONDS.ceiling} s: discarded`);
+        await discard(deps, row, log);
+        throw unavailable("short_too_long");
+    }
+    let audioUrl: string;
+    try {
+        audioUrl = await upload(deps, req, spoken.audio);
+        await attachAudio(deps, row.id, lockId, audioUrl, { ...(row.generation_meta ?? {}), audio_seconds: spoken.seconds });
+    } catch (e) {
+        await releaseLock(deps, row.id, lockId);
+        throw e;
+    }
+    console.log(`${log} voice added to the stored short (${spoken.seconds?.toFixed(1)} s)`);
+    return { ...hit(req.poiId, row), audio_url: audioUrl, status: "generated" };
+}
+
+interface Plan {
+    kind: "short_voice" | "short_translation" | "short_from_facts" | "short_from_full";
+    text?: string;
+    from?: ShortRow;
+    source?: ShortSource;
+    long?: LongRow;
+    searched?: boolean;
+}
+
+function pickLong(longs: LongRow[], language: string): LongRow | undefined {
+    return longs.find((l) => l.language === language) ?? longs.find((l) => l.language === "pt-br") ?? longs[0];
+}
+
+/**
+ * Serves or produces the short of one POI (see the top of this file). Throws `GenerationFailure` with a code the app
+ * classifies: `content_unavailable` (nothing to serve and nothing it may produce from), `generation_limit_reached`
+ * (from the guard), `audio_synthesis_failed`, `generation_locked`.
+ */
+export async function serveOrProduceShort(deps: ShortDeps, req: ShortRequest): Promise<ShortAnswer> {
+    const log = `[Gen-Desc::${req.poiId}][short]`;
+    const poiName = typeof req.poi?.name === "string" && req.poi.name ? req.poi.name : "Unknown Point";
+
+    let shorts = await readShorts(deps, req.poiId);
+    const longs = await readLongs(deps, req.poiId);
+
+    // Shorts whose long moved are discarded before anything is reused from them.
+    for (const row of shorts) {
+        if (!isCurrent(row, shorts, longs) && !row.source_free_description_id) await discard(deps, row, log);
+    }
+    shorts = shorts.filter((row) => isCurrent(row, shorts, longs));
+
+    // 1. The short in L, in this voice.
+    let mine = shorts.find((s) => s.language === req.language && s.gender === req.gender);
+    for (let waited = 0; mine && !req.force && req.withVoice && !mine.audio_url && lockIsLive(mine) && waited < 15; waited++) {
+        await sleep(1000);
+        mine = (await readShorts(deps, req.poiId)).find((s) => s.language === req.language && s.gender === req.gender);
+    }
+    if (mine && !req.force) {
+        if (!req.withVoice || mine.audio_url) {
+            console.log(`${log} step 1: short in ${req.language} served`);
+            return hit(req.poiId, mine);
+        }
+        return await voiceStoredShort(deps, req, mine, log);
+    }
+
+    // 2 to 5: decide where the text comes from before anything is claimed or paid.
+    let plan: Plan | null = null;
+    if (!req.force) {
+        const otherVoice = shorts.find((s) => s.language === req.language && s.gender !== req.gender);
+        const otherLanguage = shorts.find((s) => s.language === "pt-br" && s.language !== req.language) ??
+            shorts.find((s) => s.language !== req.language);
+        if (otherVoice) plan = { kind: "short_voice", text: otherVoice.description_text, from: otherVoice };
+        else if (otherLanguage) plan = { kind: "short_translation", from: otherLanguage };
+    }
+    if (!plan) {
+        const facts = await readGroundingFacts(deps.admin, req.poiId, log);
+        const long = pickLong(longs, req.language);
+        if (facts?.facts_text?.trim()) plan = { kind: "short_from_facts", source: { facts: facts.facts_text } };
+        else if (long) {
+            plan = { kind: "short_from_full", source: { narration: long.description, language: long.language }, long };
+        } else if (req.origin === "guide") plan = { kind: "short_from_facts", searched: true };
+    }
+    if (!plan) {
+        console.log(`${log} nothing to write a short from, and origin=${req.origin} does not search`);
+        throw unavailable("nothing_to_write_from");
+    }
+
+    // From here this request produces: one slot of the account's day (BR-CONTEUDO-010), before the first paid call.
+    await req.guard?.claim();
+
+    const meta: Record<string, unknown> = {
+        kind: plan.kind,
+        origin: req.origin,
+        ...(req.movementKind ? { movement_kind: req.movementKind } : {}),
+    };
+
+    if (plan.searched) {
+        req.guard?.paying();
+        const found = await retrieveGroundingFacts(
+            poiName,
+            [req.poi?.city ?? (req.poi?.osm_tags as Record<string, unknown> | undefined)?.["addr:city"], req.poi?.state, req.poi?.country]
+                .filter(Boolean).join(", ") || "an unknown location",
+            "App Batch Generation",
+            deps.geminiKey,
+            [],
+            Array.isArray(req.poi?.reference_links) ? req.poi!.reference_links as string[] : [],
+            { kind: "poi" },
+        );
+        meta.search_queries = found.searchQueryCount;
+        meta.retrieve_usage = found.usage;
+        if (!found.facts) {
+            // A short without a fact of the place is not published (BR-CONTEUDO-011 item 7.c); SAFE MODE has none.
+            console.log(`${log} step 5: the search found nothing usable, no short`);
+            throw unavailable("no_facts");
+        }
+        await saveGroundingFacts(deps.admin, req.poiId, {
+            facts_text: found.facts,
+            sources: found.sources,
+            model: found.modelVersion || found.modelUsed || null,
+        }, log);
+        plan.source = { facts: found.facts };
+    }
+
+    // The name the short opens with, in L.
+    let name: string | null = plan.from?.language === req.language ? plan.from.name : null;
+    name ??= longs.find((l) => l.language === req.language)?.name ?? null;
+    if (!name && poiName !== "Unknown Point") {
+        try {
+            req.guard?.paying();
+            name = (await translatePoiNameWithUsage(poiName, req.language, deps.geminiKey)).text || null;
+        } catch (e) {
+            console.warn(`${log} name translation skipped: ${e instanceof Error ? e.message : String(e)}`);
+        }
+    }
+    const opener = name ?? poiName;
+
+    // The text, and its check (BR-CONTEUDO-011 item 7.b). One rewrite in all, shared with 7.a below.
+    let rewritesLeft = 1;
+    let maxChars = shortMaxChars(req.language);
+    const write = async (): Promise<string> => {
+        if (plan!.kind === "short_voice") return plan!.text!;
+        if (plan!.kind === "short_translation") {
+            req.guard?.paying();
+            const { text } = await translateWithGeminiWithUsage(plan!.from!.description_text, req.language, deps.geminiKey);
+            meta.source_language = plan!.from!.language;
+            return text;
+        }
+        for (;;) {
+            req.guard?.paying();
+            let composed;
+            try {
+                composed = await composeShortNarration(opener, req.language, deps.geminiKey, plan!.source!, maxChars);
+            } catch (e) {
+                if (e instanceof ComposeFailure) throw unavailable("compose_failed");
+                throw e;
+            }
+            meta.prompt_version = SHORT_PROMPT_VERSION;
+            meta.compose_model = composed.model;
+            meta.served_by = { compose: composed.modelVersion, via: composed.via };
+            meta.compose_usage = composed.usage;
+            if (opensWithName(composed.description, [opener, poiName])) return composed.description;
+            console.warn(`${log} the short does not open with the name of the place (BR-CONTEUDO-011 item 7.b)`);
+            if (rewritesLeft-- <= 0) throw unavailable("short_rejected");
+        }
+    };
+
+    let text = await write();
+    const lockId = crypto.randomUUID();
+    const sourceIds = plan.kind === "short_from_full"
+        ? { source_description_id: plan.long!.id, source_free_description_id: null }
+        : plan.from
+        ? { source_description_id: null, source_free_description_id: plan.from.id }
+        : { source_description_id: null, source_free_description_id: null };
+    if (plan.kind === "short_from_full") {
+        meta.source_language = plan.long!.language;
+        meta.source_description_hash = plan.long!.description_hash;
+    }
+    // A short voiced or translated from another short inherits the long it traces back to.
+    if (plan.from?.generation_meta?.source_description_hash) {
+        meta.source_description_hash = plan.from.generation_meta.source_description_hash;
+    }
+
+    const { data: written, error: writeError } = await deps.admin.schema("core").from("attraction_free_descriptions")
+        .upsert({
+            attraction_id: req.poiId,
+            language: req.language,
+            gender: req.gender,
+            name,
+            description_text: text,
+            audio_url: null,
+            ...sourceIds,
+            generation_meta: meta,
+            generating_since: req.withVoice ? new Date().toISOString() : null,
+            generating_by: req.withVoice ? lockId : null,
+        }, { onConflict: "attraction_id,language,gender" })
+        .select(SHORT_COLUMNS).single();
+    if (writeError || !written) {
+        console.error(`${log} the short was not written (${writeError?.code ?? "no row"})`);
+        throw new GenerationFailure(GenerationFailureCode.DESCRIPTION_WRITE_FAILED, writeError?.code ?? "no_row_returned");
+    }
+    const row = written as ShortRow;
+
+    // The security note of #1377: a long that changed while this short was written leaves it on the old text.
+    if (plan.kind === "short_from_full" && (await currentLongHash(deps, plan.long!.id)) !== plan.long!.description_hash) {
+        await discard(deps, row, log);
+        throw new GenerationFailure(GenerationFailureCode.GENERATION_LOCKED, "source_changed");
+    }
+
+    if (!req.withVoice) {
+        console.log(`${log} ${plan.kind}: text written, no voice (origin=${req.origin})`);
+        return { poi_id: req.poiId, variant: "short", description: text, audio_url: null, name, status: "generated" };
+    }
+
+    let spoken: { audio: ArrayBuffer; seconds: number | null };
+    let audioUrl: string;
+    try {
+        spoken = await speak(deps, text, req);
+        while (tooLong(spoken.seconds)) {
+            console.warn(`${log} the short speaks ${spoken.seconds?.toFixed(1)} s, over ${SHORT_AUDIO_SECONDS.ceiling} s (BR-CONTEUDO-011 item 7.a)`);
+            const composed = plan.kind === "short_from_facts" || plan.kind === "short_from_full";
+            if (!composed || rewritesLeft-- <= 0) {
+                await discard(deps, row, log);
+                throw unavailable("short_too_long");
+            }
+            maxChars = Math.floor(maxChars * REWRITE_SHARE);
+            text = await write();
+            meta.rewritten = true;
+            const { error } = await deps.admin.schema("core").from("attraction_free_descriptions")
+                .update({ description_text: text, generation_meta: meta }).eq("id", row.id).eq("generating_by", lockId);
+            if (error) throw new GenerationFailure(GenerationFailureCode.DESCRIPTION_WRITE_FAILED, error.code ?? "short_rewrite_failed");
+            spoken = await speak(deps, text, req);
+        }
+        audioUrl = await upload(deps, req, spoken.audio);
+        meta.audio_seconds = spoken.seconds;
+        await attachAudio(deps, row.id, lockId, audioUrl, meta);
+    } catch (e) {
+        await releaseLock(deps, row.id, lockId);
+        throw e;
+    }
+    console.log(`${log} ${plan.kind}: short published (${spoken.seconds?.toFixed(1)} s, ${text.length} chars)`);
+    return { poi_id: req.poiId, variant: "short", description: text, audio_url: audioUrl, name, status: "generated" };
+}

@@ -1,11 +1,11 @@
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 import { getSecretKey } from '../_shared/secret-key.ts';
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import {
-    generateMasterPack,
-    type GroundingSource,
-    type StoredGroundingFacts,
-} from "../_shared/masterPackGenerator.ts";
+import { generateMasterPack } from "../_shared/masterPackGenerator.ts";
+import { readGroundingFacts, saveGroundingFacts } from "../_shared/grounding-facts.ts";
+import { takeGenerationSlot } from "../_shared/generation-slot.ts";
+import { freeLanguageOf, freeOutcomeOf, isSingleVersion, originOf } from "../_shared/short-narration.ts";
+import { type ProductionGuard, serveOrProduceShort, type ShortDeps } from "./short-variant.ts";
 import {
     generatePartnerPack,
     type PartnerPackInput,
@@ -41,6 +41,10 @@ import {
     GenerationFailureCode,
 } from "../_shared/generation-failures.ts";
 import {
+    acceptsVariant,
+    type ContentConfig,
+    freeShortAudioAllowed,
+    readContentConfig,
     classifyProductionRequester,
     createGuideSampleRefusedResponse,
     decideContentProduction,
@@ -123,6 +127,41 @@ const GOOGLE_TTS_API_KEY = Deno.env.get("GOOGLE_TTS_API_KEY") ||
     Deno.env.get("GOOGLE_CLOUD_API_KEY") || "";
 
 const supabaseAdmin = createClient(SUPABASE_URL, SECRET_KEY);
+const shortDeps: ShortDeps = { admin: supabaseAdmin, geminiKey: GEMINI_API_KEY, ttsKey: GOOGLE_TTS_API_KEY };
+
+/**
+ * The columns of `core.attractions` every path reads. `source_annotation_id` decides, with `partner_client_id` and
+ * `entity_kind`, the single-version POI (BR-CONTEUDO-011 item 4, #1378).
+ */
+const ATTRACTION_COLUMNS =
+    "id, name, city, state, country, osm_tags, website, reference_links, entity_kind, type, partner_client_id, source_annotation_id, event_details!event_details_attraction_id_fkey(starts_at, ends_at, event_category, venue_attraction_id), place_details(place_type)";
+
+/**
+ * BR-MONETIZACAO-093 (#1378), read only for the free account and only with `content.poi_audience` on: the audience of
+ * the POI and the `free_hears` of a sponsorship in force (`starts_at <= now`, `ends_at` null or later). A read that
+ * fails answers `premium_only` without sponsorship for a POI it cannot see, which serves the free account nothing:
+ * the safe side of a switch that sells access.
+ */
+async function audienceOf(poiId: string): Promise<{ audience: string; freeHears: string | null }> {
+    const { data: poi, error } = await supabaseAdmin.schema("core").from("attractions")
+        .select("audience").eq("id", poiId).maybeSingle();
+    if (error) {
+        console.error(`[Gen-Desc::${poiId}] audience read failed (${error.code ?? "unknown"}): served as premium_only`);
+        return { audience: "premium_only", freeHears: null };
+    }
+    const audience = typeof (poi as { audience?: unknown } | null)?.audience === "string" ? (poi as { audience: string }).audience : "all";
+    if (audience === "all") return { audience, freeHears: null };
+    const now = new Date().toISOString();
+    const { data: sponsorships, error: sponsorError } = await supabaseAdmin.schema("core").from("attraction_sponsorships")
+        .select("free_hears").eq("attraction_id", poiId).lte("starts_at", now).or(`ends_at.is.null,ends_at.gt.${now}`)
+        .order("starts_at", { ascending: false }).limit(1);
+    if (sponsorError) {
+        console.error(`[Gen-Desc::${poiId}] sponsorship read failed (${sponsorError.code ?? "unknown"}): read as none`);
+        return { audience, freeHears: null };
+    }
+    const freeHears = (sponsorships as { free_hears?: string }[] | null)?.[0]?.free_hears ?? null;
+    return { audience, freeHears };
+}
 
 // --- Helpers ---
 function calculateDistance(
@@ -252,56 +291,14 @@ function isTranslationOfCurrentImport(generationMeta: unknown, imported: Importe
 }
 
 /**
- * BR-CONTEUDO-003 item 6.d (#1436): what the guide sample of an account without the right hooks into a
- * production. `claim` runs once, after every way of answering with what already exists and before the
- * lock; it throws to stop, and nothing is locked or paid yet. `paying` runs immediately before each
- * paid call (model, translation, voice): from the first one on, a failure keeps the claim, because the
- * money is gone and the account gets no second story (BR-AUDIO-030 item 3.2).
+ * What a production on behalf of an app account hooks into (`ProductionGuard`, `short-variant.ts`). `claim` runs
+ * once, after every way of answering with what already exists and before the lock; it throws to stop, and nothing is
+ * locked or paid yet. It takes the generation slot of the day (BR-CONTEUDO-010, #1378) and, on the guide sample of an
+ * account without the right (BR-CONTEUDO-003 item 6.d, #1436), claims its once. `paying` runs immediately before each
+ * paid call (model, translation, voice): from the first one on, a failure keeps the sample's claim, because the money
+ * is gone and the account gets no second story (BR-AUDIO-030 item 3.2).
  */
-interface SampleSpendGuard {
-    claim(): Promise<void>;
-    paying(): void;
-}
-
-/**
- * #1404: the raw output of the search of this POI, when one was kept (`core.attraction_grounding_facts`). A read
- * that fails is logged and answers null: the search then runs, which costs a search and loses nothing.
- */
-async function readGroundingFacts(poiId: string, logPrefix: string): Promise<StoredGroundingFacts | null> {
-    const { data, error } = await supabaseAdmin.schema("core")
-        .from("attraction_grounding_facts")
-        .select("facts_text, sources")
-        .eq("attraction_id", poiId)
-        .maybeSingle();
-    if (error) {
-        console.error(`${logPrefix} grounding facts read failed (${error.code ?? "unknown"}), the search runs`);
-        return null;
-    }
-    return (data as StoredGroundingFacts | null) ?? null;
-}
-
-/**
- * #1404: keeps the facts of a usable search, before the writing runs, so a writing that fails does not throw the paid
- * search away. One row per POI; a new search replaces it. A write that fails is logged and the generation goes on.
- */
-async function saveGroundingFacts(
-    poiId: string,
-    facts: { facts_text: string; sources: GroundingSource[]; model: string | null },
-    logPrefix: string,
-): Promise<void> {
-    const { error } = await supabaseAdmin.schema("core")
-        .from("attraction_grounding_facts")
-        .upsert({
-            attraction_id: poiId,
-            facts_text: facts.facts_text,
-            sources: facts.sources,
-            // The search prompt asks for English bullets, whatever language is being written.
-            language: "en",
-            model: facts.model,
-            collected_at: new Date().toISOString(),
-        }, { onConflict: "attraction_id" });
-    if (error) console.error(`${logPrefix} grounding facts not kept (${error.code ?? "unknown"})`);
-}
+type SampleSpendGuard = ProductionGuard;
 
 /**
  * The answer of a generated row leaves out `generated_by_*`: a regenerated row comes back from the
@@ -379,9 +376,15 @@ async function processPOIItem(
     audioDuration?: number,
     generatedBy?: GeneratedByInfo,
     partnerInput?: PartnerPackInput,
-    /** Only on the guide sample of an account without the right (BR-CONTEUDO-003 item 6.d, #1436). */
+    /** On every request of an app account (slot of BR-CONTEUDO-010) and on the guide sample (#1436). */
     sampleGuard?: SampleSpendGuard,
+    /**
+     * #1378. `reuseOnly`: the free account on a single-version POI (BR-CONTEUDO-011 item 4) gets the long only as it
+     * exists, voiced or translated, never written or refreshed for it. `movementKind`: kept in `generation_meta`.
+     */
+    options: { reuseOnly?: boolean; movementKind?: string | null } = {},
 ): Promise<any> {
+    const reuseOnly = options.reuseOnly === true;
     const LOG_PREFIX = `[Gen-Desc::${poi_id}]`;
     // Immediately before every paid call below, and nowhere else.
     const paying = () => sampleGuard?.paying();
@@ -544,7 +547,7 @@ async function processPOIItem(
                     (existing.generation_meta as { source_kind?: unknown } | null)?.source_kind === AUTHOR_TEXT_KIND;
                 // Check staleness (30 days)
                 // #1337: the name of a creator place does not age either (its row is born with `updated_at` null).
-                const keepsItsText = authorOriginal || nameOnlyPlace;
+                const keepsItsText = authorOriginal || nameOnlyPlace || reuseOnly;
                 const isStale = !keepsItsText && new Date().getTime() -
                         new Date(existing.updated_at).getTime() >
                     1000 * 60 * 60 * 24 * 30;
@@ -856,6 +859,12 @@ async function processPOIItem(
             };
         }
 
+        // #1378, BR-CONTEUDO-011 item 4: nothing to voice or translate, and this account may not have it written.
+        if (!result && reuseOnly) {
+            console.log(`${LOG_PREFIX} Single-version POI for the free account with no text in any language: nothing produced.`);
+            throw new GenerationFailure(GenerationFailureCode.CONTENT_UNAVAILABLE, "single_version_without_text");
+        }
+
         const partnerClientId = poiDataFromDB?.partner_client_id ?? null;
         if (!result && partnerClientId) {
             if (!partnerInput || !(partnerInput.blocks || []).length) {
@@ -981,7 +990,7 @@ async function processPOIItem(
             // #1404, BR-CONTEUDO-011 item 3: the search runs once per POI. Facts already kept are read and the search
             // is skipped. A curator's `force` searches again and replaces them: new reference links are why it is asked.
             const refreshFacts = !!force && generatedBy?.source !== "app_user";
-            const storedFacts = refreshFacts ? null : await readGroundingFacts(poi_id, LOG_PREFIX);
+            const storedFacts = refreshFacts ? null : await readGroundingFacts(supabaseAdmin, poi_id, LOG_PREFIX);
 
             paying();
             const masterResult = await generateMasterPack(
@@ -1007,7 +1016,7 @@ async function processPOIItem(
                 },
                 {
                     storedFacts,
-                    onFacts: (facts) => saveGroundingFacts(poi_id, facts, LOG_PREFIX),
+                    onFacts: (facts) => saveGroundingFacts(supabaseAdmin, poi_id, facts, LOG_PREFIX),
                 },
             );
             result = {
@@ -1060,6 +1069,8 @@ async function processPOIItem(
             }
         }
 
+        // #1378: the kind of movement the app reported with the request, for the record only (launch interface, section 2).
+        if (generationMeta && options.movementKind) generationMeta.movement_kind = options.movementKind;
         mark(generationMeta?.kind ? `gen_${generationMeta.kind}` : "gen");
 
         // 4. Save & Audio
@@ -1499,14 +1510,28 @@ serve(async (req) => {
         );
         // BR-CONTEUDO-003 item 6 (#1436): only a `not_entitled` refusal reads the body, to find the
         // one production an account without the right may ask for. Every other answer is as before.
+        // #1378, BR-MONETIZACAO-092 item 3: the same refusal lets the free account through for its short, and only
+        // when the request says `accepts_variant: true` (the build of the launch) and `content.free_short_audio` is on.
         let body: any;
         let guideSample: GuideSampleRequest | null = null;
+        let freeShort = false;
+        let contentConfig: ContentConfig | null = null;
         if (!productionGate.allowed) {
             if (productionGate.refusal === "not_entitled") {
                 body = await req.json().catch(() => null);
                 guideSample = guideSampleRequestOf(authResult, productionGate, body);
+                if (!guideSample && acceptsVariant(body)) {
+                    contentConfig = await readContentConfig("Generate-Description");
+                    if (!contentConfig) {
+                        return createProductionRefusedResponse(
+                            { ...productionGate, state: "unresolved", refusal: "entitlement_unavailable" },
+                            createSecureHeaders(corsHeaders),
+                        );
+                    }
+                    freeShort = freeShortAudioAllowed(productionGate, body, contentConfig);
+                }
             }
-            if (!guideSample) {
+            if (!guideSample && !freeShort) {
                 console.log(
                     `[Generate-Description] ⛔ production refused (refusal=${productionGate.refusal}, state=${productionGate.state})`,
                 );
@@ -1516,7 +1541,9 @@ serve(async (req) => {
                 );
             }
             console.log(
-                `[Generate-Description] guide sample exception (BR-CONTEUDO-003 item 6, state=${productionGate.state})`,
+                guideSample
+                    ? `[Generate-Description] guide sample exception (BR-CONTEUDO-003 item 6, state=${productionGate.state})`
+                    : `[Generate-Description] free account, short version (BR-MONETIZACAO-092)`,
             );
         }
 
@@ -1539,10 +1566,77 @@ serve(async (req) => {
             `[Generate-Description] 📋 Generated-by: ${generatedBy.source}`,
         );
 
+        // #1378: who decides the variant is the server. The free account gets the short (above); a CMS operator may
+        // ask for the short by `variant`; from the app the field is ignored, and every other request is the long.
+        const fromApp = productionGate.source === "app_user";
+        const operatorAskedShort = !fromApp && body?.variant === "short";
+        const origin = originOf(body?.origin);
+        const movementKind = typeof body?.movement_kind === "string" ? body.movement_kind.slice(0, 32) : null;
+        const freeLanguage = freeShort ? freeLanguageOf(body?.device_language, body?.language) : null;
+
+        // The guide sample claims the account's one story before the lock, and gives it back only when the
+        // generation fails before any paid call ran (BR-CONTEUDO-003 item 6.d, BR-AUDIO-030 item 3.2). Every item
+        // produced for an app account takes a slot of its day first (BR-CONTEUDO-010); serving what exists does not.
+        const sample = guideSample;
+        let claimed = false;
+        let spent = false;
+        const guard: ProductionGuard | undefined = fromApp
+            ? {
+                claim: async () => {
+                    if (sample) claimed = await claimGuideSample(authResult.userId!, sample);
+                    await takeGenerationSlot(supabaseAdmin, authResult.userId!, "Generate-Description");
+                },
+                paying: () => {
+                    spent = true;
+                },
+            }
+            : undefined;
+
+        /** One POI, answered with the variant the server decided. */
+        const answerItem = async (
+            poiId: string,
+            poiData: any,
+            item: { language: string; gender: "male" | "female"; withVoice: boolean; force?: boolean; audioDuration?: number; rawContext?: string; partnerInput?: PartnerPackInput },
+        ): Promise<Record<string, unknown>> => {
+            if (freeShort) {
+                const audience = contentConfig?.poi_audience ? await audienceOf(poiId) : null;
+                const outcome = audience ? freeOutcomeOf(audience.audience, audience.freeHears, true) : "short";
+                if (outcome === "premium_only") {
+                    console.log(`[Gen-Desc::${poiId}] premium_only POI for the free account (BR-MONETIZACAO-093): nothing served`);
+                    return { poi_id: poiId, variant: null, description: null, audio_url: null, reason: "premium_only" };
+                }
+                const withVoice = item.withVoice && origin !== "sheet";
+                if (outcome === "full" || isSingleVersion(poiData)) {
+                    const res = await processPOIItem(
+                        poiId, item.language, item.gender, withVoice, poiData,
+                        undefined, false, undefined, generatedBy, undefined, guard,
+                        { reuseOnly: true, movementKind },
+                    );
+                    return { ...res, poi_id: poiId, variant: "full" };
+                }
+                return { ...await serveOrProduceShort(shortDeps, {
+                    poiId, language: item.language, gender: item.gender, withVoice, origin, poi: poiData,
+                    force: false, movementKind, guard,
+                }) };
+            }
+            if (operatorAskedShort && !isSingleVersion(poiData)) {
+                return { ...await serveOrProduceShort(shortDeps, {
+                    poiId, language: item.language, gender: item.gender, withVoice: item.withVoice, origin: "guide",
+                    poi: poiData, force: item.force === true, movementKind: null,
+                }) };
+            }
+            const res = await processPOIItem(
+                poiId, item.language, item.gender, item.withVoice, poiData,
+                item.rawContext, item.force, item.audioDuration, generatedBy, item.partnerInput, guard,
+                { movementKind },
+            );
+            return { ...res, poi_id: poiId, variant: "full" };
+        };
+
         // --- BATCH PATH (APP) ---
         if (isBatch) {
             const batch = body as BatchRequest;
-            const sharedLang = (batch.language || "pt-br").toLowerCase();
+            const sharedLang = freeLanguage ?? (batch.language || "pt-br").toLowerCase();
             const sharedGender = batch.gender || "male";
             const userLocation = batch.user_location;
             const shouldGenAudio = batch.generate_audio !== false;
@@ -1578,10 +1672,8 @@ serve(async (req) => {
                 // evento e local na mesma tabela, e o prompt precisa saber qual é
                 // (evento tem data e não tem "ano de fundação"; local tem tipo).
                 // `type` rides the same read for the creator place guard (#1337, `isNameOnlyCreatorPlace`).
-                .select(
-                    "id, name, city, state, country, osm_tags, website, reference_links, entity_kind, type, partner_client_id, event_details!event_details_attraction_id_fkey(starts_at, ends_at, event_category, venue_attraction_id), place_details(place_type)",
-                )
-
+                // `audience` and `source_annotation_id` decide the variant of the free account (#1378).
+                .select(ATTRACTION_COLUMNS)
                 .in("id", poiIds);
 
             // 3. Process Sequentially (or chunked)
@@ -1591,17 +1683,14 @@ serve(async (req) => {
                 const poiData = poiInfos?.find((p: any) => p.id === item.poi_id) ||
                     {};
                 try {
-                    const res = await processPOIItem(
-                        item.poi_id,
-                        sharedLang,
-                        sharedGender,
-                        shouldGenAudio,
-                        poiData,
-                        undefined, // context override
-                        batch.force, // Use batch force if available
-                        batch.audio_duration, // Pass audio_duration from batch request
-                        generatedBy, // Track who generated this description
-                    );
+                    const res = await answerItem(item.poi_id, poiData, {
+                        language: sharedLang,
+                        gender: sharedGender,
+                        withVoice: shouldGenAudio,
+                        force: batch.force,
+                        // The free account's length is the short's, whatever the app asks (BR-MONETIZACAO-092).
+                        audioDuration: batch.audio_duration,
+                    });
                     results.push({
                         trigger_point_id: item.trigger_point_id,
                         poi_id: item.poi_id,
@@ -1652,7 +1741,7 @@ serve(async (req) => {
         } // --- LEGACY PATH (CMS) ---
         else {
             const manual = body as SingleRequest;
-            const language = guideSample?.language ?? (manual.language || "pt-br").toLowerCase();
+            const language = guideSample?.language ?? freeLanguage ?? (manual.language || "pt-br").toLowerCase();
             const gender = manual.gender || "male";
 
             // Fetch POI Data
@@ -1660,53 +1749,26 @@ serve(async (req) => {
                 .from("attractions")
                 // ✅ ver o comentário no caminho de batch: o prompt ramifica por
                 // entity_kind (poi | event | place).
-                .select(
-                    "name, city, state, country, osm_tags, website, reference_links, entity_kind, type, partner_client_id, event_details!event_details_attraction_id_fkey(starts_at, ends_at, event_category, venue_attraction_id), place_details(place_type)",
-                )
-
+                .select(ATTRACTION_COLUMNS)
                 .eq("id", manual.poi_id)
                 .single();
 
-            // BR-CONTEUDO-003 item 6.d (#1436): the guide sample claims the account's one story before
-            // the lock, and gives it back only when the generation fails before any paid call ran. A
-            // failure after the first paid call keeps it: the money is spent, and giving it back would
-            // let the account pay again and again for the story it can never get (BR-AUDIO-030 item 3.2,
-            // "uma geração por conta, reservada antes do gasto"). A client that gave up at 20 s does not
-            // give it back either: only a failure here does.
-            const sample = guideSample;
-            let claimed = false;
-            let spent = false;
-            const sampleGuard: SampleSpendGuard | undefined = sample
-                ? {
-                    claim: async () => {
-                        claimed = await claimGuideSample(authResult.userId!, sample);
-                    },
-                    paying: () => {
-                        spent = true;
-                    },
-                }
-                : undefined;
-
             let result;
             try {
-                result = await processPOIItem(
-                    manual.poi_id,
+                result = await answerItem(manual.poi_id, poiData, {
                     language,
                     gender,
-                    manual.generate_audio !== false,
-                    poiData,
+                    withVoice: manual.generate_audio !== false,
                     // The sample is the plain story of the POI: no CMS context, no forced rewrite of what
                     // exists, no length of its own, no partner input. Those are acts of the curation, never
                     // of a tourist: a length from the body made a text the voice refuses, after it was paid.
-                    sample ? undefined : manual.raw_context,
-                    sample ? false : manual.force, // Pass force flag from CMS
-                    sample ? undefined : manual.audio_duration,
-                    generatedBy, // Track who generated this description
+                    rawContext: sample ? undefined : manual.raw_context,
+                    force: sample ? false : manual.force, // Pass force flag from CMS
+                    audioDuration: sample ? undefined : manual.audio_duration,
                     // Only ever present on a CMS call about a partner's place. Absent everywhere else,
                     // and absent is what every other request has always sent.
-                    sample ? undefined : manual.partner_input,
-                    sampleGuard,
-                );
+                    partnerInput: sample ? undefined : manual.partner_input,
+                });
             } catch (e) {
                 if (e instanceof GuideSampleRefusal) {
                     console.log(`[Generate-Description] ⛔ guide sample refused (${e.reason})`);

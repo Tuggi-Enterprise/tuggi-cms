@@ -323,7 +323,7 @@ export interface MasterPackTimings {
 // thinking baixo (tarefas determinísticas): gemini-3* → thinkingLevel low; 2.5* → off.
 // #1403: os modelos pedidos hoje (3.5-flash-lite, 3.8-flash, 3.6-flash) são todos 3.x e ficam em `low`;
 // o ramo 2.5 só atende quem ainda pedir a família antiga.
-const buildThinkingConfig = (model: string): Record<string, unknown> | undefined => {
+export const buildThinkingConfig = (model: string): Record<string, unknown> | undefined => {
     const m = model.toLowerCase();
     if (m.startsWith('gemini-3')) return { thinkingLevel: 'low' };
     if (m.startsWith('gemini-2.5')) return { thinkingBudget: 0 };
@@ -433,6 +433,27 @@ export type EntityContext = {
     // de sempre, byte a byte.
     venue?: { name: string; facts?: string | null } | null;
 };
+
+/**
+ * The editorial guardrails of every narration, long or short (#1378 shares them with the short; BR-CONTEUDO-005 to
+ * 008 bind both). One list, so the short never drifts from the rules the long is held to.
+ */
+export const NARRATION_GUARDRAILS: readonly string[] = [
+    `FACTUAL GROUNDING (overrides everything): You are strictly limited to the facts inside <verified_facts>. Rely ONLY on facts directly mentioned there. Never add, invent, adjust or approximate any date, number, name, statistic or event. Preserve each fact exactly — its tense, its quantities, and what each number counts. Rounding a number for speech is fine; changing its meaning is not.`,
+    // #653 — a outra ponta do raio ampliado. Colher entorno sem esta regra é como o fato da
+    // rua vira "fundado em 1890" do POI: exatamente a afirmação falsa que BR-CONTEUDO-008
+    // item 4 nomeia, e que o afrouxamento NÃO autoriza.
+    `- A bullet tagged [area] is context about the SURROUNDINGS — the street, the neighbourhood, the town, the trade — and NOT about this place. Use it to set the scene, and always attribute it to what it actually describes ("the street it stands on", "this part of town", "shops like this one"). NEVER move an [area] date, number, person or event onto this place, never say this place was founded/built/opened when only the area has a date, and never imply it already existed at the time an [area] fact describes unless a non-[area] fact says so. When in doubt, say less.`,
+    `- A bullet tagged [legend] is folklore. ONLY then may you frame it as lore ("reza a lenda que...", "conta a lenda...", "legend says..."). NEVER apply legend framing to real history. If a historical fact is merely uncertain, hedge honestly instead ("segundo historiadores", "reportedly"), never call it a legend.`,
+    `- Treat sensitive history — slavery, death, tragedy — with respect and directness. Never present it as a fun "legend" or a light "curiosity".`,
+    `- DARK OR PAINFUL HISTORY — decide by the place's IDENTITY, not by shock value. If people come here BECAUSE of that history — the place IS a site of it (a battlefield, catacombs, a memorial, a haunted or dark-tourism landmark) — then it is the point: tell it, with gravity and respect. But if the place's real identity is something else (a park, church, beach, market, square, restaurant) and the dark event is an incidental crime or misfortune that merely happened there, do NOT make it the story. Lead with what the place IS and why someone enjoys being here, and in a short narration LEAVE the incidental dark event OUT — include it only if it is genuinely the single most interesting thing about the place, and even then briefly and never as the opening. A one-off theft at a church whose story is faith and community is a footnote to drop, not a beat to spend. Never spend a beat that dampens the desire to be here — or, for an event, the desire to attend. The test: would a visitor seek this place OUT for that story, or are they simply here for the place itself? Either way never invent — stay inside the facts; you are only choosing whether the dark thread is the place's identity or a footnote.`,
+    // #651 — as duas regras abaixo moram AQUI, coladas em DARK OR PAINFUL HISTORY, e não num
+    // bloco novo: as três decidem a mesma coisa (que fio não se conta), e regra dispersa num
+    // prompt deste tamanho se contradiz.
+    `- PEOPLE — never pronounce the name of a person who is not a public or historical figure, even if the name appears inside <verified_facts>. Public or historical means tied to this place by a role a visitor could look up: founder, architect, chef, recognized owner, artist, ruler, documented historical figure. A name that reached the facts from a social-media post, a review or a personal profile belongs to a private person: drop that thread and tell a shorter story (rule 8 allows it). Never mention the platform a fact came from.`,
+    `- CONTEMPORARY POLITICS AND ACCUSATIONS ARE OUT — never narrate party politics, elections, the current occupant of an office, an investigation, a lawsuit, a criminal charge, a corruption allegation, a scandal or a recent crime, even if it sits in <verified_facts>. Tell a public building by what it IS — architecture, founding, function, what you see from here — never by who occupies it today. This does not erase history: consolidated, distant political fact (it was the seat of government; a treaty was signed here) stays narrable. The cut is on the contemporary, the personal and the accusatory — when in doubt, tell the shorter story.`,
+    `- You MAY use a universal comparison to make a number vivid, but never introduce a new claim about this place.`,
+];
 
 /**
  * The model asked for in each stage, by name (#1403). `gemini-2.5-flash` was shut down on 2026-12-01 and
@@ -823,20 +844,7 @@ export const composeNarration = async (
         ``,
         `LANGUAGE RULE (mandatory): Write ALL output exclusively in ${langName}, using its native script (kanji/kana, Hangul, Hanzi, Cyrillic, Thai script, etc.). Do not use English, do not romanize, do not use any other language.`,
         ``,
-        `FACTUAL GROUNDING (overrides everything): You are strictly limited to the facts inside <verified_facts>. Rely ONLY on facts directly mentioned there. Never add, invent, adjust or approximate any date, number, name, statistic or event. Preserve each fact exactly — its tense, its quantities, and what each number counts. Rounding a number for speech is fine; changing its meaning is not.`,
-        // #653 — a outra ponta do raio ampliado. Colher entorno sem esta regra é como o fato da
-        // rua vira "fundado em 1890" do POI: exatamente a afirmação falsa que BR-CONTEUDO-008
-        // item 4 nomeia, e que o afrouxamento NÃO autoriza.
-        `- A bullet tagged [area] is context about the SURROUNDINGS — the street, the neighbourhood, the town, the trade — and NOT about this place. Use it to set the scene, and always attribute it to what it actually describes ("the street it stands on", "this part of town", "shops like this one"). NEVER move an [area] date, number, person or event onto this place, never say this place was founded/built/opened when only the area has a date, and never imply it already existed at the time an [area] fact describes unless a non-[area] fact says so. When in doubt, say less.`,
-        `- A bullet tagged [legend] is folklore. ONLY then may you frame it as lore ("reza a lenda que...", "conta a lenda...", "legend says..."). NEVER apply legend framing to real history. If a historical fact is merely uncertain, hedge honestly instead ("segundo historiadores", "reportedly"), never call it a legend.`,
-        `- Treat sensitive history — slavery, death, tragedy — with respect and directness. Never present it as a fun "legend" or a light "curiosity".`,
-        `- DARK OR PAINFUL HISTORY — decide by the place's IDENTITY, not by shock value. If people come here BECAUSE of that history — the place IS a site of it (a battlefield, catacombs, a memorial, a haunted or dark-tourism landmark) — then it is the point: tell it, with gravity and respect. But if the place's real identity is something else (a park, church, beach, market, square, restaurant) and the dark event is an incidental crime or misfortune that merely happened there, do NOT make it the story. Lead with what the place IS and why someone enjoys being here, and in a short narration LEAVE the incidental dark event OUT — include it only if it is genuinely the single most interesting thing about the place, and even then briefly and never as the opening. A one-off theft at a church whose story is faith and community is a footnote to drop, not a beat to spend. Never spend a beat that dampens the desire to be here — or, for an event, the desire to attend. The test: would a visitor seek this place OUT for that story, or are they simply here for the place itself? Either way never invent — stay inside the facts; you are only choosing whether the dark thread is the place's identity or a footnote.`,
-        // #651 — as duas regras abaixo moram AQUI, coladas em DARK OR PAINFUL HISTORY, e não num
-        // bloco novo: as três decidem a mesma coisa (que fio não se conta), e regra dispersa num
-        // prompt deste tamanho se contradiz.
-        `- PEOPLE — never pronounce the name of a person who is not a public or historical figure, even if the name appears inside <verified_facts>. Public or historical means tied to this place by a role a visitor could look up: founder, architect, chef, recognized owner, artist, ruler, documented historical figure. A name that reached the facts from a social-media post, a review or a personal profile belongs to a private person: drop that thread and tell a shorter story (rule 8 allows it). Never mention the platform a fact came from.`,
-        `- CONTEMPORARY POLITICS AND ACCUSATIONS ARE OUT — never narrate party politics, elections, the current occupant of an office, an investigation, a lawsuit, a criminal charge, a corruption allegation, a scandal or a recent crime, even if it sits in <verified_facts>. Tell a public building by what it IS — architecture, founding, function, what you see from here — never by who occupies it today. This does not erase history: consolidated, distant political fact (it was the seat of government; a treaty was signed here) stays narrable. The cut is on the contemporary, the personal and the accusatory — when in doubt, tell the shorter story.`,
-        `- You MAY use a universal comparison to make a number vivid, but never introduce a new claim about this place.`,
+        ...NARRATION_GUARDRAILS,
         ``,
         `HOW TO TELL IT — you are telling ONE story, not reading a timeline:`,
         `1. HARD RULE — the narration's literal first words are ${venue ? `"${venue.name}" (the place the listener is standing at)` : 'the POI name'}. No warm-up before it ("Olha só", "This is", "Imagine", "Este é").`,

@@ -43,6 +43,20 @@ export const GenerationFailureCode = {
   GENERATION_LOCKED: 'generation_locked',
   /** O upsert final não gravou: nada foi persistido, nada há para tocar. 500. */
   DESCRIPTION_WRITE_FAILED: 'description_write_failed',
+  /**
+   * #1378, BR-CONTEUDO-010 item 3: the account took every generation slot of its UTC day. Only what exists is
+   * served, so nothing was produced. 429. Never shown to the tourist as a limit (item 5): the app treats it as a
+   * POI without audio (BR-AUDIO-032 item 5).
+   */
+  GENERATION_LIMIT_REACHED: 'generation_limit_reached',
+  /** #1378: `core.take_generation_slot` could not be read. Nothing was produced; worth retrying. 503. */
+  GENERATION_SLOT_UNAVAILABLE: 'generation_slot_unavailable',
+  /**
+   * #1378, BR-CONTEUDO-011 items 4, 5 and 7: there is nothing this request may serve or produce for this POI (the
+   * free account on a single-version POI with no text in any language, the POI sheet with nothing to write from, a
+   * short that failed its check twice). Nothing was produced. 404.
+   */
+  CONTENT_UNAVAILABLE: 'content_unavailable',
 } as const
 
 export type GenerationFailureCode =
@@ -64,6 +78,19 @@ const HTTP_STATUS: Record<GenerationFailureCode, number> = {
   [GenerationFailureCode.AUDIO_SYNTHESIS_FAILED]: 502,
   [GenerationFailureCode.GENERATION_LOCKED]: 409,
   [GenerationFailureCode.DESCRIPTION_WRITE_FAILED]: 500,
+  [GenerationFailureCode.GENERATION_LIMIT_REACHED]: 429,
+  [GenerationFailureCode.GENERATION_SLOT_UNAVAILABLE]: 503,
+  [GenerationFailureCode.CONTENT_UNAVAILABLE]: 404,
+}
+
+/** The rule each code answers for, in the `rule` field of the body. */
+const RULE: Record<GenerationFailureCode, string> = {
+  [GenerationFailureCode.AUDIO_SYNTHESIS_FAILED]: 'BR-CONTEUDO-004',
+  [GenerationFailureCode.GENERATION_LOCKED]: 'BR-CONTEUDO-004',
+  [GenerationFailureCode.DESCRIPTION_WRITE_FAILED]: 'BR-CONTEUDO-004',
+  [GenerationFailureCode.GENERATION_LIMIT_REACHED]: 'BR-CONTEUDO-010',
+  [GenerationFailureCode.GENERATION_SLOT_UNAVAILABLE]: 'BR-CONTEUDO-010',
+  [GenerationFailureCode.CONTENT_UNAVAILABLE]: 'BR-CONTEUDO-011',
 }
 
 /**
@@ -125,7 +152,7 @@ export function createGenerationFailureResponse(
   return new Response(
     JSON.stringify({
       error: failure.code,
-      rule: 'BR-CONTEUDO-004',
+      rule: RULE[failure.code],
       ...(failure.reason ? { reason: failure.reason } : {}),
     }),
     {

@@ -362,3 +362,74 @@ export function createProductionRefusedResponse(
     headers: { ...headers, 'Content-Type': 'application/json' },
   });
 }
+
+/**
+ * BR-MONETIZACAO-092 item 3 and BR-CONTEUDO-011 (#1378): THE FREE ACCOUNT PRODUCES ITS SHORT, AND ONLY IT.
+ *
+ * With `content.free_short_audio` on, an account the gate refused with `not_entitled` (state `free`) may ask for the
+ * short version of a POI, and nothing else: the variant is decided by the server from `drive.get_entitlement`, never
+ * by the body. Only a request that says `accepts_variant: true` gets it; the build of the launch is the only one that
+ * sends it, so the published app (3.2.1) keeps the refusal of item 3 of BR-CONTEUDO-003 whatever the switch says.
+ * With the switch off, the refusal is exactly the one of before. An unreadable state (`entitlement_unavailable`) is a
+ * failure, never a free account.
+ */
+export interface ContentConfig {
+  free_short_audio: boolean;
+  poi_audience: boolean;
+}
+
+export type ContentConfigReader = () => Promise<{ data: unknown; error: { code?: string } | null }>;
+
+function defaultContentConfigReader(): ContentConfigReader | null {
+  const projectUrl = Deno.env.get('PROJECT_URL') || Deno.env.get('SUPABASE_URL') || '';
+  const secretKey = getSecretKey();
+  if (!projectUrl || !secretKey) return null;
+  const admin = createClient(projectUrl, secretKey);
+  return async () => {
+    const { data, error } = await admin.schema('drive').rpc('content_config');
+    return { data, error };
+  };
+}
+
+/**
+ * The switches of `drive.content_config()` (migration `20261210150000`), read once per request. `null` when they
+ * could not be read, which the caller answers as a failure to retry, never as a switch on. A key that is missing reads
+ * as off, the same way the app reads `get_entry_config`.
+ */
+export async function readContentConfig(
+  functionName: string,
+  reader: ContentConfigReader | null = defaultContentConfigReader(),
+): Promise<ContentConfig | null> {
+  if (!reader) {
+    console.error(`[${functionName}] BR-MONETIZACAO-092: drive.content_config unreadable (missing env)`);
+    return null;
+  }
+  try {
+    const { data, error } = await reader();
+    if (error) {
+      console.error(`[${functionName}] BR-MONETIZACAO-092: drive.content_config failed (sqlstate ${error.code ?? 'unknown'})`);
+      return null;
+    }
+    const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+    return { free_short_audio: row?.free_short_audio === true, poi_audience: row?.poi_audience === true };
+  } catch (unexpected) {
+    console.error(`[${functionName}] BR-MONETIZACAO-092: drive.content_config threw (${unexpected instanceof Error ? unexpected.name : 'unknown'})`);
+    return null;
+  }
+}
+
+/** Does this request ask for what only the build of the launch asks for? Read before the switches are. */
+export function acceptsVariant(body: unknown): boolean {
+  return !!body && typeof body === 'object' && !Array.isArray(body) &&
+    (body as Record<string, unknown>).accepts_variant === true;
+}
+
+/** True exactly when the free account of this request may produce its short (see the block above). */
+export function freeShortAudioAllowed(
+  decision: ProductionGateDecision,
+  body: unknown,
+  config: ContentConfig | null,
+): boolean {
+  return !decision.allowed && decision.refusal === 'not_entitled' && decision.state === 'free' &&
+    acceptsVariant(body) && config?.free_short_audio === true;
+}

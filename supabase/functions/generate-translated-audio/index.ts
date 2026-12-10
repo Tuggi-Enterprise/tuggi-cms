@@ -17,6 +17,8 @@ import {
   createProductionRefusedResponse,
 } from '../_shared/content-production-gate.ts';
 import { rebuildReadModel } from '../_shared/read-model.ts';
+import { takeGenerationSlot } from '../_shared/generation-slot.ts';
+import { asGenerationFailure, createGenerationFailureResponse } from '../_shared/generation-failures.ts';
 import { pickSourceDescription, type TranslationCandidate } from '../_shared/venueComposition.ts';
 import {
   isUserRoute,
@@ -814,6 +816,11 @@ serve(async (req) => {
     // would be stored as the language's ready text of a CMS route or POI, read by every tourist and by the site.
     // The app never sends these fields; for an app user they are dropped, as if absent.
     const fromOperator = productionRequesterOf(authResult) !== 'app_user';
+    // #1378, BR-CONTEUDO-010: every mode below produces (nothing here serves what exists), so an app account takes one
+    // slot of its UTC day per request, after the request is known to be valid and before the first paid call. The CMS
+    // operator and the platform take none (item 6).
+    const takeSlot = () =>
+      fromOperator ? Promise.resolve() : takeGenerationSlot(supabaseAdmin, authResult.userId!, 'Generate-Translated-Audio');
     const callerText = fromOperator
       ? { originalName: body.originalName, originalDescription: body.originalDescription, retranslate: body.retranslate === true }
       : { originalName: undefined, originalDescription: undefined, retranslate: false };
@@ -851,6 +858,7 @@ serve(async (req) => {
           { status: 422, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
+      await takeSlot();
       const produced = await produceRouteTranslation(requestId, routeId, targetLanguage, voiceGender, {
         generateAudio: body.generateAudio !== false,
         originalName: callerText.originalName,
@@ -875,6 +883,7 @@ serve(async (req) => {
       console.log(`[${requestId}] POI NAME-ONLY: attractionId=${attractionId} language=${targetLanguage}`);
 
       const originalName = callerText.originalName ?? await getAttractionName(attractionId);
+      await takeSlot();
 
       // Use the existing translated description (if any) as disambiguation context.
       let nameContext: string | undefined;
@@ -906,6 +915,7 @@ serve(async (req) => {
     // Name always localizes to the target language (proper-noun aware), even
     // when the source description already matches the target language.
     const originalName = callerText.originalName ?? await getAttractionName(attractionId!);
+    await takeSlot();
     const needsDescTranslation = sourceLang.toLowerCase() !== targetLanguage.toLowerCase();
 
     const [translatedText, translatedName] = await Promise.all([
@@ -941,6 +951,9 @@ serve(async (req) => {
 
   } catch (error) {
     console.error(`[${requestId}] Error in generate-translated-audio function:`, error);
+    // A typed failure (the generation slot of BR-CONTEUDO-010) answers its own status and code.
+    const failure = asGenerationFailure(error);
+    if (failure) return createGenerationFailureResponse(failure, { ...corsHeaders });
     return new Response(
       JSON.stringify({
         error: error instanceof Error ? error.message : 'Unknown error occurred'

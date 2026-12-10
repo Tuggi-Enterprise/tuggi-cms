@@ -7,10 +7,20 @@
  * Run: deno test --allow-all --no-check --import-map=_tests/import_map.json _tests/generate-translated-audio-kept-text.test.ts
  */
 import { assert, assertEquals } from './assert.ts';
-import { fetchCalls, loadHandler, network, request, scenario } from './harness.ts';
+import { fetchCalls, loadHandler, network, request as harnessRequest, scenario } from './harness.ts';
 import type { TableAnswer } from './fakes/supabase-js.ts';
 
 const handler = await loadHandler('generate-translated-audio');
+
+/**
+ * #1378, BR-CONTEUDO-010: every production for an app account takes a slot of its day first. This suite is about
+ * other rules, so the day always has room unless a test scripts `take_generation_slot` itself.
+ */
+function request(body: unknown): Request {
+  const built = harnessRequest(body);
+  scenario.rpcs.take_generation_slot ??= { data: true, error: null };
+  return built;
+}
 
 const ROUTE_ID = '14811481-1481-4481-8481-148114811481';
 const CURATOR = { id: '77777777-7777-4777-8777-777777777777', email: 'curator@tuggi.app', is_anonymous: false };

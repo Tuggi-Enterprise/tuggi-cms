@@ -8,9 +8,19 @@
  *   supabase/functions/_tests/
  */
 import { assert, assertEquals } from './assert.ts';
-import { fetchBodies, fetchCalls, loadHandler, network, request, scenario } from './harness.ts';
+import { fetchBodies, fetchCalls, loadHandler, network, request as harnessRequest, scenario } from './harness.ts';
 
 const handler = await loadHandler('generate-translated-audio');
+
+/**
+ * #1378, BR-CONTEUDO-010: every production for an app account takes a slot of its day first. This suite is about
+ * other rules, so the day always has room unless a test scripts `take_generation_slot` itself.
+ */
+function request(body: unknown): Request {
+  const built = harnessRequest(body);
+  scenario.rpcs.take_generation_slot ??= { data: true, error: null };
+  return built;
+}
 
 const ROUTE_ID = '44444444-4444-4444-8444-444444444444';
 const LIVE_REVISION = '55555555-5555-4555-8555-555555555555';

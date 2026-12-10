@@ -6,9 +6,19 @@
  *   _tests/generate-description-guide-sample.test.ts
  */
 import { assert, assertEquals } from './assert.ts';
-import { fetchBodies, fetchCalls, GUEST, loadHandler, network, PERMANENT, request, scenario } from './harness.ts';
+import { fetchBodies, fetchCalls, GUEST, loadHandler, network, PERMANENT, request as harnessRequest, scenario } from './harness.ts';
 
 const handler = await loadHandler('generate-description');
+
+/**
+ * #1378, BR-CONTEUDO-010: every production for an app account takes a slot of its day first. This suite is about
+ * other rules, so the day always has room unless a test scripts `take_generation_slot` itself.
+ */
+function request(body: unknown): Request {
+  const built = harnessRequest(body);
+  scenario.rpcs.take_generation_slot ??= { data: true, error: null };
+  return built;
+}
 
 const POI_ID = '77777777-7777-4777-8777-777777777777';
 const SAMPLE = { poi_id: POI_ID, language: 'fr-fr', guide_sample: true };
@@ -467,6 +477,23 @@ Deno.test('BR-CONTEUDO-003 item 6: a regenerated row answers without the generat
     assertEquals(response.status, 200, JSON.stringify(answer));
     assertEquals(answer.data.id, 'row-1');
     assertEquals(Object.keys(answer.data).filter((k) => k.startsWith('generated_by_')), []);
+  } finally {
+    reset();
+  }
+});
+
+Deno.test('BR-CONTEUDO-010 (#1378): a sample refused by the daily slot gives its claim back, and nothing is paid', async () => {
+  freeAccount();
+  poiScenario();
+  paidApisAnswer();
+  scenario.rpcs.take_generation_slot = { data: false, error: null };
+  try {
+    const response = await handler(request(SAMPLE));
+    assertEquals(response.status, 429);
+    assertEquals((await response.json()).error, 'generation_limit_reached');
+    assertEquals(claims.length, 1);
+    assertEquals(releases.length, 1);
+    assertEquals(paidCalls().length, 0);
   } finally {
     reset();
   }

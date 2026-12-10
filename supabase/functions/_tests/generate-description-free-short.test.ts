@@ -1,0 +1,531 @@
+/**
+ * #1378: the variant is decided by the server, the free account hears the short, the five steps of reuse, the gate and
+ * the anti-abuse lock (BR-MONETIZACAO-092, BR-CONTEUDO-011, BR-CONTEUDO-010, BR-AUDIO-032).
+ *
+ * No supplier is reached: `fetch` is the harness stub and the database is the fake client. The real length of the
+ * short in production is measured by the operator after the deploy (ffprobe), with the command in the card.
+ *
+ * Run (from supabase/functions): deno test --allow-all --no-check --import-map=_tests/import_map.json \
+ *   _tests/generate-description-free-short.test.ts
+ */
+import { assert, assertEquals } from './assert.ts';
+import { fetchBodies, fetchCalls, loadHandler, network, PERMANENT, request, scenario } from './harness.ts';
+import {
+  freeLanguageOf,
+  freeOutcomeOf,
+  isSingleVersion,
+  mp3DurationSeconds,
+  opensWithName,
+  SHORT_AUDIO_SECONDS,
+  shortMaxChars,
+  storableAudioUrl,
+} from '../_shared/short-narration.ts';
+import { freeShortAudioAllowed } from '../_shared/content-production-gate.ts';
+
+const handler = await loadHandler('generate-description');
+
+const POI_ID = '55555555-5555-4555-8555-555555555555';
+const LONG_ID = 'long-pt';
+const LONG_HASH = 'hash-of-the-long';
+const LONG_TEXT = 'Farol de Arraial, aceso em 1836, guiou baleeiros por quase dois séculos sobre o morro.';
+const FACTS = '[type] Lighthouse lit in 1836.\n[curiosity] Its lamp was carried up by mule.';
+const SHORT_TEXT = 'Farol de Arraial: a lâmpada dele subiu o morro no lombo de uma mula, em 1836.';
+const FREE_BODY = { poi_id: POI_ID, language: 'pt-br', device_language: 'pt-BR', accepts_variant: true, origin: 'guide', audio_duration: 30 };
+
+/** An MP3 of `seconds` (MPEG 2 Layer III, 24 kHz, 32 kbps: 96 bytes and 24 ms per frame), the format Google answers. */
+function fakeMp3(seconds: number): Uint8Array {
+  const frames = Math.round(seconds / 0.024);
+  const out = new Uint8Array(frames * 96);
+  for (let f = 0; f < frames; f++) out.set([0xff, 0xf3, 0x44, 0xc0], f * 96);
+  return out;
+}
+const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+
+interface World {
+  config?: { free_short_audio: boolean; poi_audience: boolean };
+  state?: string;
+  slot?: boolean | 'error';
+  shorts?: Record<string, unknown>[];
+  longs?: Record<string, unknown>[];
+  facts?: Record<string, unknown> | null;
+  poi?: Record<string, unknown>;
+  audience?: string;
+  sponsorship?: Record<string, unknown> | null;
+  /** What the long's hash reads after the short is written (the security note of #1377). */
+  longHashAfterWrite?: string;
+}
+
+let slotCalls = 0;
+let configCalls = 0;
+
+function arrange(world: World = {}) {
+  slotCalls = 0;
+  configCalls = 0;
+  scenario.user = PERMANENT;
+  scenario.entitlement = { data: [{ state: world.state ?? 'free' }], error: null };
+  scenario.tableErrors = {};
+  scenario.rpcs = {
+    content_config: () => {
+      configCalls++;
+      return { data: { ...(world.config ?? { free_short_audio: true, poi_audience: false }), generation_daily_abuse_limit: 1000 }, error: null };
+    },
+    take_generation_slot: () => {
+      slotCalls++;
+      return world.slot === 'error'
+        ? { data: null, error: { code: '57014' } }
+        : { data: world.slot ?? true, error: null };
+    },
+  };
+  const longs = world.longs ?? [];
+  scenario.tables = {
+    attractions: (chain: string[]) =>
+      chain.includes('maybeSingle')
+        ? { audience: world.audience ?? 'all' }
+        : (world.poi ?? { id: POI_ID, name: 'Farol de Arraial', city: 'Arraial do Cabo', state: 'RJ', country: 'Brazil', entity_kind: 'poi' }),
+    attraction_sponsorships: () => (world.sponsorship ? [world.sponsorship] : []),
+    attraction_grounding_facts: (chain: string[]) => chain.includes('maybeSingle') ? (world.facts ?? null) : null,
+    attraction_free_descriptions: (chain: string[]) => {
+      if (chain.includes('upsert')) return { id: 'short-new', ...(lastWrite('upsert') ?? {}) };
+      if (chain.includes('update')) return [{ id: 'short-new' }];
+      if (chain.includes('delete')) return null;
+      return world.shorts ?? [];
+    },
+    attraction_descriptions: (chain: string[]) => {
+      if (chain.includes('maybeSingle') && chain.filter((m) => m === 'eq').length === 1 && !chain.includes('neq')) {
+        return { description_hash: world.longHashAfterWrite ?? LONG_HASH, description: LONG_TEXT };
+      }
+      if (chain.includes('upsert') && chain.includes('single')) return { id: 'row-1' };
+      if (chain.includes('maybeSingle')) return longs.find((l) => l.language === 'pt-br') ?? null;
+      if (chain.includes('limit') && chain.filter((m) => m === 'eq').length === 3) return [];
+      return longs;
+    },
+  };
+}
+
+function lastWrite(op: string): Record<string, unknown> | undefined {
+  const w = [...scenario.writes].reverse().find((x) => x.table === 'attraction_free_descriptions' && x.op === op);
+  return w?.values as Record<string, unknown> | undefined;
+}
+
+const isSearch = (b: string | null) => (b ?? '').includes('google_search');
+const searches = () => fetchBodies.filter(isSearch).length;
+const shortComposes = () => fetchBodies.filter((b) => (b ?? '').includes('SHORT version')).length;
+const ttsCalls = () => fetchCalls.filter((u) => u.includes('texttospeech.googleapis.com')).length;
+const paidCalls = () =>
+  fetchCalls.filter((u) => u.includes('generativelanguage.googleapis.com') || u.includes('texttospeech.googleapis.com')).length;
+const shortWrites = () => scenario.writes.filter((w) => w.table === 'attraction_free_descriptions');
+const shortDeletes = () => scenario.calls.filter((c) => c === 'from:attraction_free_descriptions').length;
+
+/** Gemini by stage, Google TTS with an MP3 of the given lengths, one per call. */
+function suppliers(opts: { audioSeconds?: number[]; shortText?: string[]; translation?: string } = {}) {
+  const lengths = [...(opts.audioSeconds ?? [11])];
+  const texts = [...(opts.shortText ?? [SHORT_TEXT])];
+  network.reply = (url) => {
+    if (url.includes('texttospeech.googleapis.com')) {
+      const seconds = lengths.length > 1 ? lengths.shift()! : lengths[0];
+      return new Response(JSON.stringify({ audioContent: base64(fakeMp3(seconds)) }), { status: 200 });
+    }
+    const body = fetchBodies[fetchBodies.length - 1] ?? '';
+    let text: string;
+    if (isSearch(body)) text = FACTS;
+    else if (body.includes('SHORT version')) text = `<master_description>${texts.length > 1 ? texts.shift() : texts[0]}</master_description>`;
+    else if (body.includes('tourism localization expert')) text = 'Farol de Arraial';
+    else text = opts.translation ?? 'Arraial lighthouse: its lamp went up the hill on a mule, in 1836.';
+    return new Response(
+      JSON.stringify({
+        candidates: [{
+          finishReason: 'STOP',
+          content: { parts: [{ text }] },
+          groundingMetadata: isSearch(body) ? { webSearchQueries: ['q'], groundingChunks: [{ web: { uri: 'https://s.test', title: 'S' } }] } : undefined,
+        }],
+        usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1 },
+      }),
+      { status: 200 },
+    );
+  };
+}
+
+const LONG_PT = { id: LONG_ID, language: 'pt-br', description: LONG_TEXT, description_hash: LONG_HASH, name: 'Farol de Arraial' };
+
+// ── The gate and the switch ─────────────────────────────────────────────────────────────────────
+
+Deno.test('BR-MONETIZACAO-092: with the switch off, the free account gets the refusal of today, and nothing is paid', async () => {
+  arrange({ config: { free_short_audio: false, poi_audience: false } });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 403);
+  assertEquals((await response.json()).error, 'content_production_not_entitled');
+  assertEquals(paidCalls(), 0);
+  assertEquals(slotCalls, 0);
+});
+
+Deno.test('BR-MONETIZACAO-092 item 3: without accepts_variant (the published 3.2.1) the free account gets the refusal of today, switch on or not', async () => {
+  arrange({ shorts: [{ id: 's1', language: 'pt-br', gender: 'male', description_text: SHORT_TEXT, audio_url: 'http://a/short.mp3' }] });
+  suppliers();
+  const { accepts_variant: _drop, ...published } = FREE_BODY;
+  const response = await handler(request(published));
+  assertEquals(response.status, 403);
+  assertEquals(configCalls, 0, 'the switches are not even read for the published app');
+  assertEquals(paidCalls(), 0);
+});
+
+Deno.test('BR-MONETIZACAO-092: switches that cannot be read are a failure to retry (503), never a switch on', async () => {
+  arrange();
+  scenario.rpcs.content_config = { data: null, error: { code: '57014' } };
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 503);
+  assertEquals(paidCalls(), 0);
+});
+
+Deno.test('BR-MONETIZACAO-092: the gate lets the free account through only with accepts_variant and the switch on', () => {
+  const free = { allowed: false, source: 'app_user' as const, state: 'free' as const, refusal: 'not_entitled' as const };
+  const on = { free_short_audio: true, poi_audience: false };
+  assertEquals(freeShortAudioAllowed(free, { accepts_variant: true }, on), true);
+  assertEquals(freeShortAudioAllowed(free, { accepts_variant: 'true' }, on), false);
+  assertEquals(freeShortAudioAllowed(free, {}, on), false);
+  assertEquals(freeShortAudioAllowed(free, { accepts_variant: true }, { ...on, free_short_audio: false }), false);
+  assertEquals(freeShortAudioAllowed(free, { accepts_variant: true }, null), false);
+  const unresolved = { allowed: false, source: 'app_user' as const, state: 'unresolved' as const, refusal: 'entitlement_unavailable' as const };
+  assertEquals(freeShortAudioAllowed(unresolved, { accepts_variant: true }, on), false);
+});
+
+// ── The five steps ──────────────────────────────────────────────────────────────────────────────
+
+Deno.test('BR-CONTEUDO-011 item 3 step 1: the short in the language is served, no paid call and no slot', async () => {
+  arrange({
+    longs: [LONG_PT],
+    shorts: [{ id: 's1', language: 'pt-br', gender: 'male', description_text: SHORT_TEXT, audio_url: 'http://a/short.mp3', source_description_id: LONG_ID, generation_meta: { source_description_hash: LONG_HASH } }],
+  });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 200);
+  const { data } = await response.json();
+  assertEquals([data.variant, data.description, data.audio_url, data.poi_id], ['short', SHORT_TEXT, 'http://a/short.mp3', POI_ID]);
+  assertEquals(paidCalls(), 0);
+  assertEquals(slotCalls, 0, 'serving what exists takes no slot (BR-CONTEUDO-010 item 1)');
+});
+
+Deno.test('BR-MONETIZACAO-092 item 3: the free account asking 30 s gets the short; audio_duration of the app never reaches the writing', async () => {
+  arrange({ facts: { facts_text: FACTS, sources: [] }, longs: [LONG_PT] });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 200);
+  assertEquals((await response.json()).data.variant, 'short');
+  const writing = fetchBodies.find((b) => (b ?? '').includes('SHORT version')) ?? '';
+  assert(writing.includes(`UNDER ${shortMaxChars('pt-br')} characters`), 'the wall is the short one');
+  assert(!fetchBodies.some((b) => (b ?? '').includes('~30s')), 'the 30 s of the app is ignored');
+});
+
+Deno.test('BR-CONTEUDO-011 item 3 step 2: a short in another language is translated and voiced, zero searches, one slot', async () => {
+  arrange({
+    longs: [],
+    shorts: [{ id: 's-pt', language: 'pt-br', gender: 'male', name: 'Farol de Arraial', description_text: SHORT_TEXT, audio_url: 'http://a/pt.mp3' }],
+  });
+  suppliers();
+  const response = await handler(request({ ...FREE_BODY, device_language: 'en-US', language: 'en' }));
+  assertEquals(response.status, 200);
+  const { data } = await response.json();
+  assertEquals(data.variant, 'short');
+  assertEquals(searches(), 0);
+  assertEquals(shortComposes(), 0);
+  assertEquals(ttsCalls(), 1);
+  assertEquals(slotCalls, 1);
+  const written = lastWrite('upsert')!;
+  assertEquals([written.language, written.source_free_description_id, written.source_description_id], ['en', 's-pt', null]);
+});
+
+Deno.test('BR-CONTEUDO-011 item 3 step 3: with facts kept, the short is written from them with zero searches', async () => {
+  arrange({ facts: { facts_text: FACTS, sources: [] } });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 200);
+  assertEquals(searches(), 0);
+  assertEquals(shortComposes(), 1);
+  assert((fetchBodies.find((b) => (b ?? '').includes('SHORT version')) ?? '').includes('carried up by mule'));
+  const written = lastWrite('upsert')!;
+  assertEquals([written.source_description_id, written.source_free_description_id], [null, null]);
+  assertEquals((written.generation_meta as Record<string, unknown>).kind, 'short_from_facts');
+});
+
+Deno.test('BR-CONTEUDO-011 item 3 step 4: without facts, the short is written from the long and keeps its id and hash', async () => {
+  arrange({ longs: [LONG_PT] });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 200);
+  assertEquals(searches(), 0);
+  assert((fetchBodies.find((b) => (b ?? '').includes('SHORT version')) ?? '').includes(LONG_TEXT), 'written from the long');
+  const written = lastWrite('upsert')!;
+  assertEquals(written.source_description_id, LONG_ID);
+  assertEquals((written.generation_meta as Record<string, unknown>).source_description_hash, LONG_HASH);
+});
+
+Deno.test('BR-CONTEUDO-011 item 3 step 5: with nothing, the guide searches once, keeps facts_text and writes the short from them', async () => {
+  arrange({});
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 200);
+  assertEquals(searches(), 1);
+  const kept = scenario.writes.find((w) => w.table === 'attraction_grounding_facts')?.values as Record<string, unknown>;
+  assertEquals(kept.facts_text, FACTS);
+  assertEquals(shortComposes(), 1);
+});
+
+Deno.test('BR-CONTEUDO-011 item 5: the sheet with nothing to write from searches nothing, pays nothing and takes no slot', async () => {
+  arrange({});
+  suppliers();
+  const response = await handler(request({ ...FREE_BODY, origin: 'sheet' }));
+  assertEquals(response.status, 404);
+  assertEquals((await response.json()).error, 'content_unavailable');
+  assertEquals(paidCalls(), 0);
+  assertEquals(slotCalls, 0);
+});
+
+Deno.test('BR-CONTEUDO-011 item 5: the sheet writes only the text, no voice', async () => {
+  arrange({ facts: { facts_text: FACTS, sources: [] } });
+  suppliers();
+  const response = await handler(request({ ...FREE_BODY, origin: 'sheet' }));
+  assertEquals(response.status, 200);
+  const { data } = await response.json();
+  assertEquals([data.variant, data.audio_url], ['short', null]);
+  assertEquals(ttsCalls(), 0);
+  assertEquals(lastWrite('upsert')!.generating_since, null, 'no voice, no lock');
+});
+
+Deno.test('BR-CONTEUDO-011 item 5: a tap voices the short but never searches', async () => {
+  arrange({});
+  suppliers();
+  const response = await handler(request({ ...FREE_BODY, origin: 'tap' }));
+  assertEquals(response.status, 404);
+  assertEquals(searches(), 0);
+});
+
+// ── Single version, audience, admin, paid ───────────────────────────────────────────────────────
+
+for (const [label, poi] of [
+  ['partner establishment', { partner_client_id: 'c1', entity_kind: 'place' }],
+  ['event', { entity_kind: 'event' }],
+  ['POI born of a route', { source_annotation_id: 'a1', entity_kind: 'poi' }],
+] as const) {
+  Deno.test(`BR-CONTEUDO-011 item 4: a ${label} never gets a short; the free account hears the long that exists`, async () => {
+    arrange({
+      poi: { id: POI_ID, name: 'Lugar', ...poi },
+      longs: [{ ...LONG_PT, audio_url: 'http://a/long.mp3', updated_at: '2020-01-01T00:00:00Z', facts_pack_json: [] }],
+    });
+    suppliers();
+    const response = await handler(request(FREE_BODY));
+    assertEquals(response.status, 200);
+    const { data } = await response.json();
+    assertEquals(data.variant, 'full');
+    assertEquals(shortWrites().length, 0);
+    assertEquals(paidCalls(), 0, 'an old long is not refreshed for the free account');
+  });
+}
+
+Deno.test('BR-CONTEUDO-011 item 4: a single-version POI with no text anywhere is not written for the free account', async () => {
+  arrange({ poi: { id: POI_ID, name: 'Show', entity_kind: 'event' }, longs: [] });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 404);
+  assertEquals(searches(), 0);
+  assertEquals(paidCalls(), 0);
+});
+
+Deno.test('BR-MONETIZACAO-093: with poi_audience on, premium_only without sponsorship answers variant null for the free account', async () => {
+  arrange({ config: { free_short_audio: true, poi_audience: true }, audience: 'premium_only', facts: { facts_text: FACTS, sources: [] } });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 200);
+  const { data } = await response.json();
+  assertEquals([data.variant, data.reason, data.audio_url], [null, 'premium_only', null]);
+  assertEquals(paidCalls(), 0);
+});
+
+Deno.test('BR-MONETIZACAO-093: a sponsorship in force decides by its free_hears', async () => {
+  arrange({ config: { free_short_audio: true, poi_audience: true }, audience: 'premium_only', sponsorship: { free_hears: 'short' }, facts: { facts_text: FACTS, sources: [] } });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals((await response.json()).data.variant, 'short');
+  assertEquals(freeOutcomeOf('premium_only', 'full', true), 'full');
+  assertEquals(freeOutcomeOf('premium_only', null, false), 'short', 'switch off: every POI is all');
+  assertEquals(freeOutcomeOf('sponsored', null, true), 'short');
+});
+
+Deno.test('#1378: a CMS operator gets the short by variant, and takes no slot (BR-CONTEUDO-010 item 6)', async () => {
+  arrange({ state: 'free', facts: { facts_text: FACTS, sources: [] } });
+  scenario.tables.cms_users = { role: 'editor' };
+  suppliers();
+  const response = await handler(request({ poi_id: POI_ID, language: 'pt-br', variant: 'short' }));
+  assertEquals(response.status, 200);
+  assertEquals((await response.json()).data.variant, 'short');
+  assertEquals(slotCalls, 0);
+});
+
+Deno.test('BR-MONETIZACAO-092 item 3: a paid account asking variant short gets the long; the field from the app is ignored', async () => {
+  arrange({ state: 'metered', longs: [{ ...LONG_PT, audio_url: 'http://a/long.mp3', updated_at: new Date().toISOString(), facts_pack_json: [{ category: 'h', text: 'x' }] }] });
+  suppliers();
+  const response = await handler(request({ ...FREE_BODY, variant: 'short' }));
+  assertEquals(response.status, 200);
+  assertEquals((await response.json()).data.variant, 'full');
+  assertEquals(shortWrites().length, 0);
+});
+
+// ── The anti-abuse lock ─────────────────────────────────────────────────────────────────────────
+
+Deno.test('BR-CONTEUDO-010 item 3: above the limit (the 1001st of the day) nothing is produced: 429 and zero paid calls', async () => {
+  arrange({ slot: false, facts: { facts_text: FACTS, sources: [] } });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 429);
+  const body = await response.json();
+  assertEquals([body.error, body.rule], ['generation_limit_reached', 'BR-CONTEUDO-010']);
+  assertEquals(paidCalls(), 0);
+  assertEquals(shortWrites().length, 0);
+});
+
+Deno.test('BR-CONTEUDO-010 item 3: above the limit, what exists is still served', async () => {
+  arrange({ slot: false, shorts: [{ id: 's1', language: 'pt-br', gender: 'male', description_text: SHORT_TEXT, audio_url: 'http://a/short.mp3' }] });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 200);
+  assertEquals((await response.json()).data.audio_url, 'http://a/short.mp3');
+  assertEquals(slotCalls, 0);
+});
+
+Deno.test('BR-CONTEUDO-010 item 4: the paid account is held by the same lock, in the batch item by item', async () => {
+  arrange({ state: 'metered', slot: false });
+  scenario.tables.attractions = [{ id: POI_ID, name: 'Farol', entity_kind: 'poi' }];
+  suppliers();
+  const response = await handler(request({ requests: [{ poi_id: POI_ID }], language: 'pt-br' }));
+  const { batch_results } = await response.json();
+  assertEquals([batch_results[0].status, batch_results[0].error], ['error', 'generation_limit_reached']);
+  assertEquals(paidCalls(), 0);
+});
+
+Deno.test('BR-CONTEUDO-010: a slot that cannot be read produces nothing and answers a failure to retry (503)', async () => {
+  arrange({ slot: 'error', facts: { facts_text: FACTS, sources: [] } });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 503);
+  assertEquals(paidCalls(), 0);
+});
+
+// ── Length, name, storage, and the hash of the long ─────────────────────────────────────────────
+
+Deno.test('BR-CONTEUDO-011 item 2: the published short measures between 10 and 12 s, and its length is recorded', async () => {
+  arrange({ facts: { facts_text: FACTS, sources: [] } });
+  suppliers({ audioSeconds: [11] });
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 200);
+  const attached = lastWrite('update')!;
+  const seconds = (attached.generation_meta as Record<string, unknown>).audio_seconds as number;
+  assert(seconds >= 10 && seconds <= SHORT_AUDIO_SECONDS.max, `measured ${seconds} s`);
+});
+
+Deno.test('BR-CONTEUDO-011 item 7.a: past 15 s the short is written once more, shorter, and published when it fits', async () => {
+  arrange({ facts: { facts_text: FACTS, sources: [] } });
+  suppliers({ audioSeconds: [16, 11] });
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 200);
+  assertEquals(shortComposes(), 2);
+  const second = fetchBodies.filter((b) => (b ?? '').includes('SHORT version'))[1] ?? '';
+  assert(second.includes(`UNDER ${Math.floor(shortMaxChars('pt-br') * 0.75)} characters`), 'the rewrite asks for less');
+});
+
+Deno.test('BR-CONTEUDO-011 item 7.a: past 15 s twice, the short is not published', async () => {
+  arrange({ facts: { facts_text: FACTS, sources: [] } });
+  suppliers({ audioSeconds: [16, 17] });
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 404);
+  assertEquals((await response.json()).reason, 'short_too_long');
+  assert(scenario.calls.includes('from:attraction_free_descriptions'));
+  assertEquals(scenario.writes.some((w) => w.table === 'attraction_free_descriptions' && w.op === 'update' && (w.values as Record<string, unknown>).audio_url), false, 'no audio published');
+});
+
+Deno.test('BR-CONTEUDO-011 item 7.b: a short that does not open with the name is written once more, then refused', async () => {
+  arrange({ facts: { facts_text: FACTS, sources: [] } });
+  suppliers({ shortText: ['Uma mula subiu a lâmpada.', 'Em 1836 a mula subiu.'] });
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 404);
+  assertEquals((await response.json()).reason, 'short_rejected');
+  assertEquals(shortComposes(), 2);
+  assertEquals(ttsCalls(), 0, 'a refused text is never voiced');
+});
+
+Deno.test('#1377 security note 1: audio_url is the public URL whole, under short_audio/, without a query', async () => {
+  arrange({ facts: { facts_text: FACTS, sources: [] } });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  const { data } = await response.json();
+  assert(data.audio_url.includes(`/travel-app-audios/short_audio/${POI_ID}/${POI_ID}-pt-br-male.mp3`), data.audio_url);
+  assert(!data.audio_url.includes('?'));
+  assertEquals(storableAudioUrl('http://x/travel-app-audios/short_audio/a.mp3?token=1'), 'http://x/travel-app-audios/short_audio/a.mp3');
+});
+
+Deno.test('#1377 security note 2: a short whose long changed meanwhile is discarded, and the request is retried', async () => {
+  arrange({ longs: [LONG_PT], longHashAfterWrite: 'hash-of-the-new-long' });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 409);
+  assertEquals((await response.json()).reason, 'source_changed');
+  assert(scenario.calls.filter((c) => c === 'from:attraction_free_descriptions').length >= 3, 'read, write, discard');
+  assertEquals(ttsCalls(), 0, 'nothing is voiced over a text that is already old');
+});
+
+Deno.test('#1377 security note 2: a stored short whose long hash no longer matches is not served; a new one is written', async () => {
+  arrange({
+    longs: [{ ...LONG_PT, description_hash: 'hash-of-the-new-long' }],
+    longHashAfterWrite: 'hash-of-the-new-long',
+    shorts: [{ id: 's-old', language: 'pt-br', gender: 'male', description_text: 'Farol de Arraial antigo.', audio_url: 'http://a/old.mp3', source_description_id: LONG_ID, generation_meta: { source_description_hash: LONG_HASH } }],
+  });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 200);
+  const { data } = await response.json();
+  assert(data.audio_url !== 'http://a/old.mp3', 'the old short is not served');
+  assertEquals((lastWrite('upsert')!.generation_meta as Record<string, unknown>).source_description_hash, 'hash-of-the-new-long');
+});
+
+Deno.test('#1378: movement_kind of the request goes to generation_meta', async () => {
+  arrange({ facts: { facts_text: FACTS, sources: [] } });
+  suppliers();
+  await handler(request({ ...FREE_BODY, movement_kind: 'vehicle' }));
+  assertEquals((lastWrite('upsert')!.generation_meta as Record<string, unknown>).movement_kind, 'vehicle');
+});
+
+// ── Pure pieces ─────────────────────────────────────────────────────────────────────────────────
+
+Deno.test('BR-MONETIZACAO-092 item 5: the free language is the device one among pt, en, es, fr, it; English otherwise', () => {
+  assertEquals(freeLanguageOf('pt-BR', 'pt-br'), 'pt-br');
+  assertEquals(freeLanguageOf('pt-PT', null), 'pt-br');
+  assertEquals(freeLanguageOf('fr-CA', 'fr'), 'fr');
+  assertEquals(freeLanguageOf('it', null), 'it');
+  assertEquals(freeLanguageOf('de-DE', 'de'), 'en');
+  assertEquals(freeLanguageOf('ja', 'ja'), 'en');
+  assertEquals(freeLanguageOf(undefined, 'es'), 'es');
+  assertEquals(freeLanguageOf(undefined, undefined), 'en');
+});
+
+Deno.test('BR-CONTEUDO-011 item 4: the single version is decided by partner, entity kind or route annotation', () => {
+  assertEquals(isSingleVersion({ entity_kind: 'poi' }), false);
+  assertEquals(isSingleVersion({ partner_client_id: 'x' }), true);
+  assertEquals(isSingleVersion({ entity_kind: 'place' }), true);
+  assertEquals(isSingleVersion({ entity_kind: 'event' }), true);
+  assertEquals(isSingleVersion({ source_annotation_id: 'a' }), true);
+});
+
+Deno.test('BR-CONTEUDO-011 item 7.b: opening with the name ignores accents, case and punctuation, and nothing else', () => {
+  assertEquals(opensWithName('Farol de Arraial: a lâmpada...', ['Farol de Arraial']), true);
+  assertEquals(opensWithName('FAROL DE ARRAIAL, aceso em 1836', ['farol de arraial']), true);
+  assertEquals(opensWithName('Igreja São José. Ela...', ['Igreja Sao Jose']), true);
+  assertEquals(opensWithName('O Farol de Arraial...', ['Farol de Arraial']), false);
+  assertEquals(opensWithName('Farolete', ['Farol']), false);
+});
+
+Deno.test('BR-CONTEUDO-011 item 2: the MP3 length is summed frame by frame (ID3 tag skipped)', () => {
+  assertEquals(Math.round(mp3DurationSeconds(fakeMp3(12))! * 100) / 100, 12.0);
+  const tagged = new Uint8Array(10 + 20 + fakeMp3(2.4).length);
+  tagged.set([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 20]);
+  tagged.set(fakeMp3(2.4), 30);
+  assertEquals(Math.round(mp3DurationSeconds(tagged)! * 100) / 100, 2.4);
+  assertEquals(mp3DurationSeconds(new Uint8Array([1, 2, 3, 4, 5])), null);
+});
