@@ -48,6 +48,8 @@ interface World {
   shorts?: Record<string, unknown>[];
   longs?: Record<string, unknown>[];
   facts?: Record<string, unknown> | null;
+  /** `missed_at` of core.attraction_grounding_misses for the POI, when there is a row (#1378). */
+  miss?: string;
   poi?: Record<string, unknown>;
   audience?: string;
   sponsorship?: Record<string, unknown> | null;
@@ -83,6 +85,7 @@ function arrange(world: World = {}) {
         ? { audience: world.audience ?? 'all' }
         : (world.poi ?? { id: POI_ID, name: 'Farol de Arraial', city: 'Arraial do Cabo', state: 'RJ', country: 'Brazil', entity_kind: 'poi' }),
     attraction_sponsorships: () => (world.sponsorship ? [world.sponsorship] : []),
+    attraction_grounding_misses: (chain: string[]) => chain.includes('maybeSingle') && world.miss ? { missed_at: world.miss } : null,
     attraction_grounding_facts: (chain: string[]) => chain.includes('maybeSingle') ? (world.facts ?? null) : null,
     attraction_free_descriptions: (chain: string[]) => {
       if (chain.includes('upsert')) return { id: 'short-new', ...(lastWrite('upsert') ?? {}) };
@@ -117,7 +120,7 @@ const shortWrites = () => scenario.writes.filter((w) => w.table === 'attraction_
 const shortDeletes = () => scenario.calls.filter((c) => c === 'from:attraction_free_descriptions').length;
 
 /** Gemini by stage, Google TTS with an MP3 of the given lengths, one per call. */
-function suppliers(opts: { audioSeconds?: number[]; shortText?: string[]; translation?: string } = {}) {
+function suppliers(opts: { audioSeconds?: number[]; shortText?: string[]; translation?: string; search?: 'none' | 'error' } = {}) {
   const lengths = [...(opts.audioSeconds ?? [11])];
   const texts = [...(opts.shortText ?? [SHORT_TEXT])];
   network.reply = (url) => {
@@ -127,7 +130,8 @@ function suppliers(opts: { audioSeconds?: number[]; shortText?: string[]; transl
     }
     const body = fetchBodies[fetchBodies.length - 1] ?? '';
     let text: string;
-    if (isSearch(body)) text = FACTS;
+    if (isSearch(body) && opts.search === 'error') return new Response(JSON.stringify({ error: { message: 'bad request' } }), { status: 400 });
+    if (isSearch(body)) text = opts.search === 'none' ? 'NONE' : FACTS;
     else if (body.includes('SHORT version')) text = `<master_description>${texts.length > 1 ? texts.shift() : texts[0]}</master_description>`;
     else if (body.includes('tourism localization expert')) text = 'Farol de Arraial';
     else text = opts.translation ?? 'Arraial lighthouse: its lamp went up the hill on a mule, in 1836.';
@@ -268,6 +272,99 @@ Deno.test('BR-CONTEUDO-011 item 3 step 5: with nothing, the guide searches once,
   const kept = scenario.writes.find((w) => w.table === 'attraction_grounding_facts')?.values as Record<string, unknown>;
   assertEquals(kept.facts_text, FACTS);
   assertEquals(shortComposes(), 1);
+});
+
+// ── #1378: the search that found nothing is remembered ──────────────────────────────────────────
+
+const missWrites = () => scenario.writes.filter((w) => w.table === 'attraction_grounding_misses');
+const daysAgo = (d: number) => new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
+
+Deno.test('#1378 BR-CONTEUDO-011 item 3 step 5: a clean search with no fact answers no_facts and records the miss', async () => {
+  arrange({});
+  suppliers({ search: 'none' });
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 404);
+  assertEquals((await response.json()).error, 'content_unavailable');
+  assert(searches() >= 1);
+  assertEquals(missWrites().length, 1);
+  const w = missWrites()[0];
+  assertEquals(w.op, 'upsert');
+  assertEquals((w.values as Record<string, unknown>).attraction_id, POI_ID);
+  assert(typeof (w.values as Record<string, unknown>).missed_at === 'string');
+});
+
+Deno.test('#1378: the second request for a POI with a fresh miss runs no search and takes no slot', async () => {
+  arrange({ miss: daysAgo(1) });
+  suppliers({ search: 'none' });
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 404);
+  assertEquals((await response.json()).error, 'content_unavailable');
+  assertEquals(searches(), 0);
+  assertEquals(paidCalls(), 0);
+  assertEquals(slotCalls, 0);
+  assertEquals(missWrites().length, 0);
+});
+
+Deno.test('#1378: a miss of 31 days counts as absent: the search runs again and renews it', async () => {
+  arrange({ miss: daysAgo(31) });
+  suppliers({ search: 'none' });
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 404);
+  assert(searches() >= 1);
+  assertEquals(slotCalls, 1);
+  assertEquals(missWrites().length, 1);
+});
+
+Deno.test('#1378: a miss of 29 days still holds', async () => {
+  arrange({ miss: daysAgo(29) });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 404);
+  assertEquals(searches(), 0);
+});
+
+Deno.test('#1378: an error of the supplier is not a miss: nothing is recorded', async () => {
+  arrange({});
+  suppliers({ search: 'error' });
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 404);
+  assertEquals(missWrites().length, 0);
+});
+
+Deno.test('#1378: facts kept win a fresh miss, and nothing is searched', async () => {
+  arrange({ miss: daysAgo(1), facts: { facts_text: FACTS, sources: [] } });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 200);
+  assertEquals(searches(), 0);
+  assertEquals(shortComposes(), 1);
+});
+
+Deno.test('#1378: a long that exists wins a fresh miss', async () => {
+  arrange({ miss: daysAgo(1), longs: [LONG_PT] });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 200);
+  assertEquals(searches(), 0);
+  assertEquals(shortComposes(), 1);
+});
+
+Deno.test('#1378: a miss that cannot be read is not a miss: the search runs and the request is served', async () => {
+  arrange({ miss: daysAgo(1) });
+  scenario.tableErrors = { attraction_grounding_misses: () => ({ code: '42501' }) };
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 200);
+  assertEquals(searches(), 1);
+});
+
+Deno.test('#1378: a miss that cannot be written changes no answer', async () => {
+  arrange({});
+  scenario.tableErrors = { attraction_grounding_misses: (chain) => chain.includes('upsert') ? { code: '42501' } : null };
+  suppliers({ search: 'none' });
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 404);
+  assertEquals((await response.json()).error, 'content_unavailable');
 });
 
 Deno.test('BR-CONTEUDO-011 item 5: the sheet with nothing to write from searches nothing, pays nothing and takes no slot', async () => {

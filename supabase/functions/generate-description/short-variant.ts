@@ -21,7 +21,7 @@
 import { generateAudioWithTTS } from "../_shared/ttsGenerator.ts";
 import { translatePoiNameWithUsage, translateWithGeminiWithUsage } from "../_shared/translationUtility.ts";
 import { ComposeFailure, retrieveGroundingFacts } from "../_shared/masterPackGenerator.ts";
-import { readGroundingFacts, saveGroundingFacts } from "../_shared/grounding-facts.ts";
+import { readGroundingFacts, readGroundingMiss, saveGroundingFacts, saveGroundingMiss } from "../_shared/grounding-facts.ts";
 import { GenerationFailure, GenerationFailureCode } from "../_shared/generation-failures.ts";
 import {
     composeShortNarration,
@@ -104,6 +104,10 @@ const SHORT_COLUMNS =
 const LOCK_MS = 60_000;
 /** BR-CONTEUDO-011 item 7.a: one rewrite after an audio that ran past the ceiling, and asking for less. */
 const REWRITE_SHARE = 0.75;
+
+/** #1378: how long a search that found no fact is remembered. Older than this, the miss counts as absent. */
+const GROUNDING_MISS_TTL_DAYS = 30;
+const GROUNDING_MISS_TTL_MS = GROUNDING_MISS_TTL_DAYS * 24 * 60 * 60 * 1000;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -314,7 +318,16 @@ export async function serveOrProduceShort(deps: ShortDeps, req: ShortRequest): P
         if (facts?.facts_text?.trim()) plan = { kind: "short_from_facts", source: { facts: facts.facts_text } };
         else if (long) {
             plan = { kind: "short_from_full", source: { narration: long.description, language: long.language }, long };
-        } else if (req.origin === "guide") plan = { kind: "short_from_facts", searched: true };
+        } else if (req.origin === "guide") {
+            // #1378: a miss still fresh answers without the search and without a slot. Facts and text above win it.
+            const missedAt = await readGroundingMiss(deps.admin, req.poiId, log);
+            const missedMs = missedAt ? new Date(missedAt).getTime() : NaN;
+            if (Number.isFinite(missedMs) && Date.now() - missedMs < GROUNDING_MISS_TTL_MS) {
+                console.log(`${log} step 5: the search found nothing on ${missedAt}, not repeated`);
+                throw unavailable("no_facts");
+            }
+            plan = { kind: "short_from_facts", searched: true };
+        }
     }
     if (!plan) {
         console.log(`${log} nothing to write a short from, and origin=${req.origin} does not search`);
@@ -345,6 +358,8 @@ export async function serveOrProduceShort(deps: ShortDeps, req: ShortRequest): P
         meta.search_queries = found.searchQueryCount;
         meta.retrieve_usage = found.usage;
         if (!found.facts) {
+            // Clean and empty is remembered; a model that failed or was refused (`attempts`) is not a miss.
+            if (found.attempts.length === 0) await saveGroundingMiss(deps.admin, req.poiId, log);
             // A short without a fact of the place is not published (BR-CONTEUDO-011 item 7.c); SAFE MODE has none.
             console.log(`${log} step 5: the search found nothing usable, no short`);
             throw unavailable("no_facts");

@@ -51,3 +51,32 @@ export async function saveGroundingFacts(
     }, { onConflict: 'attraction_id' });
   if (error) console.error(`${logPrefix} grounding facts not kept (${error.code ?? 'unknown'})`);
 }
+
+/**
+ * #1378: the POI whose search came back clean and with no fact is remembered in `core.attraction_grounding_misses`
+ * (service_role only), so its short does not pay the search again on every request. The time a miss lasts is the
+ * caller's (`short-variant.ts`).
+ * When the miss was last recorded, or null. A read that fails is logged and answers null: it never becomes "there is a
+ * miss", and the search runs.
+ */
+export async function readGroundingMiss(admin: CoreClient, poiId: string, logPrefix: string): Promise<string | null> {
+  const { data, error } = await admin.schema('core')
+    .from('attraction_grounding_misses')
+    .select('missed_at')
+    .eq('attraction_id', poiId)
+    .maybeSingle();
+  if (error) {
+    console.error(`${logPrefix} grounding miss read failed (${error.code ?? 'unknown'}), the search runs`);
+    return null;
+  }
+  const missedAt = (data as { missed_at?: unknown } | null)?.missed_at;
+  return typeof missedAt === 'string' ? missedAt : null;
+}
+
+/** Records that the search of the POI found nothing, now. A write that fails is logged and changes no answer. */
+export async function saveGroundingMiss(admin: CoreClient, poiId: string, logPrefix: string): Promise<void> {
+  const { error } = await admin.schema('core')
+    .from('attraction_grounding_misses')
+    .upsert({ attraction_id: poiId, missed_at: new Date().toISOString() }, { onConflict: 'attraction_id' });
+  if (error) console.error(`${logPrefix} grounding miss not kept (${error.code ?? 'unknown'})`);
+}
