@@ -65,6 +65,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 import { getSecretKey } from './secret-key.ts';
+import { SYSTEM_AUDIO_LOCALES } from './systemAudioScripts.ts';
 import type { AuthResult } from './auth-middleware.ts';
 
 /**
@@ -122,8 +123,56 @@ const PAID_STATES = ['unlimited', 'metered'];
  */
 export const OFFLINE_DOWNLOAD_ORIGIN = 'offline';
 
-export function offlineDownloadSkipsSlot(decision: ProductionGateDecision, origin: unknown): boolean {
-  return origin === OFFLINE_DOWNLOAD_ORIGIN && decision.allowed && decision.source === 'app_user' &&
+/**
+ * The fields of a `generate-description` body that only the curation may set: a forced rewrite, a context for the
+ * writer, the partner's input and a length. From an app account the function drops them (#1522 security review).
+ */
+export const CURATION_ONLY_FIELDS = ['force', 'raw_context', 'partner_input', 'audio_duration'] as const;
+
+const isAbsent = (value: unknown) => value === undefined || value === null;
+
+/**
+ * The same fields as `generate-description` reads them, for its own caller: nothing from an app account (guest
+ * included), whatever its state, the way `generate-translated-audio` drops the caller's text since #1481 (`callerText`).
+ * A `raw_context` from the app reached `generateMasterPack`, and the upsert on `core.attraction_descriptions` replaced
+ * the narration every tourist hears.
+ */
+export interface CurationAsks {
+  force?: boolean;
+  rawContext?: string;
+  partnerInput?: unknown;
+  audioDuration?: number;
+}
+
+export function curationAsksOf(source: ProductionRequesterSource, body: unknown): CurationAsks {
+  if (source === 'app_user' || !body || typeof body !== 'object' || Array.isArray(body)) return {};
+  const asked = body as Record<string, unknown>;
+  return {
+    force: asked.force === true,
+    rawContext: asked.raw_context as string | undefined,
+    partnerInput: asked.partner_input,
+    audioDuration: asked.audio_duration as number | undefined,
+  };
+}
+
+/**
+ * #1522 security review: the body is the offline download exactly as `get_offline_area` sends it, a batch of the
+ * plain story in a language the app offers (`SYSTEM_AUDIO_LOCALES`, the app's `AUDIO_LANGUAGES`), with no curation
+ * field. What goes out without a slot then stays finite: POI x language of the app, each produced once and served
+ * from then on, since nothing here may force a rewrite. Any other body with the mark is an ordinary request.
+ */
+export function isOfflineDownloadBody(body: unknown): boolean {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const asked = body as Record<string, unknown>;
+  if (asked.origin !== OFFLINE_DOWNLOAD_ORIGIN || !Array.isArray(asked.requests)) return false;
+  // `get_offline_area` sends `force: false`; every other curation field must be absent.
+  const plain = (field: string) => isAbsent(asked[field]) || (field === 'force' && asked.force === false);
+  if (!CURATION_ONLY_FIELDS.every(plain)) return false;
+  return typeof asked.language === 'string' && SYSTEM_AUDIO_LOCALES.includes(asked.language.toLowerCase());
+}
+
+export function offlineDownloadSkipsSlot(decision: ProductionGateDecision, body: unknown): boolean {
+  return isOfflineDownloadBody(body) && decision.allowed && decision.source === 'app_user' &&
     (PAID_STATES.includes(decision.state) || decision.state === 'pending_pass');
 }
 
@@ -131,13 +180,14 @@ export function offlineDownloadSkipsSlot(decision: ProductionGateDecision, origi
  * BR-MONETIZACAO-095 item 5: a pending day pass is already paid to prepare the trip, so the offline download of an
  * account that holds one is produced as paid, the long in the language asked, without a slot, and WITHOUT starting
  * the pass: it starts only at the first touch on the guide (item 4), which this function never calls
- * (`drive.activate_pending_grants` is the app's). Asked only when the request carries the offline mark and the gate
- * read `free`: a paying account never costs the extra read, and any other request of a pending account is the free
- * one (item 4.c, "o guia roda com o direito que a conta tem sem o passe"). The mark can be forged; what it buys is the
- * offline download the same account is entitled to (`get_offline_area` reads the same `drive.has_pending_day_pass`).
+ * (`drive.activate_pending_grants` is the app's). Asked only when the body is the offline download
+ * (`isOfflineDownloadBody`) and the gate read `free`: a paying account never costs the extra read, and any other
+ * request of a pending account is the free one (item 4.c, "o guia roda com o direito que a conta tem sem o passe").
+ * The mark can be forged; what it buys is the offline download the same account is entitled to (`get_offline_area`
+ * reads the same `drive.has_pending_day_pass`).
  */
-export function offlineDownloadMayUsePendingPass(decision: ProductionGateDecision, origin: unknown): boolean {
-  return origin === OFFLINE_DOWNLOAD_ORIGIN && !decision.allowed && decision.source === 'app_user' &&
+export function offlineDownloadMayUsePendingPass(decision: ProductionGateDecision, body: unknown): boolean {
+  return isOfflineDownloadBody(body) && !decision.allowed && decision.source === 'app_user' &&
     decision.refusal === 'not_entitled' && decision.state === 'free';
 }
 

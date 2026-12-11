@@ -68,6 +68,7 @@ import {
     GuideSampleRefusal,
     type GuideSampleRequest,
     guideSampleRequestOf,
+    curationAsksOf,
     offlineDownloadMayUsePendingPass,
     offlineDownloadSkipsSlot,
     pendingPassOfflineDecision,
@@ -1623,7 +1624,7 @@ serve(async (req) => {
                 body = await req.json().catch(() => null);
                 guideSample = guideSampleRequestOf(authResult, productionGate, body);
                 // BR-MONETIZACAO-095 item 5: a pending day pass downloads offline as paid, and stays pending.
-                if (!guideSample && offlineDownloadMayUsePendingPass(productionGate, body?.origin)) {
+                if (!guideSample && offlineDownloadMayUsePendingPass(productionGate, body)) {
                     const pending = await holdsPendingDayPass(authResult.userId!);
                     if (pending === null) {
                         return createProductionRefusedResponse(
@@ -1689,13 +1690,16 @@ serve(async (req) => {
         const origin = originOf(body?.origin);
         const movementKind = typeof body?.movement_kind === "string" ? body.movement_kind.slice(0, 32) : null;
         const freeLanguage = freeShort ? freeLanguageOf(body?.device_language, body?.language) : null;
+        // #1522 security review: force, raw_context, partner_input and audio_duration are acts of the curation. From an
+        // app account they are dropped here, once, for the batch and the single alike (the guide sample included).
+        const curation = curationAsksOf(productionGate.source, body);
 
         // The guide sample claims the account's one story before the lock, and gives it back only when the
         // generation fails before any paid call ran (BR-CONTEUDO-003 item 6.d, BR-AUDIO-030 item 3.2). Every item
         // produced for an app account takes a slot of its day first (BR-CONTEUDO-010); serving what exists does not,
         // and neither does the offline download of an account with paid access (amended 2026-12-10, #1522).
         const sample = guideSample;
-        const offlineWithoutSlot = offlineDownloadSkipsSlot(productionGate, body?.origin);
+        const offlineWithoutSlot = offlineDownloadSkipsSlot(productionGate, body);
         if (offlineWithoutSlot) {
             console.log(`[Generate-Description] offline download of a paid account: no daily slot (BR-CONTEUDO-010)`);
         }
@@ -1901,9 +1905,9 @@ serve(async (req) => {
                         language: sharedLang,
                         gender: sharedGender,
                         withVoice: shouldGenAudio,
-                        force: batch.force,
+                        force: curation.force,
                         // The free account's length is the short's, whatever the app asks (BR-MONETIZACAO-092).
-                        audioDuration: batch.audio_duration,
+                        audioDuration: curation.audioDuration,
                     });
                     results.push({
                         trigger_point_id: item.trigger_point_id,
@@ -1977,15 +1981,13 @@ serve(async (req) => {
                     language,
                     gender,
                     withVoice: manual.generate_audio !== false,
-                    // The sample is the plain story of the POI: no CMS context, no forced rewrite of what
-                    // exists, no length of its own, no partner input. Those are acts of the curation, never
-                    // of a tourist: a length from the body made a text the voice refuses, after it was paid.
-                    rawContext: sample ? undefined : manual.raw_context,
-                    force: sample ? false : manual.force, // Pass force flag from CMS
-                    audioDuration: sample ? undefined : manual.audio_duration,
-                    // Only ever present on a CMS call about a partner's place. Absent everywhere else,
-                    // and absent is what every other request has always sent.
-                    partnerInput: sample ? undefined : manual.partner_input,
+                    // No CMS context, no forced rewrite, no length and no partner input from an app account, the
+                    // guide sample included: a length from the body made a text the voice refuses, after it was
+                    // paid, and a context rewrote the narration every tourist hears (`curationAsksOf`).
+                    rawContext: curation.rawContext,
+                    force: curation.force,
+                    audioDuration: curation.audioDuration,
+                    partnerInput: curation.partnerInput as PartnerPackInput | undefined,
                 });
             } catch (e) {
                 if (e instanceof GuideSampleRefusal) {

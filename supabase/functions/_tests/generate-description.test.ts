@@ -736,6 +736,8 @@ Deno.test('BR-B2B-016 item 1 (#1340): a translation of the paid story of a partn
 
 Deno.test('BR-B2B-016 item 1 (#1340): force with the partner input over the name row writes the paid story, not the name', async () => {
   partnerPlaceScenario({ ...PARTNER_NAME_ROW }, []);
+  // The partner input is an act of the CMS: from an app account it is dropped (#1522 security review).
+  scenario.tables.cms_users = { role: 'editor' };
   ttsAndGemini('<master_description>Meu avô Aurélio abriu a cantina em 1962, no galpão do mercado.</master_description>');
   try {
     const response = await handler(askedAboutPartner('pt-br', 'male', {

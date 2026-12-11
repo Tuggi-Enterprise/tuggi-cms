@@ -352,9 +352,10 @@ Deno.test('BR-CONTEUDO-003 item 6.a: the sample has no length of its own, audio_
   const LONG = { audio_duration: 900 };
   const asksForLong = () => fetchBodies.some((b) => b?.includes('~900s'));
 
-  // Control: the CMS, with the right, still sends its length to the model.
+  // Control: a CMS editor still sends its length to the model. An app account never does (#1522 security review).
   await answerOfToday({ poi_id: POI_ID, language: 'fr-fr', ...LONG }, () => {
     poiScenario(null, undefined, { noSource: true });
+    scenario.tables.cms_users = { role: 'editor' };
     paidApisAnswer();
   });
   assert(asksForLong(), `the control never sent the length, the test proves nothing: ${JSON.stringify(fetchBodies)}`);
