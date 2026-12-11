@@ -6452,7 +6452,7 @@
       },
       "free_short_creator": {
         "label": "El gratis escucha la corta del creador",
-        "effect": "Las cuentas gratis escuchan la versión corta del contenido de creadores. Desactivada, no escuchan nada de ese tipo, salvo la muestra de la ruta."
+        "effect": "Las cuentas gratis escuchan la versión corta del contenido de creadores. Desactivada, escuchan la corta de Tuggi del punto, si es un punto de Tuggi, o el nombre del punto con la invitación a la versión completa."
       },
       "free_short_place": {
         "label": "Historia de establecimiento sin plan",
@@ -6460,7 +6460,7 @@
       },
       "creator_route_full_stops": {
         "label": "Paradas completas en la ruta de un creador",
-        "effect": "Cuántas paradas de la ruta de un creador escucha completas una cuenta gratis antes de pasar a la versión corta."
+        "effect": "Cuántas paradas de la ruta de un creador escucha completas una cuenta gratis antes de pasar a la versión corta, con la invitación a la versión completa."
       }
     },
     "needs_audio": "Sin efecto: \"El gratis escucha la versión corta\" está desactivada.",

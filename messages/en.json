@@ -6469,7 +6469,7 @@
       },
       "free_short_creator": {
         "label": "Free hears the creator's short version",
-        "effect": "Free accounts hear the short version of creator content. Off, they hear none of it, except the route sample."
+        "effect": "Free accounts hear the short version of creator content. Off, they hear Tuggi's short version of the point if it is a Tuggi point, or the point name with an invitation to the full version."
       },
       "free_short_place": {
         "label": "Venue story after the plan ends",
@@ -6477,7 +6477,7 @@
       },
       "creator_route_full_stops": {
         "label": "Full stops in a creator route",
-        "effect": "How many stops of a creator's route a free account hears in full before switching to the short version."
+        "effect": "How many stops of a creator's route a free account hears in full before switching to the short version, with an invitation to the full one."
       }
     },
     "needs_audio": "No effect: \"Free hears the short version\" is off.",

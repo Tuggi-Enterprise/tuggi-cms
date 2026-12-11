@@ -8563,7 +8563,7 @@
       },
       "free_short_creator": {
         "label": "Grátis ouve a curta do criador",
-        "effect": "O grátis ouve a versão curta do conteúdo de criador. Desligada, não ouve nada desse tipo, salvo a amostra do roteiro."
+        "effect": "O grátis ouve a versão curta do conteúdo de criador. Desligada, ouve a curta da Tuggi do ponto, se ele for da Tuggi, ou o nome do ponto com o convite à versão completa."
       },
       "free_short_place": {
         "label": "História de estabelecimento sem plano",
@@ -8571,7 +8571,7 @@
       },
       "creator_route_full_stops": {
         "label": "Paradas inteiras no roteiro de criador",
-        "effect": "Quantas paradas do roteiro de um criador o grátis ouve inteiras, antes de passar à versão curta."
+        "effect": "Quantas paradas do roteiro de um criador o grátis ouve inteiras, antes de passar à versão curta, com o convite à versão completa."
       }
     },
     "needs_audio": "Sem efeito: a chave \"Grátis ouve a versão curta\" está desligada.",
