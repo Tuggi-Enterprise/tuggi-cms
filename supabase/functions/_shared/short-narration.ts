@@ -132,6 +132,12 @@ export type NoVariantReason =
     | 'stop_closed'
     | 'play_poi_narration';
 
+/**
+ * The stop mode's answer that tells the app to play what the stop plays outside the route, through
+ * `generate-description` (contract `docs/contracts/edge-functions.md` section 8). The app compares this exact string.
+ */
+export const PLAY_POI_NARRATION = 'play_poi_narration';
+
 export type VariantDecision = { variant: 'full' } | { variant: 'short' } | { variant: null; reason: NoVariantReason };
 
 const creatorShortOrNothing = (switchOn: boolean, licensed: boolean): VariantDecision =>
@@ -179,7 +185,9 @@ export function sampleSizeOf(value: unknown): number | null {
  * - whoever pays: the creator's text whole (7.g.ii);
  * - the free account, the first N stops with his text: whole, whatever the creators' switch (7.g.iii);
  * - after them, on a place with a plan: the place's own story whole, which is the POI's narration (7.g.iv);
- * - after them, elsewhere: the creator's short by the creators' switch, nothing when it is off (7.g.iii, 10.g).
+ * - after them, elsewhere: the creator's short by the creators' switch (7.g.iii, 10.g). Where that short cannot be
+ *   given (the switch off, a licence older than the short), the stop plays what it plays outside the route, never
+ *   silence (operator, 2026-12-10, #1522): `play_poi_narration`, the same answer as a stop without creator text.
  */
 export function stopVariantOf(input: {
     entitled: boolean;
@@ -191,10 +199,10 @@ export function stopVariantOf(input: {
     creatorLicensed: boolean;
 }): VariantDecision {
     if (input.closed) return { variant: null, reason: 'stop_closed' };
-    if (input.creatorPosition === null) return { variant: null, reason: 'play_poi_narration' };
+    if (input.creatorPosition === null) return { variant: null, reason: PLAY_POI_NARRATION };
     if (input.entitled || input.creatorPosition < input.sampleSize) return { variant: 'full' };
-    if (input.partnerPlace) return { variant: null, reason: 'play_poi_narration' };
-    return creatorShortOrNothing(input.creatorSwitchOn, input.creatorLicensed);
+    if (input.partnerPlace) return { variant: null, reason: PLAY_POI_NARRATION };
+    return input.creatorSwitchOn && input.creatorLicensed ? { variant: 'short' } : { variant: null, reason: PLAY_POI_NARRATION };
 }
 
 /**

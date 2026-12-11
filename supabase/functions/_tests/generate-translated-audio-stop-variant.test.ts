@@ -24,7 +24,6 @@ import {
   stopRefOf,
   stopShortAudioPath,
 } from '../generate-translated-audio/creator-stop-short.ts';
-import { RATE_LIMIT_CONFIG } from '../_shared/rate-limiter.ts';
 
 // ── Pure decisions ──────────────────────────────────────────────────────────────────────────────
 
@@ -44,10 +43,10 @@ Deno.test('BR-ROTA-009 item 7.g.iii: the free account hears the first N stops wi
   assertEquals(stopVariantOf({ ...FREE_STOP, creatorPosition: 7 }), { variant: 'short' });
 });
 
-Deno.test('BR-ROTA-009 item 7.g.iii: with the creators\' switch off the stops after the sample play nothing; the sample does not depend on it', () => {
+Deno.test('#1522 (operator, 2026-12-10): with the creators\' switch off the stops after the sample play the POI narration, never silence; the sample does not depend on it', () => {
   const off = { ...FREE_STOP, creatorSwitchOn: false };
   assertEquals(stopVariantOf({ ...off, creatorPosition: 1 }), { variant: 'full' });
-  assertEquals(stopVariantOf({ ...off, creatorPosition: 2 }), { variant: null, reason: 'creator_switch_off' });
+  assertEquals(stopVariantOf({ ...off, creatorPosition: 2 }), { variant: null, reason: 'play_poi_narration' });
 });
 
 Deno.test('BR-ROTA-009 item 7.g.iii: N is the configured number; zero sends the free account to the short from the first stop', () => {
@@ -78,8 +77,8 @@ Deno.test('BR-ROTA-009 item 8.f: a closed stop stays silent for every tier, insi
   assertEquals(stopVariantOf({ ...FREE_STOP, entitled: true, closed: true, creatorPosition: 0 }), { variant: null, reason: 'stop_closed' });
 });
 
-Deno.test('BR-CONTEUDO-011 item 10.g: creator content sent before 2026-12-08 has no short after the sample, as if the switch were off', () => {
-  assertEquals(stopVariantOf({ ...FREE_STOP, creatorLicensed: false, creatorPosition: 2 }), { variant: null, reason: 'creator_licence_predates_short' });
+Deno.test('BR-CONTEUDO-011 item 10.g: creator content sent before 2026-12-08 has no short after the sample; the stop plays the POI narration, as with the switch off', () => {
+  assertEquals(stopVariantOf({ ...FREE_STOP, creatorLicensed: false, creatorPosition: 2 }), { variant: null, reason: 'play_poi_narration' });
   assertEquals(stopVariantOf({ ...FREE_STOP, creatorLicensed: false, creatorPosition: 1 }), { variant: 'full' });
 });
 
@@ -332,7 +331,7 @@ Deno.test('BR-ROTA-009 item 7.g.iii: a short already kept is served, with no pai
   assertEquals([slotCalls, paidCalls(), stopWrites().length], [0, 0, 0]);
 });
 
-Deno.test('BR-ROTA-009 item 7.g.iii: with the creators\' switch off the 3rd stop answers null, and nothing is paid', async () => {
+Deno.test('#1522 (operator, 2026-12-10): with the creators\' switch off the 3rd stop answers play_poi_narration, and nothing is paid', async () => {
   arrange({
     config: { free_short_audio: true, poi_audience: false, free_short_creator: false, free_short_place: false, creator_route_full_stops: 2 },
     rows: { [A2]: readyRow(A2) },
@@ -341,7 +340,7 @@ Deno.test('BR-ROTA-009 item 7.g.iii: with the creators\' switch off the 3rd stop
   const response = await handler(stopRequest({ kind: 'annotation', ref: A2 }));
   assertEquals(response.status, 200);
   const { data } = await response.json();
-  assertEquals([data.variant, data.description, data.audio_url, data.reason], [null, null, null, 'creator_switch_off']);
+  assertEquals([data.variant, data.description, data.audio_url, data.reason], [null, null, null, 'play_poi_narration']);
   assertEquals([slotCalls, paidCalls(), stopWrites().length], [0, 0, 0]);
 });
 
@@ -355,11 +354,11 @@ Deno.test('BR-ROTA-009 item 7.g.iii: N comes from the configuration (3 makes the
   assertEquals(data.variant, 'full');
 });
 
-Deno.test('BR-CONTEUDO-011 item 10.g: a version sent before 2026-12-08 gives no short after the sample', async () => {
+Deno.test('BR-CONTEUDO-011 item 10.g: a version sent before 2026-12-08 gives no short after the sample, and the stop plays the POI narration', async () => {
   arrange({ submittedAt: '2026-12-07T20:00:00Z', rows: { [A2]: readyRow(A2) } });
   suppliers();
   const { data } = await (await handler(stopRequest({ kind: 'annotation', ref: A2 }))).json();
-  assertEquals([data.variant, data.reason], [null, 'creator_licence_predates_short']);
+  assertEquals([data.variant, data.reason], [null, 'play_poi_narration']);
   assertEquals(paidCalls(), 0);
 });
 
@@ -426,21 +425,60 @@ Deno.test('#1522: a malformed stop is refused with 400 before anything is paid',
   assertEquals([slotCalls, paidCalls()], [0, 0]);
 });
 
-Deno.test('BR-CONTEUDO-011 item 7.a: a creator short past 15 s twice is not kept', async () => {
+Deno.test('BR-CONTEUDO-011 item 7.a, #1522: a creator short past 15 s twice is not kept, and the stop plays the POI narration', async () => {
   arrange({ rows: { [A2]: readyRow(A2) } });
   suppliers(16);
   const response = await handler(stopRequest({ kind: 'annotation', ref: A2 }));
-  assertEquals(response.status, 404);
+  assertEquals(response.status, 200);
+  const { data } = await response.json();
+  assertEquals([data.variant, data.audio_url, data.reason], [null, null, 'play_poi_narration']);
   assertEquals(stopWrites().length, 0);
 });
 
-Deno.test('BR-CONTEUDO-011 item 8: a long that changed while the creator short was written leaves no short over it (409, retried)', async () => {
+Deno.test('#1522 (operator, 2026-12-10): a creator short whose voice fails is never silence, the stop plays the POI narration', async () => {
+  arrange({ rows: { [A2]: readyRow(A2) } });
+  suppliers();
+  const shortSupplier = network.reply;
+  network.reply = (url) => url.includes('texttospeech.googleapis.com') ? new Response('{}', { status: 500 }) : shortSupplier(url);
+  const response = await handler(stopRequest({ kind: 'annotation', ref: A2 }));
+  assertEquals(response.status, 200);
+  const { data } = await response.json();
+  assertEquals([data.variant, data.reason], [null, 'play_poi_narration']);
+  assertEquals(stopWrites().length, 0);
+});
+
+Deno.test('#1522 (operator, 2026-12-10): after the sample, a long that failed a moment ago gives the free account the POI narration, not a 404', async () => {
+  arrange({
+    rows: { [A2]: { ...readyRow(A2), description: null, audio_url: null, status: 'failed', updated_at: new Date(Date.now() - 60_000).toISOString() } },
+  });
+  suppliers();
+  const response = await handler(stopRequest({ kind: 'annotation', ref: A2 }));
+  assertEquals(response.status, 200);
+  assertEquals((await response.json()).data.reason, 'play_poi_narration');
+  assertEquals([slotCalls, paidCalls()], [0, 0]);
+});
+
+Deno.test('#1522: after the sample, the daily lock reached gives the free account the POI narration, nothing paid', async () => {
+  arrange({ rows: { [A2]: readyRow(A2) } });
+  scenario.rpcs.take_generation_slot = () => {
+    slotCalls++;
+    return { data: false, error: null };
+  };
+  suppliers();
+  const response = await handler(stopRequest({ kind: 'annotation', ref: A2 }));
+  assertEquals(response.status, 200);
+  assertEquals((await response.json()).data.reason, 'play_poi_narration');
+  assertEquals([slotCalls, paidCalls()], [1, 0]);
+});
+
+Deno.test('BR-CONTEUDO-011 item 8: a long that changed while the creator short was written leaves no short over it, and the stop plays the POI narration', async () => {
   arrange({ rows: { [A2]: readyRow(A2) } });
   const rowsTable = scenario.tables.custom_route_stop_descriptions as (chain: string[]) => unknown;
   scenario.tables.custom_route_stop_descriptions = (chain: string[]) => (chain.includes('update') ? [] : rowsTable(chain));
   suppliers();
   const response = await handler(stopRequest({ kind: 'annotation', ref: A2 }));
-  assertEquals(response.status, 409);
+  assertEquals(response.status, 200);
+  assertEquals((await response.json()).data.reason, 'play_poi_narration');
   const update = scenario.calls.filter((c) => c === 'from:custom_route_stop_descriptions').length;
   assert(update >= 2, 'the write was tried and matched no row');
   assertEquals(removed, uploads.map((u) => u.path), 'the file no row names is removed (nothing sweeps route-audios/)');
@@ -461,11 +499,9 @@ Deno.test('#1522 security review: two productions of the same creator short uplo
   assert(paths[0] !== paths[1], `the same file: ${paths[0]}`);
 });
 
-// ── Security review of #1522: the per-request limit and a stop that failed ──────────────────────
+// ── Security review of #1522: no per-hour limit, and a stop that failed ─────────────────────────
 
-const LIMIT = RATE_LIMIT_CONFIG['generate-translated-audio'].maxRequests;
-
-/** A stop request from a fixed address: the token is not a JWT, so the limiter keys on the IP. */
+/** A stop request from a fixed address: the token is not a JWT, so a limiter keyed on the IP would see one caller. */
 function stopRequestFrom(ip: string, stop: { kind: string; ref: string }) {
   const base = stopRequest(stop);
   const headers = new Headers(base.headers);
@@ -473,11 +509,14 @@ function stopRequestFrom(ip: string, stop: { kind: string; ref: string }) {
   return new Request(base, { headers });
 }
 
-Deno.test('BR-ROTA-009 item 7.g.ii: whoever pays hears every stop of a long route; serving what exists never meets the per-request limit', async () => {
+/** Three times the five an hour the stop mode had before the operator's order of 2026-12-10. */
+const MANY = 15;
+
+Deno.test('BR-ROTA-009 item 7.g.ii: whoever pays hears every stop of a long route; serving what exists is never refused', async () => {
   arrange({ state: 'unlimited', rows: { [A1]: readyRow(A1), [P1]: readyRow(P1), [A2]: readyRow(A2), [P2]: readyRow(P2) } });
   suppliers();
   const statuses: number[] = [];
-  for (let i = 0; i < LIMIT * 3; i++) {
+  for (let i = 0; i < MANY; i++) {
     const stop = [{ kind: 'annotation', ref: A1 }, { kind: 'poi', ref: P1 }, { kind: 'annotation', ref: A2 }][i % 3];
     const response = await handler(stopRequestFrom('192.0.2.140', stop));
     statuses.push(response.status);
@@ -485,31 +524,21 @@ Deno.test('BR-ROTA-009 item 7.g.ii: whoever pays hears every stop of a long rout
   }
   assertEquals(statuses.filter((s) => s !== 200), [], `refused while serving: ${statuses}`);
   assertEquals([slotCalls, paidCalls()], [0, 0]);
-
-  // The serves did not count: the next request that produces still passes the limit and takes its slot.
-  arrange({ state: 'unlimited' });
-  suppliers();
-  const producing = await handler(stopRequestFrom('192.0.2.140', { kind: 'annotation', ref: A2 }));
-  await producing.body?.cancel();
-  assert(producing.status !== 429, 'the first production after the serves was refused by the limit');
-  assertEquals(slotCalls, 1);
 });
 
-Deno.test('#1112, #1522: a stop request that produces counts toward the per-request limit, and the refused one takes no slot and pays nothing', async () => {
+Deno.test('#1522 (operator, 2026-12-10): stop requests that produce are never refused 429, and each takes one slot of the day', async () => {
   const statuses: number[] = [];
-  let slotsBeforeLast = 0;
-  for (let i = 0; i <= LIMIT; i++) {
+  let slots = 0;
+  for (let i = 0; i < MANY; i++) {
     arrange({ state: 'unlimited' });
     suppliers();
     const response = await handler(stopRequestFrom('192.0.2.141', { kind: 'annotation', ref: A2 }));
     statuses.push(response.status);
     await response.body?.cancel();
-    if (i < LIMIT) slotsBeforeLast += slotCalls;
+    slots += slotCalls;
   }
-  assertEquals(statuses.slice(0, LIMIT).filter((s) => s === 429), [], `refused inside the limit: ${statuses}`);
-  assertEquals(slotsBeforeLast, LIMIT, 'each production took one slot');
-  assertEquals(statuses[LIMIT], 429);
-  assertEquals([slotCalls, paidCalls()], [0, 0], 'the refused request took no slot and paid nothing');
+  assertEquals(statuses.filter((s) => s === 429), [], `refused: ${statuses}`);
+  assertEquals(slots, MANY, 'each production took one slot (BR-CONTEUDO-010)');
 });
 
 Deno.test('#1522 security review: a stop stored failed a moment ago answers stop_not_produced without producing the route again', async () => {

@@ -3,7 +3,6 @@ import { getSecretKey } from '../_shared/secret-key.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { generateAudioWithTTS } from '../_shared/ttsGenerator.ts';
 import { validateAuthHeader, isOwnMachineKey } from '../_shared/auth-middleware.ts';
-import { checkRateLimit, createRateLimitResponse, RATE_LIMIT_CONFIG } from '../_shared/rate-limiter.ts';
 import { createSecureHeaders } from '../_shared/security-headers.ts';
 import {
   validateRequestBody,
@@ -23,6 +22,7 @@ import {
 import {
   creatorShortLicensed,
   freeLanguageOf,
+  PLAY_POI_NARRATION,
   type ProductionGuard,
   sampleSizeOf,
   stopVariantOf,
@@ -32,6 +32,7 @@ import {
   failedRecently,
   fullIsReady,
   readStopRow,
+  type StopRow,
   serveOrProduceCreatorShort,
   stopAudioPath,
   type StopRef,
@@ -763,13 +764,6 @@ type StopVariantAnswer =
   | { status: 422; body: { error: string } }
   | { status: 200; body: { success: true; data: Record<string, unknown> } };
 
-/** The per-request limit (#1112) refused a stop request at the moment it would produce: the handler answers 429. */
-class StopRateLimited extends Error {
-  constructor(readonly result: ReturnType<typeof checkRateLimit>) {
-    super('rate_limited');
-  }
-}
-
 const answerStopVariant = async (req: StopVariantRequest): Promise<StopVariantAnswer> => {
   const log = `[${req.requestId}][stop ${req.stop.kind}:${req.stop.ref}]`;
   const routeData = await getRouteData(req.routeId);
@@ -805,37 +799,53 @@ const answerStopVariant = async (req: StopVariantRequest): Promise<StopVariantAn
     creatorSwitchOn: req.config?.free_short_creator === true,
     creatorLicensed: creatorShortLicensed(live?.submittedAt ?? null),
   });
+  const noVariant = (reason: string): StopVariantAnswer =>
+    ({ status: 200, body: { success: true, data: { variant: null, description: null, audio_url: null, reason } } });
   if (decision.variant === null) {
     console.log(`${log} no variant (${decision.reason}, free=${req.free})`);
-    return { status: 200, body: { success: true, data: { variant: null, description: null, audio_url: null, reason: decision.reason } } };
+    return noVariant(decision.reason);
   }
 
-  // Both variants stand on the long of the stop in this language and voice.
-  let row = await readStopRow(creatorStopDeps, revisionId!, req.stop, req.language, req.gender);
-  // A stop the route mode stored `failed` a short while ago is not produced again on every request: the route mode
-  // translates and voices the whole route, and the same text would fail the same way (negative cache, as in #1378).
-  if (failedRecently(row, Date.now())) {
-    console.log(`${log} the long of the stop failed recently in ${req.language}/${req.gender}, not produced again`);
-    throw new GenerationFailure(GenerationFailureCode.CONTENT_UNAVAILABLE, 'stop_not_produced');
-  }
-  if (!fullIsReady(row)) {
-    await req.guard.claim();
-    await produceRouteTranslation(req.requestId, req.routeId, req.language, req.gender, { generateAudio: true, routeData });
-    row = await readStopRow(creatorStopDeps, revisionId!, req.stop, req.language, req.gender);
-  }
-  if (!fullIsReady(row)) {
-    console.log(`${log} the long of the stop was not produced in ${req.language}/${req.gender}`);
-    throw new GenerationFailure(GenerationFailureCode.CONTENT_UNAVAILABLE, 'stop_not_produced');
-  }
+  /** Both variants stand on the long of the stop in this language and voice; throws `stop_not_produced` without it. */
+  const longOfStop = async (): Promise<StopRow> => {
+    let row = await readStopRow(creatorStopDeps, revisionId!, req.stop, req.language, req.gender);
+    // A stop the route mode stored `failed` a short while ago is not produced again on every request: the route mode
+    // translates and voices the whole route, and the same text would fail the same way (negative cache, as in #1378).
+    if (failedRecently(row, Date.now())) {
+      console.log(`${log} the long of the stop failed recently in ${req.language}/${req.gender}, not produced again`);
+      throw new GenerationFailure(GenerationFailureCode.CONTENT_UNAVAILABLE, 'stop_not_produced');
+    }
+    if (!fullIsReady(row)) {
+      await req.guard.claim();
+      await produceRouteTranslation(req.requestId, req.routeId, req.language, req.gender, { generateAudio: true, routeData });
+      row = await readStopRow(creatorStopDeps, revisionId!, req.stop, req.language, req.gender);
+    }
+    if (!fullIsReady(row)) {
+      console.log(`${log} the long of the stop was not produced in ${req.language}/${req.gender}`);
+      throw new GenerationFailure(GenerationFailureCode.CONTENT_UNAVAILABLE, 'stop_not_produced');
+    }
+    return row;
+  };
+
   if (decision.variant === 'full') {
+    const row = await longOfStop();
     console.log(`${log} full (free=${req.free})`);
     return { status: 200, body: { success: true, data: { variant: 'full', description: stopNarration(row), audio_url: row.audio_url } } };
   }
-  const short = await serveOrProduceCreatorShort(creatorStopDeps, {
-    routeId: req.routeId, revisionId: revisionId!, stop: req.stop, language: req.language, gender: req.gender, row,
-    guard: req.guard,
-  });
-  return { status: 200, body: { success: true, data: { ...short } } };
+  // The creator's short that cannot be given (its long or itself not produced, the daily lock, a supplier down) is
+  // never silence: the stop plays what it plays outside the route (operator, 2026-12-10, #1522). A failure that is not
+  // a generation failure (a read of the database) stays an error, as everywhere.
+  try {
+    const short = await serveOrProduceCreatorShort(creatorStopDeps, {
+      routeId: req.routeId, revisionId: revisionId!, stop: req.stop, language: req.language, gender: req.gender,
+      row: await longOfStop(), guard: req.guard,
+    });
+    return { status: 200, body: { success: true, data: { ...short } } };
+  } catch (e) {
+    if (!(e instanceof GenerationFailure)) throw e;
+    console.log(`${log} creator short unavailable (${e.code}${e.reason ? `: ${e.reason}` : ''}), the stop plays the POI narration`);
+    return noVariant(PLAY_POI_NARRATION);
+  }
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -896,23 +906,8 @@ serve(async (req) => {
   // #1522: the stop mode is a route request with `accepts_variant: true` and a `stop`.
   const stopMode = !!parsedBody.routeId && acceptsVariant(parsedBody) && parsedBody.stop !== undefined
 
-  // ✅ RATE LIMITING CHECK, app user only (#1112). The CMS curator approves routes in a row and
-  // the platform drains in batch; neither is counted nor refused. Same classification as the
-  // production gate below, so the two never disagree on who is the tourist.
-  // #1522, BR-ROTA-009 item 7.g.ii: the stop mode counts only the request that produces (at the guard's claim, below),
-  // never the one that serves what exists. Whoever pays on a route of many stops hears every one of them.
-  const appUser = productionRequesterOf(authResult) === 'app_user'
-  const rateLimitOf = () => {
-    const config = RATE_LIMIT_CONFIG['generate-translated-audio']
-    const rateLimit = checkRateLimit(req, 'generate-translated-audio', config.maxRequests, config.windowSeconds)
-    if (!rateLimit.allowed) console.warn(`[Generate-Translated-Audio] ⚠️ Rate limit exceeded (ID: ${authResult.userId})`)
-    return rateLimit
-  }
-  if (appUser && !stopMode) {
-    const rateLimit = rateLimitOf()
-    if (!rateLimit.allowed) return createRateLimitResponse(rateLimit, corsHeaders)
-    console.log(`[Generate-Translated-Audio] ✅ Rate limit OK (${rateLimit.remaining} remaining)`)
-  }
+  // No per-hour limit (operator, 2026-12-10, #1522): a valid session of the app is the entry. What holds an account
+  // back is the daily lock of BR-CONTEUDO-010, taken only by a request that produces.
 
   // ✅ BR-CONTEUDO-003 item 5 — GATE DE PRODUÇÃO, NO CORPO DA FUNÇÃO.
   // Every path below this line spends LLM (translation, POI name) and/or TTS:
@@ -1023,35 +1018,25 @@ serve(async (req) => {
         );
       }
       let slotTaken = false;
-      let answer: StopVariantAnswer;
-      try {
-        answer = await answerStopVariant({
-          requestId,
-          routeId: routeId!,
-          stop,
-          language: freeStop ? freeLanguageOf(body.device_language, targetLanguage) : targetLanguage,
-          gender: voiceGender,
-          free: freeStop,
-          config: contentConfig,
-          guard: {
-            // The request produces from here: the per-request limit (#1112) and one slot of the day (BR-CONTEUDO-010),
-            // once each, before the first paid call. Serving what exists never gets here (BR-ROTA-009 item 7.g.ii).
-            claim: async () => {
-              if (slotTaken) return;
-              slotTaken = true;
-              if (appUser) {
-                const rateLimit = rateLimitOf();
-                if (!rateLimit.allowed) throw new StopRateLimited(rateLimit);
-              }
-              await takeSlot();
-            },
-            paying: () => {},
+      const answer = await answerStopVariant({
+        requestId,
+        routeId: routeId!,
+        stop,
+        language: freeStop ? freeLanguageOf(body.device_language, targetLanguage) : targetLanguage,
+        gender: voiceGender,
+        free: freeStop,
+        config: contentConfig,
+        guard: {
+          // The request produces from here: one slot of the day (BR-CONTEUDO-010), once, before the first paid call.
+          // Serving what exists never gets here (BR-ROTA-009 item 7.g.ii).
+          claim: async () => {
+            if (slotTaken) return;
+            slotTaken = true;
+            await takeSlot();
           },
-        });
-      } catch (e) {
-        if (e instanceof StopRateLimited) return createRateLimitResponse(e.result, corsHeaders);
-        throw e;
-      }
+          paying: () => {},
+        },
+      });
       return new Response(
         JSON.stringify(answer.body),
         { status: answer.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }

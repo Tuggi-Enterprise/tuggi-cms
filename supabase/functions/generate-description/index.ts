@@ -32,11 +32,6 @@ import {
     corsHeaders as getAuthCorsHeaders,
     validateAuthHeader,
 } from "../_shared/auth-middleware.ts";
-import {
-    checkRateLimit,
-    createRateLimitResponse,
-    RATE_LIMIT_CONFIG,
-} from "../_shared/rate-limiter.ts";
 import { createSecureHeaders } from "../_shared/security-headers.ts";
 // Validation schemas removidos - aceitamos qualquer idioma agora
 import { createAuditLogger } from "../_shared/audit-logger.ts";
@@ -59,6 +54,7 @@ import {
     GuideSampleRefusal,
     type GuideSampleRequest,
     guideSampleRequestOf,
+    offlineDownloadSkipsSlot,
 } from "../_shared/content-production-gate.ts";
 import {
     AUTHOR_TEXT_KIND,
@@ -1530,23 +1526,8 @@ serve(async (req) => {
             `[Generate-Description] ✅ Authorized (ID: ${authResult.userId})`,
         );
 
-        // ✅ VERIFICAR RATE LIMIT
-        const config = RATE_LIMIT_CONFIG["generate-description"];
-        const rateLimit = checkRateLimit(
-            req,
-            "generate-description",
-            config.maxRequests,
-            config.windowSeconds,
-        );
-        if (!rateLimit.allowed) {
-            console.warn(
-                `[Generate-Description] 🚫 Rate limit exceeded (ID: ${authResult.userId})`,
-            );
-            return createRateLimitResponse(rateLimit, corsHeaders);
-        }
-        console.log(
-            `[Generate-Description] ✅ Rate limit OK (${rateLimit.remaining} remaining)`,
-        );
+        // No per-hour limit (operator, 2026-12-10, #1522): a valid session of the app is the entry. What holds an
+        // account back is the daily lock of BR-CONTEUDO-010, taken per item produced, and the size of a batch below.
 
         // #1378: the size of a batch is checked before the entitlement read, the slot or anything paid. The body is
         // read from a clone, so the gate and the parse below still find it whole.
@@ -1649,15 +1630,22 @@ serve(async (req) => {
 
         // The guide sample claims the account's one story before the lock, and gives it back only when the
         // generation fails before any paid call ran (BR-CONTEUDO-003 item 6.d, BR-AUDIO-030 item 3.2). Every item
-        // produced for an app account takes a slot of its day first (BR-CONTEUDO-010); serving what exists does not.
+        // produced for an app account takes a slot of its day first (BR-CONTEUDO-010); serving what exists does not,
+        // and neither does the offline download of an account with paid access (amended 2026-12-10, #1522).
         const sample = guideSample;
+        const offlineWithoutSlot = offlineDownloadSkipsSlot(productionGate, body?.origin);
+        if (offlineWithoutSlot) {
+            console.log(`[Generate-Description] offline download of a paid account: no daily slot (BR-CONTEUDO-010)`);
+        }
         let claimed = false;
         let spent = false;
         const guard: ProductionGuard | undefined = fromApp
             ? {
                 claim: async () => {
                     if (sample) claimed = await claimGuideSample(authResult.userId!, sample);
-                    await takeGenerationSlot(supabaseAdmin, authResult.userId!, "Generate-Description");
+                    if (!offlineWithoutSlot) {
+                        await takeGenerationSlot(supabaseAdmin, authResult.userId!, "Generate-Description");
+                    }
                 },
                 paying: () => {
                     spent = true;

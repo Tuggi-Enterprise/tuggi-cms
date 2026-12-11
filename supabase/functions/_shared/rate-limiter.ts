@@ -9,7 +9,7 @@
  * Usa em-memory counter com TTL para máxima performance
  * 
  * Uso:
- * const result = await checkRateLimit(req, 'generate-description', 10, 3600)
+ * const result = await checkRateLimit(req, 'city-correction', 10, 3600)
  * if (!result.allowed) {
  *   return new Response(JSON.stringify(result.error), { status: 429, headers: corsHeaders })
  * }
@@ -160,20 +160,10 @@ export function checkRateLimit(
  * Funções caras (gerar conteúdo) têm limites mais baixos
  */
 export const RATE_LIMIT_CONFIG: Record<string, RateLimitConfig> = {
-  // Funções caras (usar APIs externas, processar)
-  'generate-description': {
-    maxRequests: 5,      // 5 requisições
-    windowSeconds: 3600, // por hora
-  },
-  'generate-native-narration': {
-    maxRequests: 5,
-    windowSeconds: 3600,
-  },
+  // Funções caras (usar APIs externas, processar). generate-description and generate-translated-audio have no entry
+  // on purpose (operator, 2026-12-10, #1522): a valid app session is their entry, and the daily lock of
+  // BR-CONTEUDO-010 holds an account back.
   'generate-contextual-narration': {
-    maxRequests: 5,
-    windowSeconds: 3600,
-  },
-  'generate-translated-audio': {
     maxRequests: 5,
     windowSeconds: 3600,
   },
@@ -331,8 +321,8 @@ export function createRateLimitResponse(
  * import { checkRateLimit, createRateLimitResponse, RATE_LIMIT_CONFIG } from '../_shared/rate-limiter.ts'
  * 
  * serve(async (req) => {
- *   const config = RATE_LIMIT_CONFIG['generate-description']
- *   const rateLimit = checkRateLimit(req, 'generate-description', config.maxRequests, config.windowSeconds)
+ *   const config = RATE_LIMIT_CONFIG['city-correction']
+ *   const rateLimit = checkRateLimit(req, 'city-correction', config.maxRequests, config.windowSeconds)
  *   
  *   if (!rateLimit.allowed) {
  *     return createRateLimitResponse(rateLimit, corsHeaders)

@@ -20,7 +20,7 @@ import {
   shortMaxChars,
   storableAudioUrl,
 } from '../_shared/short-narration.ts';
-import { freeShortAudioAllowed } from '../_shared/content-production-gate.ts';
+import { freeShortAudioAllowed, offlineDownloadSkipsSlot } from '../_shared/content-production-gate.ts';
 
 const handler = await loadHandler('generate-description');
 
@@ -546,6 +546,70 @@ Deno.test('BR-CONTEUDO-010 item 4: the paid account is held by the same lock, in
   const response = await handler(request({ requests: [{ poi_id: POI_ID }], language: 'pt-br' }));
   const { batch_results } = await response.json();
   assertEquals([batch_results[0].status, batch_results[0].error], ['error', 'generation_limit_reached']);
+  assertEquals(paidCalls(), 0);
+});
+
+// ── The offline download (BR-CONTEUDO-010 amended 2026-12-10, #1522) ────────────────────────────
+
+Deno.test('BR-CONTEUDO-010 (#1522): the offline mark skips the slot only for a paid state read from the account, never on the word of the client', () => {
+  const gate = (state: string, allowed: boolean) =>
+    ({ allowed, source: 'app_user', state, ...(allowed ? {} : { refusal: 'not_entitled' }) }) as Parameters<typeof offlineDownloadSkipsSlot>[0];
+  assertEquals(offlineDownloadSkipsSlot(gate('unlimited', true), 'offline'), true);
+  assertEquals(offlineDownloadSkipsSlot(gate('metered', true), 'offline'), true);
+  assertEquals(offlineDownloadSkipsSlot(gate('free', false), 'offline'), false, 'a free account that forges the mark');
+  assertEquals(offlineDownloadSkipsSlot(gate('unresolved', false), 'offline'), false);
+  assertEquals(offlineDownloadSkipsSlot(gate('unlimited', true), 'guide'), false, 'the guide of a paid account takes its slot');
+  assertEquals(offlineDownloadSkipsSlot(gate('unlimited', true), undefined), false);
+  assertEquals(offlineDownloadSkipsSlot({ allowed: true, source: 'cms_admin', state: 'not_applicable' }, 'offline'), false);
+});
+
+/** The points of a region, in the batches `get_offline_area` sends (10, the cap of #1378). */
+const REGION_POINTS = 250;
+const regionIds = Array.from({ length: REGION_POINTS }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+
+Deno.test('BR-CONTEUDO-010 (#1522): the offline download of a paid account, a region of 250 points, is produced whole with the day already full and takes no slot', async () => {
+  arrange({ state: 'unlimited', slot: false });
+  scenario.tables.attractions = regionIds.map((id) => ({ id, name: 'Farol', city: 'Arraial do Cabo', state: 'RJ', country: 'Brazil', entity_kind: 'poi' }));
+  suppliers();
+  const outcomes: string[] = [];
+  let reachedSuppliers = 0;
+  for (let i = 0; i < REGION_POINTS; i += 10) {
+    const response = await handler(request({
+      requests: regionIds.slice(i, i + 10).map((poi_id) => ({ poi_id })),
+      language: 'pt-br',
+      gender: 'male',
+      force: false,
+      origin: 'offline',
+    }));
+    assertEquals(response.status, 200);
+    const { batch_results } = await response.json();
+    assertEquals(batch_results.length, 10);
+    for (const item of batch_results) outcomes.push(item.error ?? item.status);
+    if (paidCalls() > 0) reachedSuppliers++;
+  }
+  assertEquals(outcomes.length, REGION_POINTS);
+  assertEquals(outcomes.filter((o) => o === 'generation_limit_reached'), [], 'an item of the download was cut by the daily lock');
+  assertEquals(slotCalls, 0, 'the offline download of a paid account took a slot');
+  assertEquals(reachedSuppliers, REGION_POINTS / 10, 'every batch reached the production');
+});
+
+Deno.test('BR-CONTEUDO-010 item 4: the paid account without the offline mark is still held by the lock', async () => {
+  arrange({ state: 'metered', slot: false });
+  scenario.tables.attractions = [{ id: POI_ID, name: 'Farol', entity_kind: 'poi' }];
+  suppliers();
+  const response = await handler(request({ requests: [{ poi_id: POI_ID }], language: 'pt-br', origin: 'guide' }));
+  const { batch_results } = await response.json();
+  assertEquals(batch_results[0].error, 'generation_limit_reached');
+  assertEquals(slotCalls, 1);
+  assertEquals(paidCalls(), 0);
+});
+
+Deno.test('BR-CONTEUDO-010 (#1522): a free account that sends the offline mark is counted like any other request', async () => {
+  arrange({ slot: false, facts: { facts_text: FACTS, sources: [] } });
+  suppliers();
+  const response = await handler(request({ ...FREE_BODY, origin: 'offline' }));
+  await response.body?.cancel();
+  assertEquals(slotCalls, 1, 'the forged mark skipped the slot');
   assertEquals(paidCalls(), 0);
 });
 

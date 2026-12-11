@@ -1,49 +1,55 @@
 /**
- * #1112: the per-request limit of `generate-translated-audio` counts the app user only. The CMS
- * curator approves routes in a row and the platform drains in batch: neither is counted nor
- * refused. The tourist is told apart from the operator by the same classification the production
- * gate uses (BR-CONTEUDO-003, "Não se aplica a: a produção pedida por um humano").
+ * #1522 (operator, 2026-12-10): `generate-description` and `generate-translated-audio` have no per-hour limit. A valid
+ * session of the app is the entry; what holds an account back is the daily lock of BR-CONTEUDO-010, taken per item
+ * produced. Before, five requests an hour (#1112) refused a paying tourist from the sixth on, on a long route or in the
+ * native prefetch.
  *
- * Run: deno test --allow-env --allow-read --import-map=supabase/functions/_tests/import_map.json \
- *   supabase/functions/_tests/
+ * Run (from supabase/functions): deno test --allow-all --no-check --import-map=_tests/import_map.json \
+ *   _tests/generate-translated-audio-rate-limit.test.ts
  */
 import { assert, assertEquals } from './assert.ts';
 import { loadHandler, PERMANENT, scenario } from './harness.ts';
 import { RATE_LIMIT_CONFIG } from '../_shared/rate-limiter.ts';
 
-const handler = await loadHandler('generate-translated-audio');
-const LIMIT = RATE_LIMIT_CONFIG['generate-translated-audio'].maxRequests;
-const BODY = {
-  attractionId: '33333333-3333-4333-8333-333333333333',
-  targetLanguage: 'fr-fr',
-  voiceGender: 'female',
-};
+const translatedAudio = await loadHandler('generate-translated-audio');
+const description = await loadHandler('generate-description');
 
-/**
- * One call from a fixed address. The token is not a JWT, so the limiter keys on the IP: every
- * call of a test shares it, and each test has its own so they never count for one another.
- */
-async function callFrom(ip: string, token: string): Promise<number> {
+/** Six times the five an hour of before, all from one address and one account. */
+const CALLS = 30;
+
+/** One call from a fixed address: the token is not a JWT, so a limiter keyed on the IP would see them all as one. */
+async function callFrom(
+  handler: (req: Request) => Promise<Response>,
+  body: unknown,
+  ip: string,
+  token: string,
+): Promise<number> {
   scenario.calls.length = 0;
   scenario.writes.length = 0;
   const response = await handler(new Request('http://edge.test/fn', {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'x-forwarded-for': ip },
-    body: JSON.stringify(BODY),
+    body: JSON.stringify(body),
   }));
   await response.body?.cancel();
   return response.status;
 }
 
-async function statusesOf(calls: number, ip: string, token: string): Promise<number[]> {
+async function statusesOf(
+  handler: (req: Request) => Promise<Response>,
+  body: unknown,
+  ip: string,
+  token = 'user-session-token',
+): Promise<number[]> {
   const statuses: number[] = [];
-  for (let i = 0; i < calls; i += 1) statuses.push(await callFrom(ip, token));
+  for (let i = 0; i < CALLS; i += 1) statuses.push(await callFrom(handler, body, ip, token));
   return statuses;
 }
 
 function metered(cmsRole?: string) {
   scenario.user = PERMANENT;
   scenario.entitlement = { data: [{ state: 'metered' }], error: null };
+  scenario.rpcs = { take_generation_slot: { data: true, error: null } };
   scenario.tables = {
     ...(cmsRole ? { cms_users: { role: cmsRole } } : {}),
     attraction_descriptions: { description: 'Texto de origem.', language: 'pt-br' },
@@ -51,29 +57,44 @@ function metered(cmsRole?: string) {
   };
 }
 
-Deno.test('#1112: the app user past the limit in the same hour gets 429', async () => {
-  metered();
-  const statuses = await statusesOf(LIMIT + 1, '192.0.2.10', 'user-session-token');
-  scenario.tables = {};
+const AUDIO_BODY = {
+  attractionId: '33333333-3333-4333-8333-333333333333',
+  targetLanguage: 'fr-fr',
+  voiceGender: 'female',
+};
+const DESCRIPTION_BODY = { poi_id: '33333333-3333-4333-8333-333333333333', language: 'fr-fr' };
 
-  assertEquals(statuses.slice(0, LIMIT).filter((s) => s === 429), [], `refused inside the limit: ${statuses}`);
-  assertEquals(statuses[LIMIT], 429);
+Deno.test('#1522: the two generation functions have no entry in the per-hour limits', () => {
+  assertEquals(RATE_LIMIT_CONFIG['generate-translated-audio'], undefined);
+  assertEquals(RATE_LIMIT_CONFIG['generate-description'], undefined);
 });
 
-Deno.test('#1112: the CMS admin past the limit in the same hour is not refused', async () => {
-  metered('admin');
-  const statuses = await statusesOf(LIMIT + 1, '192.0.2.20', 'user-session-token');
+Deno.test('#1522: the paying app user is never refused 429 by generate-translated-audio in the same hour', async () => {
+  metered();
+  const statuses = await statusesOf(translatedAudio, AUDIO_BODY, '192.0.2.10');
   scenario.tables = {};
+  assertEquals(statuses.filter((s) => s === 429), [], `refused: ${statuses}`);
+});
 
+Deno.test('#1522: the paying app user is never refused 429 by generate-description in the same hour', async () => {
+  metered();
+  const statuses = await statusesOf(description, DESCRIPTION_BODY, '192.0.2.11');
+  scenario.tables = {};
+  assertEquals(statuses.filter((s) => s === 429), [], `refused: ${statuses}`);
+  assert(scenario.calls.includes('rpc:get_entitlement'), 'the session still goes through the production gate');
+});
+
+Deno.test('#1112: the CMS admin is not refused and stays out of the production gate', async () => {
+  metered('admin');
+  const statuses = await statusesOf(translatedAudio, AUDIO_BODY, '192.0.2.20');
+  scenario.tables = {};
   assertEquals(statuses.filter((s) => s === 429), [], `admin refused: ${statuses}`);
   assert(scenario.calls.includes('from:cms_users'), 'the operator was not looked up');
   assert(!scenario.calls.includes('rpc:get_entitlement'), 'the operator is out of the production gate');
 });
 
-Deno.test('#1112: the machine key past the limit in the same hour is not refused', async () => {
-  metered();
-  const statuses = await statusesOf(LIMIT + 1, '192.0.2.30', 'test-service-role-key');
-  scenario.tables = {};
-
-  assertEquals(statuses.filter((s) => s === 429), [], `machine refused: ${statuses}`);
+Deno.test('#1522: without a valid session there is still no entry (401)', async () => {
+  scenario.user = null;
+  assertEquals(await callFrom(translatedAudio, AUDIO_BODY, '192.0.2.30', 'user-session-token'), 401);
+  assertEquals(await callFrom(description, DESCRIPTION_BODY, '192.0.2.31', 'user-session-token'), 401);
 });

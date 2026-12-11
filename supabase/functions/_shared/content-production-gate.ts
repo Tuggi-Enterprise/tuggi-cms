@@ -114,6 +114,20 @@ export interface ProductionGateDecision {
 const PAID_STATES = ['unlimited', 'metered'];
 
 /**
+ * The mark of the offline download on a request of `generate-description` (`origin: 'offline'`, sent by
+ * `get_offline_area`). BR-CONTEUDO-010 as amended on 2026-12-10 (#1522): what the offline download produces for an
+ * account with paid access takes no slot of its day, because offline is paid only (BR-MONETIZACAO-092 item 4) and one
+ * download asks up to a thousand items at once. The mark comes from the client and can be forged, so it counts only
+ * when the gate read a paid state from the JWT's account; on any other state it is ignored and the item takes its slot.
+ */
+export const OFFLINE_DOWNLOAD_ORIGIN = 'offline';
+
+export function offlineDownloadSkipsSlot(decision: ProductionGateDecision, origin: unknown): boolean {
+  return origin === OFFLINE_DOWNLOAD_ORIGIN && decision.allowed && decision.source === 'app_user' &&
+    PAID_STATES.includes(decision.state);
+}
+
+/**
  * How long the gate waits for `drive.get_entitlement`. The routine reads one
  * profile and the ledger of one account, so a healthy answer is milliseconds;
  * past this, the database is in trouble and the caller is told to retry
