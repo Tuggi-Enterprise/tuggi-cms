@@ -12,19 +12,45 @@ import {
 } from '../_shared/validation-schemas.ts';
 import { createAuditLogger } from '../_shared/audit-logger.ts';
 import {
+  acceptsVariant,
+  type ContentConfig,
   decideContentProduction,
+  freeShortAudioAllowed,
   productionRequesterOf,
   createProductionRefusedResponse,
+  readContentConfig,
 } from '../_shared/content-production-gate.ts';
+import {
+  creatorShortLicensed,
+  freeLanguageOf,
+  type ProductionGuard,
+  sampleSizeOf,
+  stopVariantOf,
+} from '../_shared/short-narration.ts';
+import {
+  type CreatorStopDeps,
+  fullIsReady,
+  readStopRow,
+  serveOrProduceCreatorShort,
+  stopAudioPath,
+  type StopRef,
+  stopRefOf,
+} from './creator-stop-short.ts';
 import { rebuildReadModel } from '../_shared/read-model.ts';
 import { takeGenerationSlot } from '../_shared/generation-slot.ts';
-import { asGenerationFailure, createGenerationFailureResponse } from '../_shared/generation-failures.ts';
+import {
+  asGenerationFailure,
+  createGenerationFailureResponse,
+  GenerationFailure,
+  GenerationFailureCode,
+} from '../_shared/generation-failures.ts';
 import { pickSourceDescription, type TranslationCandidate } from '../_shared/venueComposition.ts';
 import {
   isUserRoute,
   isSameLanguage,
   stopTexts,
   stopNarration,
+  creatorStopPosition,
   translateUserRoute,
   screenPendingRevision,
   handleModerationBatch,
@@ -51,6 +77,7 @@ const GOOGLE_CLOUD_API_KEY = Deno.env.get('GOOGLE_TTS_API_KEY') || Deno.env.get(
 
 // Privileged client (secret key — bypasses RLS)
 const supabaseAdmin = createClient(PROJECT_URL, SECRET_KEY);
+const creatorStopDeps: CreatorStopDeps = { admin: supabaseAdmin, geminiKey: GEMINI_API_KEY, ttsKey: GOOGLE_CLOUD_API_KEY };
 
 interface RequestBody {
   // ─── POI mode (existing) ─────────────────────────────────────────────
@@ -74,6 +101,14 @@ interface RequestBody {
   // language. Only the curator's "generate" in the CMS sends it; without it the stored text is
   // kept and only narrated (#1481). Dropped for an app user, like the two texts above.
   retranslate?: boolean;
+
+  // ─── Stop mode (#1522) ─────────────────────────────────────────────────
+  // With routeId and `accepts_variant: true`: one stop of the version on the air, `{ kind, ref }`, answered with the
+  // variant the server decides (BR-ROTA-009 item 7.g). Without `accepts_variant` it is ignored (the published app).
+  stop?: unknown;
+  accepts_variant?: unknown;
+  /** Stop mode, free account: the language of the device decides (BR-MONETIZACAO-092 item 5). */
+  device_language?: unknown;
 
   // ─── Common ───────────────────────────────────────────────────────────
   targetLanguage: string;
@@ -314,23 +349,27 @@ const getRouteData = async (routeId: string): Promise<RouteData> => {
 };
 
 /**
- * The stops of one version and the language its text was written in (`core.custom_route_revisions`,
- * `text_language` since #1334; null for a version sent before), service role. Throws on a read error.
+ * The stops of one version, the language its text was written in (`core.custom_route_revisions`,
+ * `text_language` since #1334; null for a version sent before) and when it was sent (`submitted_at`, the date of
+ * BR-CONTEUDO-011 item 10.g), service role. Throws on a read error.
  */
-const getRevisionText = async (revisionId: string): Promise<{ stops: unknown[]; textLanguage: string | null }> => {
+const getRevisionText = async (
+  revisionId: string,
+): Promise<{ stops: unknown[]; textLanguage: string | null; submittedAt: string | null }> => {
   const read = (columns: string) => supabaseAdmin
     .schema('core')
     .from('custom_route_revisions')
     .select(columns)
     .eq('id', revisionId)
     .maybeSingle();
-  let { data, error } = await read('stops, text_language');
-  if (error?.code === '42703') ({ data, error } = await read('stops'));
+  let { data, error } = await read('stops, text_language, submitted_at');
+  if (error?.code === '42703') ({ data, error } = await read('stops, submitted_at'));
   if (error) throw new Error(`custom_route_revisions read failed: ${error.code}`);
-  const row = data as { stops?: unknown; text_language?: unknown } | null;
+  const row = data as { stops?: unknown; text_language?: unknown; submitted_at?: unknown } | null;
   return {
     stops: Array.isArray(row?.stops) ? row.stops : [],
     textLanguage: typeof row?.text_language === 'string' && row.text_language ? row.text_language : null,
+    submittedAt: typeof row?.submitted_at === 'string' && row.submitted_at ? row.submitted_at : null,
   };
 };
 
@@ -460,9 +499,7 @@ const uploadStopAudioToStorage = async (
   language: string,
   gender: 'male' | 'female',
 ): Promise<string> => {
-  // #1495: the creator's text on a POI stop gets its own name, so it never shares a file with an annotation
-  const name = stop.kind === 'poi' ? `poi-${stop.ref}` : stop.ref;
-  const storagePath = `route-audios/${routeId}/stops/${revisionId}/${name}-${language}-${gender}.mp3`;
+  const storagePath = stopAudioPath(routeId, revisionId, stop, language, gender);
   const { error } = await supabaseAdmin.storage
     .from('travel-app-audios')
     .upload(storagePath, audioBuffer, { contentType: 'audio/mpeg', duplex: 'half', upsert: true });
@@ -699,6 +736,94 @@ const moderationBatchDeps = (): ModerationBatchDeps => ({
   },
 });
 
+/**
+ * #1522, STOP MODE: ONE STOP OF A CREATOR'S ROUTE, WITH THE VARIANT THE SERVER DECIDES (BR-ROTA-009 item 7.g,
+ * BR-MONETIZACAO-092 item 9, BR-CONTEUDO-011 item 10). The answer has the shape of `generate-description`:
+ * `{ variant: 'full' | 'short' | null, description, audio_url, reason? }`. `variant: null` plays nothing, except
+ * `reason: 'play_poi_narration'`: the stop plays what it plays outside the route, which the app asks of
+ * `generate-description` (7.g.i, and the place with a plan after the sample, 7.g.iv).
+ *
+ * The long of a stop is the row the route mode writes; when it is missing in the language and voice, the route mode
+ * runs once here, under one slot of the account's day (BR-CONTEUDO-010), and the row is read again.
+ */
+interface StopVariantRequest {
+  requestId: string;
+  routeId: string;
+  stop: StopRef;
+  language: string;
+  gender: 'male' | 'female';
+  /** The free account, let through by `content.free_short_audio`; `null` config for whoever pays. */
+  free: boolean;
+  config: ContentConfig | null;
+  guard: ProductionGuard;
+}
+
+type StopVariantAnswer =
+  | { status: 422; body: { error: string } }
+  | { status: 200; body: { success: true; data: Record<string, unknown> } };
+
+const answerStopVariant = async (req: StopVariantRequest): Promise<StopVariantAnswer> => {
+  const log = `[${req.requestId}][stop ${req.stop.kind}:${req.stop.ref}]`;
+  const routeData = await getRouteData(req.routeId);
+  const refusal = refuseUserRouteRequest(routeData);
+  if (refusal) return { status: 422, body: { error: refusal } };
+
+  // BR-ROTA-009 item 7.g.v: the position among the stops with the creator's text, in the version on the air. A CMS
+  // route has no creator text and no sample: every stop plays what it plays outside the route.
+  const revisionId = routeData.userRoute ? routeData.liveRevisionId : null;
+  const live = revisionId ? await getRevisionText(revisionId) : null;
+  const creatorPosition = live ? creatorStopPosition(stopTexts(live.stops), req.stop) : null;
+
+  // BR-ROTA-009 item 8.f, the predicate of core.route_stop_availability: a POI stop is open while its POI is approved
+  // and active. `partner_client_id` is the place with a plan (BR-CONTEUDO-011 item 4, `isSingleVersion`).
+  let closed = false;
+  let partnerPlace = false;
+  if (req.stop.kind === 'poi') {
+    const { data: poi, error } = await supabaseAdmin.schema('core').from('attractions')
+      .select('approved, is_active, partner_client_id').eq('id', req.stop.ref).maybeSingle();
+    if (error) throw new Error(`attractions read failed: ${error.code ?? 'unknown'}`);
+    const row = poi as { approved?: unknown; is_active?: unknown; partner_client_id?: unknown } | null;
+    closed = !(row?.approved === true && row?.is_active === true);
+    partnerPlace = !!row?.partner_client_id;
+  }
+
+  const decision = stopVariantOf({
+    entitled: !req.free,
+    closed,
+    creatorPosition,
+    // Only the free account reads the sample; the caller refused a free request whose size could not be read.
+    sampleSize: req.free ? sampleSizeOf(req.config?.creator_route_full_stops) ?? 0 : 0,
+    partnerPlace,
+    creatorSwitchOn: req.config?.free_short_creator === true,
+    creatorLicensed: creatorShortLicensed(live?.submittedAt ?? null),
+  });
+  if (decision.variant === null) {
+    console.log(`${log} no variant (${decision.reason}, free=${req.free})`);
+    return { status: 200, body: { success: true, data: { variant: null, description: null, audio_url: null, reason: decision.reason } } };
+  }
+
+  // Both variants stand on the long of the stop in this language and voice.
+  let row = await readStopRow(creatorStopDeps, revisionId!, req.stop, req.language, req.gender);
+  if (!fullIsReady(row)) {
+    await req.guard.claim();
+    await produceRouteTranslation(req.requestId, req.routeId, req.language, req.gender, { generateAudio: true, routeData });
+    row = await readStopRow(creatorStopDeps, revisionId!, req.stop, req.language, req.gender);
+  }
+  if (!fullIsReady(row)) {
+    console.log(`${log} the long of the stop was not produced in ${req.language}/${req.gender}`);
+    throw new GenerationFailure(GenerationFailureCode.CONTENT_UNAVAILABLE, 'stop_not_produced');
+  }
+  if (decision.variant === 'full') {
+    console.log(`${log} full (free=${req.free})`);
+    return { status: 200, body: { success: true, data: { variant: 'full', description: stopNarration(row), audio_url: row.audio_url } } };
+  }
+  const short = await serveOrProduceCreatorShort(creatorStopDeps, {
+    routeId: req.routeId, revisionId: revisionId!, stop: req.stop, language: req.language, gender: req.gender, row,
+    guard: req.guard,
+  });
+  return { status: 200, body: { success: true, data: { ...short } } };
+};
+
 // ─────────────────────────────────────────────────────────────────────────────
 
 serve(async (req) => {
@@ -774,9 +899,31 @@ serve(async (req) => {
   // request to protect here — whoever gets past this point spends money.
   // Refused in the instant: no queue, no promise, nothing produced later.
   const productionGate = await decideContentProduction(authResult, 'Generate-Translated-Audio')
+  // #1522: the stop mode is a route request with `accepts_variant: true` and a `stop`. Only it lets the free account
+  // through, with `content.free_short_audio` on (the free account has no guide without it, BR-MONETIZACAO-092 item 1);
+  // every other free request gets the refusal of today. Switches or a sample that cannot be read: 503, never a decision.
+  const stopMode = !!parsedBody.routeId && acceptsVariant(parsedBody) && parsedBody.stop !== undefined
+  let freeStop = false
+  let contentConfig: ContentConfig | null = null
   if (!productionGate.allowed) {
-    console.log(`[Generate-Translated-Audio] ⛔ production refused (refusal=${productionGate.refusal}, state=${productionGate.state})`)
-    return createProductionRefusedResponse(productionGate, createSecureHeaders(corsHeaders))
+    if (stopMode && productionGate.refusal === 'not_entitled') {
+      contentConfig = await readContentConfig('Generate-Translated-Audio')
+      const unreadable = !contentConfig ||
+        (freeShortAudioAllowed(productionGate, parsedBody, contentConfig) && sampleSizeOf(contentConfig.creator_route_full_stops) === null)
+      if (unreadable) {
+        console.error('[Generate-Translated-Audio] BR-ROTA-009 item 7.g: switches or sample unreadable, nothing decided')
+        return createProductionRefusedResponse(
+          { ...productionGate, state: 'unresolved', refusal: 'entitlement_unavailable' },
+          createSecureHeaders(corsHeaders),
+        )
+      }
+      freeStop = freeShortAudioAllowed(productionGate, parsedBody, contentConfig)
+    }
+    if (!freeStop) {
+      console.log(`[Generate-Translated-Audio] ⛔ production refused (refusal=${productionGate.refusal}, state=${productionGate.state})`)
+      return createProductionRefusedResponse(productionGate, createSecureHeaders(corsHeaders))
+    }
+    console.log('[Generate-Translated-Audio] free account, stop of a creator route (BR-ROTA-009 item 7.g)')
   }
 
   try {
@@ -842,6 +989,39 @@ serve(async (req) => {
       return new Response(
         JSON.stringify({ error: 'voiceGender must be either "male" or "female"' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // ── STOP MODE (#1522) ─────────────────────────────────────────────────────
+    if (stopMode) {
+      const stop = stopRefOf(body.stop);
+      if (!stop) {
+        return new Response(
+          JSON.stringify({ error: 'stop must be { kind: "poi" | "annotation", ref: <uuid> }' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+      let slotTaken = false;
+      const answer = await answerStopVariant({
+        requestId,
+        routeId: routeId!,
+        stop,
+        language: freeStop ? freeLanguageOf(body.device_language, targetLanguage) : targetLanguage,
+        gender: voiceGender,
+        free: freeStop,
+        config: contentConfig,
+        guard: {
+          claim: async () => {
+            if (slotTaken) return;
+            slotTaken = true;
+            await takeSlot();
+          },
+          paying: () => {},
+        },
+      });
+      return new Response(
+        JSON.stringify(answer.body),
+        { status: answer.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 

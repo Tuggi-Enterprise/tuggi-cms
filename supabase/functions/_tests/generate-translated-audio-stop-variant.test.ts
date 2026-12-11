@@ -1,0 +1,406 @@
+/**
+ * #1522: the server decides full, short or nothing by kind of content and by the sample of a creator's route
+ * (BR-ROTA-009 item 7.g, BR-MONETIZACAO-092 item 9, BR-CONTEUDO-011 items 4 and 10). The pure decisions first, then
+ * the stop mode of `generate-translated-audio` end to end on the fake client.
+ *
+ * Run (from supabase/functions): deno test --allow-all --no-check --import-map=_tests/import_map.json \
+ *   _tests/generate-translated-audio-stop-variant.test.ts
+ */
+import { assert, assertEquals } from './assert.ts';
+import { fetchBodies, fetchCalls, loadHandler, network, PERMANENT, request, scenario } from './harness.ts';
+import {
+  contentKindOf,
+  CREATOR_SHORT_LICENSED_FROM,
+  creatorShortLicensed,
+  freeVariantOutsideRoute,
+  sampleSizeOf,
+  stopVariantOf,
+} from '../_shared/short-narration.ts';
+import { creatorStopPosition, stopTexts } from '../_shared/route-moderation.ts';
+import { stopAudioPath, stopRefOf } from '../generate-translated-audio/creator-stop-short.ts';
+
+// ── Pure decisions ──────────────────────────────────────────────────────────────────────────────
+
+const FREE_STOP = {
+  entitled: false,
+  closed: false,
+  sampleSize: 2,
+  partnerPlace: false,
+  creatorSwitchOn: true,
+  creatorLicensed: true,
+};
+
+Deno.test('BR-ROTA-009 item 7.g.iii: the free account hears the first N stops with creator text whole, then his short with the switch on', () => {
+  assertEquals(stopVariantOf({ ...FREE_STOP, creatorPosition: 0 }), { variant: 'full' });
+  assertEquals(stopVariantOf({ ...FREE_STOP, creatorPosition: 1 }), { variant: 'full' });
+  assertEquals(stopVariantOf({ ...FREE_STOP, creatorPosition: 2 }), { variant: 'short' });
+  assertEquals(stopVariantOf({ ...FREE_STOP, creatorPosition: 7 }), { variant: 'short' });
+});
+
+Deno.test('BR-ROTA-009 item 7.g.iii: with the creators\' switch off the stops after the sample play nothing; the sample does not depend on it', () => {
+  const off = { ...FREE_STOP, creatorSwitchOn: false };
+  assertEquals(stopVariantOf({ ...off, creatorPosition: 1 }), { variant: 'full' });
+  assertEquals(stopVariantOf({ ...off, creatorPosition: 2 }), { variant: null, reason: 'creator_switch_off' });
+});
+
+Deno.test('BR-ROTA-009 item 7.g.iii: N is the configured number; zero sends the free account to the short from the first stop', () => {
+  assertEquals(stopVariantOf({ ...FREE_STOP, sampleSize: 0, creatorPosition: 0 }), { variant: 'short' });
+  assertEquals(stopVariantOf({ ...FREE_STOP, sampleSize: 3, creatorPosition: 2 }), { variant: 'full' });
+});
+
+Deno.test('BR-ROTA-009 item 7.g.ii: whoever pays hears every stop with creator text whole, whatever the switch and the position', () => {
+  const paid = { ...FREE_STOP, entitled: true, creatorSwitchOn: false, creatorLicensed: false };
+  assertEquals(stopVariantOf({ ...paid, creatorPosition: 9 }), { variant: 'full' });
+  assertEquals(stopVariantOf({ ...paid, creatorPosition: 9, partnerPlace: true }), { variant: 'full' });
+});
+
+Deno.test('BR-ROTA-009 item 7.g.i: a stop without creator text plays what it plays outside the route (BR-MONETIZACAO-092 item 9)', () => {
+  assertEquals(stopVariantOf({ ...FREE_STOP, creatorPosition: null }), { variant: null, reason: 'play_poi_narration' });
+  assertEquals(stopVariantOf({ ...FREE_STOP, entitled: true, creatorPosition: null }), { variant: null, reason: 'play_poi_narration' });
+});
+
+Deno.test('BR-ROTA-009 item 7.g.iv: a place with a plan plays the creator whole inside the sample and its own story after it', () => {
+  const place = { ...FREE_STOP, partnerPlace: true };
+  assertEquals(stopVariantOf({ ...place, creatorPosition: 0 }), { variant: 'full' });
+  assertEquals(stopVariantOf({ ...place, creatorPosition: 2 }), { variant: null, reason: 'play_poi_narration' });
+  assertEquals(stopVariantOf({ ...place, creatorSwitchOn: false, creatorPosition: 2 }), { variant: null, reason: 'play_poi_narration' });
+});
+
+Deno.test('BR-ROTA-009 item 8.f: a closed stop stays silent for every tier, inside the sample too', () => {
+  assertEquals(stopVariantOf({ ...FREE_STOP, closed: true, creatorPosition: 0 }), { variant: null, reason: 'stop_closed' });
+  assertEquals(stopVariantOf({ ...FREE_STOP, entitled: true, closed: true, creatorPosition: 0 }), { variant: null, reason: 'stop_closed' });
+});
+
+Deno.test('BR-CONTEUDO-011 item 10.g: creator content sent before 2026-12-08 has no short after the sample, as if the switch were off', () => {
+  assertEquals(stopVariantOf({ ...FREE_STOP, creatorLicensed: false, creatorPosition: 2 }), { variant: null, reason: 'creator_licence_predates_short' });
+  assertEquals(stopVariantOf({ ...FREE_STOP, creatorLicensed: false, creatorPosition: 1 }), { variant: 'full' });
+});
+
+Deno.test('BR-CONTEUDO-011 item 10.g: the licence starts at midnight in Brasilia on 2026-12-08; unknown dates are not licensed', () => {
+  assertEquals(CREATOR_SHORT_LICENSED_FROM, '2026-12-08T00:00:00-03:00');
+  assertEquals(creatorShortLicensed('2026-12-08T03:00:00Z'), true);
+  assertEquals(creatorShortLicensed('2026-12-08T02:59:59Z'), false);
+  assertEquals(creatorShortLicensed('2026-12-10T12:00:00+00:00'), true);
+  assertEquals(creatorShortLicensed(null), false);
+  assertEquals(creatorShortLicensed('not a date'), false);
+});
+
+Deno.test('BR-ROTA-009 item 7.g.iii: the sample size is read from the configuration and never invented', () => {
+  assertEquals(sampleSizeOf(2), 2);
+  assertEquals(sampleSizeOf(0), 0);
+  for (const bad of [null, undefined, -1, 1.5, '2', Number.NaN]) assertEquals(sampleSizeOf(bad), null);
+});
+
+Deno.test('BR-ROTA-009 item 7.g.v: the position counts only the stops with creator text, in the order of the version', () => {
+  const stops = stopTexts([
+    { kind: 'annotation', ref: 'a1', title: 'Mirante', description: 'Vista.' },
+    { kind: 'poi', ref: 'p0', title: 'Forte' },
+    { kind: 'poi', ref: 'p1', description: 'O forte que eu gosto.' },
+    { kind: 'annotation', ref: 'a2', title: '', description: '' },
+    { kind: 'annotation', ref: 'a3', title: 'Praia', description: null },
+  ]);
+  assertEquals(creatorStopPosition(stops, { kind: 'annotation', ref: 'a1' }), 0);
+  assertEquals(creatorStopPosition(stops, { kind: 'poi', ref: 'p0' }), null);
+  assertEquals(creatorStopPosition(stops, { kind: 'poi', ref: 'p1' }), 1);
+  assertEquals(creatorStopPosition(stops, { kind: 'annotation', ref: 'a2' }), null);
+  assertEquals(creatorStopPosition(stops, { kind: 'annotation', ref: 'a3' }), 2);
+  assertEquals(creatorStopPosition(stops, { kind: 'annotation', ref: 'p1' }), null, 'the kind is part of the key');
+});
+
+Deno.test('BR-CONTEUDO-011 item 4 and 10.b: the kind of content of a POI', () => {
+  assertEquals(contentKindOf({ entity_kind: 'event' }), 'single');
+  assertEquals(contentKindOf({ entity_kind: 'place', partner_client_id: 'c1' }), 'single');
+  assertEquals(contentKindOf({ entity_kind: 'poi', partner_client_id: 'c1', source_annotation_id: 'a1' }), 'single', 'the place with a plan wins the creator (092 9.a)');
+  assertEquals(contentKindOf({ entity_kind: 'place' }), 'place');
+  assertEquals(contentKindOf({ entity_kind: 'poi', source_annotation_id: 'a1' }), 'creator');
+  assertEquals(contentKindOf({ entity_kind: 'poi' }), 'tuggi');
+  assertEquals(contentKindOf(null), 'tuggi');
+});
+
+Deno.test('BR-MONETIZACAO-092 item 9: what the free account gets outside a route, by kind', () => {
+  const base = { audience: 'short' as const, creatorSwitchOn: true, creatorLicensed: true };
+  assertEquals(freeVariantOutsideRoute({ ...base, kind: 'single' }), { variant: 'full' }, '9.a and item 4');
+  assertEquals(freeVariantOutsideRoute({ ...base, kind: 'single', creatorSwitchOn: false }), { variant: 'full' }, '9.a does not depend on a switch');
+  assertEquals(freeVariantOutsideRoute({ ...base, kind: 'place' }), { variant: 'full' }, '9.d: what it answered before');
+  assertEquals(freeVariantOutsideRoute({ ...base, kind: 'tuggi', creatorSwitchOn: false }), { variant: 'short' }, '9.b');
+  assertEquals(freeVariantOutsideRoute({ ...base, kind: 'creator' }), { variant: 'short' }, '9.c');
+  assertEquals(freeVariantOutsideRoute({ ...base, kind: 'creator', creatorSwitchOn: false }), { variant: null, reason: 'creator_switch_off' }, '9.e');
+  assertEquals(freeVariantOutsideRoute({ ...base, kind: 'creator', creatorLicensed: false }), { variant: null, reason: 'creator_licence_predates_short' }, '10.g');
+  assertEquals(freeVariantOutsideRoute({ ...base, kind: 'tuggi', audience: 'premium_only' }), { variant: null, reason: 'premium_only' }, 'BR-MONETIZACAO-093');
+  assertEquals(freeVariantOutsideRoute({ ...base, kind: 'creator', audience: 'full', creatorSwitchOn: false }), { variant: 'full' }, 'a sponsorship that says full');
+});
+
+Deno.test('#1522: the stop of a request is a kind and a uuid, nothing else', () => {
+  const ref = '66666666-6666-4666-8666-666666666666';
+  assertEquals(stopRefOf({ kind: 'poi', ref }), { kind: 'poi', ref });
+  assertEquals(stopRefOf({ kind: 'annotation', ref }), { kind: 'annotation', ref });
+  for (const bad of [null, 'x', [], { kind: 'route', ref }, { kind: 'poi', ref: '../x' }, { kind: 'poi' }]) assertEquals(stopRefOf(bad), null);
+});
+
+Deno.test('#1522 contract Parte 38: the short of a stop lives beside its long under route-audios, never under a swept folder', () => {
+  const stop = { kind: 'poi' as const, ref: 'p1' };
+  assertEquals(stopAudioPath('r', 'v', stop, 'en', 'male'), 'route-audios/r/stops/v/poi-p1-en-male.mp3');
+  const short = stopAudioPath('r', 'v', stop, 'en', 'male', 'short');
+  assertEquals(short, 'route-audios/r/stops/v/poi-p1-en-male-short.mp3');
+  for (const swept of ['short_audio/', 'master_audio/', '/audio/']) assert(!short.includes(swept));
+});
+
+// ── The stop mode of generate-translated-audio ──────────────────────────────────────────────────
+
+const handler = await loadHandler('generate-translated-audio');
+
+const ROUTE_ID = '44444444-4444-4444-8444-444444444444';
+const LIVE_REVISION = '55555555-5555-4555-8555-555555555555';
+const A1 = 'a1111111-1111-4111-8111-111111111111';
+const P0 = 'b0000000-0000-4000-8000-000000000000';
+const P1 = 'b1111111-1111-4111-8111-111111111111';
+const A2 = 'a2222222-2222-4222-8222-222222222222';
+const P2 = 'b2222222-2222-4222-8222-222222222222';
+const SHORT_TEXT = 'Praia do Forno: a trilha até ela foi aberta por pescadores.';
+
+/** An MP3 of `seconds` (MPEG 2 Layer III, 24 kHz, 32 kbps), the format Google answers. */
+function fakeMp3(seconds: number): Uint8Array {
+  const frames = Math.round(seconds / 0.024);
+  const out = new Uint8Array(frames * 96);
+  for (let f = 0; f < frames; f++) out.set([0xff, 0xf3, 0x44, 0xc0], f * 96);
+  return out;
+}
+
+interface StopWorld {
+  state?: string;
+  config?: Record<string, unknown>;
+  submittedAt?: string;
+  /** The rows of core.custom_route_stop_descriptions, by stop ref. */
+  rows?: Record<string, Record<string, unknown>>;
+  poi?: Record<string, unknown>;
+}
+
+let slotCalls = 0;
+
+function arrange(world: StopWorld = {}) {
+  slotCalls = 0;
+  scenario.user = PERMANENT;
+  scenario.entitlement = { data: [{ state: world.state ?? 'free' }], error: null };
+  scenario.tableErrors = {};
+  scenario.rpcs = {
+    content_config: () => ({
+      data: world.config ?? { free_short_audio: true, poi_audience: false, free_short_creator: true, free_short_place: false, creator_route_full_stops: 2 },
+      error: null,
+    }),
+    take_generation_slot: () => {
+      slotCalls++;
+      return { data: true, error: null };
+    },
+  };
+  const rows = world.rows ?? {};
+  scenario.tables = {
+    custom_routes: {
+      name: 'Rota da orla', description: 'Pela praia.', metadata: { source: 'user_trip' },
+      owner_user_id: '88888888-8888-4888-8888-888888888888', status: 'active', live_revision_id: LIVE_REVISION,
+    },
+    custom_route_revisions: {
+      submitted_at: world.submittedAt ?? '2026-12-09T15:00:00Z',
+      text_language: 'pt-br',
+      stops: [
+        { kind: 'annotation', ref: A1, title: 'Mirante', description: 'Vista do farol.' },
+        { kind: 'poi', ref: P0, title: 'Forte' },
+        { kind: 'poi', ref: P1, description: 'O forte onde eu paro sempre.' },
+        { kind: 'annotation', ref: A2, title: 'Praia do Forno', description: 'A trilha é curta e a água é fria.' },
+        { kind: 'poi', ref: P2, description: 'O bar da esquina.' },
+      ],
+    },
+    attractions: () => world.poi ?? { approved: true, is_active: true, partner_client_id: null, name: 'Forte' },
+    attraction_descriptions: () => [],
+    custom_route_stop_descriptions: (chain: string[]) => {
+      if (chain.includes('update')) return [{ id: 'row' }];
+      const ref = lastStopRef;
+      return rows[ref] ?? null;
+    },
+  };
+}
+
+let lastStopRef = '';
+
+function stopRequest(stop: { kind: string; ref: string }, extra: Record<string, unknown> = {}) {
+  lastStopRef = stop.ref;
+  return request({
+    routeId: ROUTE_ID, targetLanguage: 'pt-br', device_language: 'pt-BR', voiceGender: 'female', accepts_variant: true, stop, ...extra,
+  });
+}
+
+const readyRow = (ref: string, extra: Record<string, unknown> = {}) => ({
+  id: `row-${ref}`, title: ref === A2 ? 'Praia do Forno' : null, description: 'O texto inteiro do criador.',
+  audio_url: `http://a/${ref}.mp3`, status: 'ready', short_description: null, short_audio_url: null, ...extra,
+});
+
+function suppliers(seconds = 11) {
+  network.reply = (url) => {
+    if (url.includes('texttospeech.googleapis.com')) {
+      return new Response(JSON.stringify({ audioContent: btoa(String.fromCharCode(...fakeMp3(seconds))) }), { status: 200 });
+    }
+    const body = fetchBodies[fetchBodies.length - 1] ?? '';
+    const text = body.includes('SHORT version') ? `<master_description>${SHORT_TEXT}</master_description>` : 'Forte';
+    return new Response(JSON.stringify({
+      candidates: [{ finishReason: 'STOP', content: { parts: [{ text }] } }],
+      usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1 },
+    }), { status: 200 });
+  };
+}
+
+const paidCalls = () =>
+  fetchCalls.filter((u) => u.includes('generativelanguage.googleapis.com') || u.includes('texttospeech.googleapis.com')).length;
+const stopWrites = () => scenario.writes.filter((w) => w.table === 'custom_route_stop_descriptions');
+
+Deno.test('BR-ROTA-009 item 7.g.iii: the free account on the 1st and 2nd stops with creator text gets them whole, with no paid call and no slot', async () => {
+  for (const stop of [{ kind: 'annotation', ref: A1 }, { kind: 'poi', ref: P1 }]) {
+    arrange({ rows: { [stop.ref]: readyRow(stop.ref) } });
+    suppliers();
+    const response = await handler(stopRequest(stop));
+    assertEquals(response.status, 200);
+    const { data } = await response.json();
+    assertEquals([data.variant, data.audio_url], ['full', `http://a/${stop.ref}.mp3`]);
+    assertEquals([slotCalls, paidCalls(), stopWrites().length], [0, 0, 0]);
+  }
+});
+
+Deno.test('BR-ROTA-009 item 7.g.iii, BR-CONTEUDO-011 item 10: the 3rd stop gets the creator\'s short, written from his text and kept in four columns of its row', async () => {
+  arrange({ rows: { [A2]: readyRow(A2) } });
+  suppliers();
+  const response = await handler(stopRequest({ kind: 'annotation', ref: A2 }));
+  assertEquals(response.status, 200);
+  const { data } = await response.json();
+  assertEquals(data.variant, 'short');
+  assertEquals(data.description, SHORT_TEXT);
+  assertEquals(data.audio_url, `http://supabase.test/storage/v1/object/public/travel-app-audios/route-audios/${ROUTE_ID}/stops/${LIVE_REVISION}/${A2}-pt-br-female-short.mp3`);
+  const writes = stopWrites();
+  assertEquals(writes.length, 1);
+  const values = writes[0].values as Record<string, unknown>;
+  assertEquals(Object.keys(values).sort(), ['short_audio_url', 'short_description', 'short_model', 'short_prompt_version']);
+  assertEquals(values.short_prompt_version, 'short-1378');
+  assert(typeof values.short_model === 'string' && values.short_model.length > 0);
+  assertEquals(slotCalls, 1, 'BR-CONTEUDO-010: one slot for the production');
+  const composeBody = fetchBodies.find((b) => (b ?? '').includes('SHORT version')) ?? '';
+  assert(composeBody.includes('O texto inteiro do criador.'), 'the short is written from the creator\'s long');
+  assert(!fetchBodies.some((b) => (b ?? '').includes('google_search')), 'no search for creator content');
+});
+
+Deno.test('BR-ROTA-009 item 7.g.iii: a short already kept is served, with no paid call and no slot', async () => {
+  arrange({ rows: { [A2]: readyRow(A2, { short_description: SHORT_TEXT, short_audio_url: 'http://a/short.mp3' }) } });
+  suppliers();
+  const { data } = await (await handler(stopRequest({ kind: 'annotation', ref: A2 }))).json();
+  assertEquals([data.variant, data.audio_url], ['short', 'http://a/short.mp3']);
+  assertEquals([slotCalls, paidCalls(), stopWrites().length], [0, 0, 0]);
+});
+
+Deno.test('BR-ROTA-009 item 7.g.iii: with the creators\' switch off the 3rd stop answers null, and nothing is paid', async () => {
+  arrange({
+    config: { free_short_audio: true, poi_audience: false, free_short_creator: false, free_short_place: false, creator_route_full_stops: 2 },
+    rows: { [A2]: readyRow(A2) },
+  });
+  suppliers();
+  const response = await handler(stopRequest({ kind: 'annotation', ref: A2 }));
+  assertEquals(response.status, 200);
+  const { data } = await response.json();
+  assertEquals([data.variant, data.description, data.audio_url, data.reason], [null, null, null, 'creator_switch_off']);
+  assertEquals([slotCalls, paidCalls(), stopWrites().length], [0, 0, 0]);
+});
+
+Deno.test('BR-ROTA-009 item 7.g.iii: N comes from the configuration (3 makes the 3rd stop whole)', async () => {
+  arrange({
+    config: { free_short_audio: true, poi_audience: false, free_short_creator: true, free_short_place: false, creator_route_full_stops: 3 },
+    rows: { [A2]: readyRow(A2) },
+  });
+  suppliers();
+  const { data } = await (await handler(stopRequest({ kind: 'annotation', ref: A2 }))).json();
+  assertEquals(data.variant, 'full');
+});
+
+Deno.test('BR-CONTEUDO-011 item 10.g: a version sent before 2026-12-08 gives no short after the sample', async () => {
+  arrange({ submittedAt: '2026-12-07T20:00:00Z', rows: { [A2]: readyRow(A2) } });
+  suppliers();
+  const { data } = await (await handler(stopRequest({ kind: 'annotation', ref: A2 }))).json();
+  assertEquals([data.variant, data.reason], [null, 'creator_licence_predates_short']);
+  assertEquals(paidCalls(), 0);
+});
+
+Deno.test('BR-ROTA-009 item 7.g.ii: whoever pays gets the 3rd stop whole', async () => {
+  arrange({ state: 'unlimited', rows: { [A2]: readyRow(A2) } });
+  suppliers();
+  const { data } = await (await handler(stopRequest({ kind: 'annotation', ref: A2 }))).json();
+  assertEquals([data.variant, data.audio_url], ['full', `http://a/${A2}.mp3`]);
+  assertEquals(stopWrites().length, 0);
+});
+
+Deno.test('BR-ROTA-009 item 7.g.i: a POI stop without creator text answers play_poi_narration', async () => {
+  arrange();
+  suppliers();
+  const { data } = await (await handler(stopRequest({ kind: 'poi', ref: P0 }))).json();
+  assertEquals([data.variant, data.reason], [null, 'play_poi_narration']);
+  assertEquals(paidCalls(), 0);
+});
+
+Deno.test('BR-ROTA-009 item 7.g.iv: after the sample, a place with a plan plays its own story (play_poi_narration), not the creator\'s short', async () => {
+  arrange({ poi: { approved: true, is_active: true, partner_client_id: 'c1' }, rows: { [P2]: readyRow(P2) } });
+  suppliers();
+  const { data } = await (await handler(stopRequest({ kind: 'poi', ref: P2 }))).json();
+  assertEquals([data.variant, data.reason], [null, 'play_poi_narration']);
+  assertEquals(paidCalls(), 0);
+});
+
+Deno.test('BR-ROTA-009 item 8.f: a closed POI stop answers stop_closed, even inside the sample', async () => {
+  arrange({ poi: { approved: true, is_active: false, partner_client_id: null }, rows: { [P1]: readyRow(P1) } });
+  suppliers();
+  const { data } = await (await handler(stopRequest({ kind: 'poi', ref: P1 }))).json();
+  assertEquals([data.variant, data.reason], [null, 'stop_closed']);
+});
+
+Deno.test('BR-MONETIZACAO-092 item 3: without accepts_variant the free account gets the refusal of today, stop or not', async () => {
+  arrange({ rows: { [A1]: readyRow(A1) } });
+  suppliers();
+  const response = await handler(stopRequest({ kind: 'annotation', ref: A1 }, { accepts_variant: undefined }));
+  assertEquals(response.status, 403);
+  assertEquals((await response.json()).error, 'content_production_not_entitled');
+  assertEquals(paidCalls(), 0);
+});
+
+Deno.test('BR-MONETIZACAO-092 item 1: with content.free_short_audio off the free account gets the refusal of today', async () => {
+  arrange({ config: { free_short_audio: false, poi_audience: false, free_short_creator: true, creator_route_full_stops: 2 } });
+  suppliers();
+  const response = await handler(stopRequest({ kind: 'annotation', ref: A1 }));
+  assertEquals(response.status, 403);
+});
+
+Deno.test('BR-ROTA-009 item 7.g.iii: a sample size that cannot be read (migration not applied) is a failure to retry, never a guess', async () => {
+  arrange({ config: { free_short_audio: true, poi_audience: false } });
+  suppliers();
+  const response = await handler(stopRequest({ kind: 'annotation', ref: A1 }));
+  assertEquals(response.status, 503);
+  assertEquals(paidCalls(), 0);
+});
+
+Deno.test('#1522: a malformed stop is refused with 400 before anything is paid', async () => {
+  arrange();
+  suppliers();
+  const response = await handler(stopRequest({ kind: 'route', ref: 'x' }));
+  assertEquals(response.status, 400);
+  assertEquals([slotCalls, paidCalls()], [0, 0]);
+});
+
+Deno.test('BR-CONTEUDO-011 item 7.a: a creator short past 15 s twice is not kept', async () => {
+  arrange({ rows: { [A2]: readyRow(A2) } });
+  suppliers(16);
+  const response = await handler(stopRequest({ kind: 'annotation', ref: A2 }));
+  assertEquals(response.status, 404);
+  assertEquals(stopWrites().length, 0);
+});
+
+Deno.test('BR-CONTEUDO-011 item 8: a long that changed while the creator short was written leaves no short over it (409, retried)', async () => {
+  arrange({ rows: { [A2]: readyRow(A2) } });
+  const rowsTable = scenario.tables.custom_route_stop_descriptions as (chain: string[]) => unknown;
+  scenario.tables.custom_route_stop_descriptions = (chain: string[]) => (chain.includes('update') ? [] : rowsTable(chain));
+  suppliers();
+  const response = await handler(stopRequest({ kind: 'annotation', ref: A2 }));
+  assertEquals(response.status, 409);
+  const update = scenario.calls.filter((c) => c === 'from:custom_route_stop_descriptions').length;
+  assert(update >= 2, 'the write was tried and matched no row');
+});

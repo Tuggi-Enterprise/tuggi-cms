@@ -85,6 +85,14 @@ guest; past it the answer is `429`. The CMS operator (`admin`, `super_admin`, `e
 machine keys are neither counted nor refused. Who is who comes from `productionRequesterOf`, the same classification
 the production gate (BR-CONTEUDO-003) uses.
 
+## Stop mode: one stop of a creator's route, variant decided here (#1522, BR-ROTA-009 item 7.g)
+
+`{ routeId, stop: { kind: 'poi' | 'annotation', ref }, accepts_variant: true, targetLanguage, voiceGender,
+device_language? }` answers `{ success: true, data: { variant: 'full' | 'short' | null, description, audio_url,
+reason? } }`, the shape of `generate-description`. The decision is `stopVariantOf` (`_shared/short-narration.ts`), the
+creator's short is `creator-stop-short.ts`. Without `accepts_variant` the `stop` is ignored and the request is the route
+mode of before. Contract: `docs/contracts/edge-functions.md` (workspace), section "Variante por tipo de conteúdo".
+
 ## Batch mode: first screening of user routes (#945, BR-ROTA-006)
 
 Called by a database cron (owned by `data`) every 5 minutes. Nobody else starts the first screening

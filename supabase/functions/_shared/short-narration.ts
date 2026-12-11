@@ -27,6 +27,23 @@ import type { GeminiVia } from './geminiTransport.ts';
 /** BR-CONTEUDO-011 item 2, BR-MONETIZACAO-092 item 1: the length of the short, in seconds of speech. */
 export const SHORT_AUDIO_SECONDS = { target: 11, max: 12, ceiling: 15 } as const;
 
+/** BR-CONTEUDO-011 item 7.a: does an audio of this length run past the ceiling? An unmeasured MP3 does not. */
+export const speaksPastCeiling = (seconds: number | null): boolean => seconds !== null && seconds > SHORT_AUDIO_SECONDS.ceiling;
+
+/** BR-CONTEUDO-011 item 7.a: the one rewrite after an audio past the ceiling asks for this share of the characters. */
+export const SHORT_REWRITE_SHARE = 0.75;
+
+/**
+ * What a production on behalf of an app account hooks into (#1378; the long's `processPOIItem`, the POI's short and,
+ * since #1522, the short of a creator's stop). `claim` runs once, after every way of serving what exists and before
+ * the first paid call: the generation slot (BR-CONTEUDO-010) and, on a guide sample, its once. It throws to stop, and
+ * nothing is paid. `paying` runs immediately before each paid call.
+ */
+export interface ProductionGuard {
+    claim(): Promise<void>;
+    paying(): void;
+}
+
 /** Recorded in `generation_meta.prompt_version` of every short written from facts or from a long. */
 export const SHORT_PROMPT_VERSION = 'short-1378';
 
@@ -57,7 +74,7 @@ export function originOf(value: unknown): NarrationOrigin {
     return value === 'sheet' || value === 'tap' ? value : 'guide';
 }
 
-/** The columns of `core.attractions` that decide the version of a POI. */
+/** The columns of `core.attractions` that decide the version of a POI and the kind of its content. */
 export interface VersionFacts {
     partner_client_id?: unknown;
     entity_kind?: unknown;
@@ -65,12 +82,119 @@ export interface VersionFacts {
 }
 
 /**
- * BR-CONTEUDO-011 item 4: an establishment of a partner, an event or a POI born of a route has one version, the long,
- * for everyone. Decided here, from the POI, and never by the app.
+ * BR-CONTEUDO-011 item 4 (amended on 2026-12-10, #1520): an event and an establishment with an active plan have one
+ * version, the long, for everyone. Decided here, from the POI, and never by the app.
+ *
+ * "Active plan" is read as `partner_client_id`: the database already leaves a place whose plan ended with its name only
+ * (`partner.place_suspend_paid_content`, BR-B2B-019), so the long that exists is what its plan allows. The POI born of a
+ * route annotation left this predicate: it is creator content, with two variants (item 10.b).
  */
 export function isSingleVersion(poi: VersionFacts | null | undefined): boolean {
-    return !!poi?.partner_client_id || poi?.entity_kind === 'place' || poi?.entity_kind === 'event' ||
-        !!poi?.source_annotation_id;
+    return !!poi?.partner_client_id || poi?.entity_kind === 'event';
+}
+
+/**
+ * The kind of content of a POI, outside a followed route (BR-CONTEUDO-011 item 10, BR-MONETIZACAO-092 item 9):
+ * - `single`: item 4 above, the long for everyone (9.a for the place with a plan);
+ * - `place`: an establishment without a partner. Its short (9.c for a creator's place, 9.d for a place that stopped
+ *   paying) has no card yet, so it answers what it answered before #1522: the long that exists;
+ * - `creator`: a POI born of a creator's annotation, read by its origin even after another text replaced his (10.b);
+ * - `tuggi`: everything else, a point of the Tuggi catalogue.
+ */
+export type ContentKind = 'single' | 'place' | 'creator' | 'tuggi';
+
+export function contentKindOf(poi: VersionFacts | null | undefined): ContentKind {
+    if (isSingleVersion(poi)) return 'single';
+    if (poi?.entity_kind === 'place') return 'place';
+    if (poi?.source_annotation_id) return 'creator';
+    return 'tuggi';
+}
+
+/**
+ * BR-CONTEUDO-011 item 10.g: creator content sent before this instant has no short (its licence does not say "edit",
+ * and summing up is editing); for the free account it behaves as the creators' switch off. The date is not in the
+ * database, so this is its only owner. Midnight in Brasília, the time zone of the decision.
+ */
+export const CREATOR_SHORT_LICENSED_FROM = '2026-12-08T00:00:00-03:00';
+
+/** Was this creator content sent on or after the licence that allows its short? Unknown or unreadable: no. */
+export function creatorShortLicensed(sentAt: unknown): boolean {
+    if (typeof sentAt !== 'string' || !sentAt) return false;
+    const sent = Date.parse(sentAt);
+    return Number.isFinite(sent) && sent >= Date.parse(CREATOR_SHORT_LICENSED_FROM);
+}
+
+/** Why the server answers no variant: the app plays nothing, except on `play_poi_narration` (see `stopVariantOf`). */
+export type NoVariantReason =
+    | 'premium_only'
+    | 'creator_switch_off'
+    | 'creator_licence_predates_short'
+    | 'stop_closed'
+    | 'play_poi_narration';
+
+export type VariantDecision = { variant: 'full' } | { variant: 'short' } | { variant: null; reason: NoVariantReason };
+
+const creatorShortOrNothing = (switchOn: boolean, licensed: boolean): VariantDecision =>
+    !switchOn
+        ? { variant: null, reason: 'creator_switch_off' }
+        : !licensed
+        ? { variant: null, reason: 'creator_licence_predates_short' }
+        : { variant: 'short' };
+
+/**
+ * What the free account gets on a POI outside a followed route, with `content.free_short_audio` on (the free account
+ * has no guide without it, BR-MONETIZACAO-092 item 1). BR-MONETIZACAO-092 item 9: a, the place with a plan, the long
+ * whatever the switches; b, a point of the Tuggi, the short (this switch); c, what only the creator brought, the short by
+ * the creators' switch; e, that switch off, nothing (the long does not take its place). `audience` is the outcome of
+ * `freeOutcomeOf` (BR-MONETIZACAO-093).
+ */
+export function freeVariantOutsideRoute(input: {
+    kind: ContentKind;
+    audience: 'short' | 'full' | 'premium_only';
+    creatorSwitchOn: boolean;
+    creatorLicensed: boolean;
+}): VariantDecision {
+    if (input.audience === 'premium_only') return { variant: null, reason: 'premium_only' };
+    if (input.audience === 'full' || input.kind === 'single' || input.kind === 'place') return { variant: 'full' };
+    if (input.kind === 'creator') return creatorShortOrNothing(input.creatorSwitchOn, input.creatorLicensed);
+    return { variant: 'short' };
+}
+
+/**
+ * The size of the sample of a creator's route (BR-ROTA-009 item 7.g.iii): `creator_route_full_stops` of
+ * `drive.content_config()`, `content.creator_route_full_stops` in `drive.reward_settings`. The code holds no second
+ * value: anything but a whole number from zero up is unreadable, and the caller refuses to decide.
+ */
+export function sampleSizeOf(value: unknown): number | null {
+    return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+/**
+ * What a stop of a creator's route plays for whoever follows it (BR-ROTA-009 item 7.g; 8.f for the closed stop).
+ * `creatorPosition` is the place of the stop among the stops with the creator's text, in the order of the version on
+ * the air, from 0 (7.g.v: the position counts, not what was heard); `null` when the stop has none of his text.
+ * - closed: nothing, for every tier (8.f);
+ * - no creator text: what plays outside the route (7.g.i), so the app asks the POI's own narration
+ *   (`play_poi_narration`, through `generate-description`);
+ * - whoever pays: the creator's text whole (7.g.ii);
+ * - the free account, the first N stops with his text: whole, whatever the creators' switch (7.g.iii);
+ * - after them, on a place with a plan: the place's own story whole, which is the POI's narration (7.g.iv);
+ * - after them, elsewhere: the creator's short by the creators' switch, nothing when it is off (7.g.iii, 10.g).
+ */
+export function stopVariantOf(input: {
+    entitled: boolean;
+    closed: boolean;
+    creatorPosition: number | null;
+    sampleSize: number;
+    partnerPlace: boolean;
+    creatorSwitchOn: boolean;
+    creatorLicensed: boolean;
+}): VariantDecision {
+    if (input.closed) return { variant: null, reason: 'stop_closed' };
+    if (input.creatorPosition === null) return { variant: null, reason: 'play_poi_narration' };
+    if (input.entitled || input.creatorPosition < input.sampleSize) return { variant: 'full' };
+    if (input.partnerPlace) return { variant: null, reason: 'play_poi_narration' };
+    return creatorShortOrNothing(input.creatorSwitchOn, input.creatorLicensed);
 }
 
 /**

@@ -372,10 +372,18 @@ export function createProductionRefusedResponse(
  * sends it, so the published app (3.2.1) keeps the refusal of item 3 of BR-CONTEUDO-003 whatever the switch says.
  * With the switch off, the refusal is exactly the one of before. An unreadable state (`entitlement_unavailable`) is a
  * failure, never a free account.
+ *
+ * #1522 (db-tuggiApp `20261210223000`, contract banco-para-cms Parte 38): the switches of the creators and of the places
+ * (BR-CONTEUDO-011 item 10.d) and the size of the sample of a creator's route (BR-ROTA-009 item 7.g). Before that
+ * migration the function does not return them: both switches read off and the sample unreadable (`null`).
  */
 export interface ContentConfig {
   free_short_audio: boolean;
   poi_audience: boolean;
+  free_short_creator: boolean;
+  free_short_place: boolean;
+  /** BR-ROTA-009 item 7.g.iii, raw: `sampleSizeOf` (`_shared/short-narration.ts`) is its only reader. */
+  creator_route_full_stops: unknown;
 }
 
 export type ContentConfigReader = () => Promise<{ data: unknown; error: { code?: string } | null }>;
@@ -411,7 +419,13 @@ export async function readContentConfig(
       return null;
     }
     const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
-    return { free_short_audio: row?.free_short_audio === true, poi_audience: row?.poi_audience === true };
+    return {
+      free_short_audio: row?.free_short_audio === true,
+      poi_audience: row?.poi_audience === true,
+      free_short_creator: row?.free_short_creator === true,
+      free_short_place: row?.free_short_place === true,
+      creator_route_full_stops: row?.creator_route_full_stops ?? null,
+    };
   } catch (unexpected) {
     console.error(`[${functionName}] BR-MONETIZACAO-092: drive.content_config threw (${unexpected instanceof Error ? unexpected.name : 'unknown'})`);
     return null;

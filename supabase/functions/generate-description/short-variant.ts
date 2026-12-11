@@ -28,23 +28,19 @@ import {
     mp3DurationSeconds,
     type NarrationOrigin,
     opensWithName,
+    type ProductionGuard,
     SHORT_AUDIO_SECONDS,
     SHORT_PROMPT_VERSION,
+    SHORT_REWRITE_SHARE,
     shortAudioPath,
     shortMaxChars,
     type ShortSource,
+    speaksPastCeiling,
     storableAudioUrl,
 } from "../_shared/short-narration.ts";
 
-/**
- * What a production on behalf of an app account hooks into (shared with the long, `processPOIItem`). `claim` runs once,
- * after every way of serving what exists and before the first paid call: the generation slot (BR-CONTEUDO-010) and, on
- * a guide sample, its once. It throws to stop, and nothing is paid. `paying` runs immediately before each paid call.
- */
-export interface ProductionGuard {
-    claim(): Promise<void>;
-    paying(): void;
-}
+/** The guard moved to `_shared/short-narration.ts` (#1522), shared with the short of a creator's stop. */
+export type { ProductionGuard };
 
 export interface ShortRequest {
     poiId: string;
@@ -58,6 +54,11 @@ export interface ShortRequest {
     force: boolean;
     movementKind: string | null;
     guard?: ProductionGuard;
+    /**
+     * #1522, BR-CONTEUDO-011 item 10: creator content. Its short is written from his whole text only (step 4), so the
+     * kept facts (step 3) and the search (step 5) are skipped: the short may not say what his text does not.
+     */
+    fromLongOnly?: boolean;
 }
 
 export interface ShortAnswer {
@@ -102,8 +103,6 @@ const SHORT_COLUMNS =
     "id, language, gender, name, description_text, audio_url, source_description_id, source_free_description_id, generation_meta, generating_since, generating_by";
 /** Same as the long: a lock older than this is a dead process, and is taken over. */
 const LOCK_MS = 60_000;
-/** BR-CONTEUDO-011 item 7.a: one rewrite after an audio that ran past the ceiling, and asking for less. */
-const REWRITE_SHARE = 0.75;
 
 /** #1378: how long a search that found no fact is remembered. Older than this, the miss counts as absent. */
 const GROUNDING_MISS_TTL_DAYS = 30;
@@ -189,7 +188,6 @@ async function speak(deps: ShortDeps, text: string, req: ShortRequest): Promise<
     }
 }
 
-const tooLong = (seconds: number | null) => seconds !== null && seconds > SHORT_AUDIO_SECONDS.ceiling;
 
 async function upload(deps: ShortDeps, req: ShortRequest, audio: ArrayBuffer): Promise<string> {
     const path = shortAudioPath(req.poiId, req.language, req.gender);
@@ -233,7 +231,7 @@ async function voiceStoredShort(deps: ShortDeps, req: ShortRequest, row: ShortRo
         await releaseLock(deps, row.id, lockId);
         throw e;
     }
-    if (tooLong(spoken.seconds)) {
+    if (speaksPastCeiling(spoken.seconds)) {
         // BR-CONTEUDO-011 item 7.a: the stored text speaks past the ceiling. It is not published; the next request
         // writes it again from the facts or the long.
         console.warn(`${log} stored short speaks ${spoken.seconds?.toFixed(1)} s, over ${SHORT_AUDIO_SECONDS.ceiling} s: discarded`);
@@ -313,12 +311,12 @@ export async function serveOrProduceShort(deps: ShortDeps, req: ShortRequest): P
         else if (otherLanguage) plan = { kind: "short_translation", from: otherLanguage };
     }
     if (!plan) {
-        const facts = await readGroundingFacts(deps.admin, req.poiId, log);
+        const facts = req.fromLongOnly ? null : await readGroundingFacts(deps.admin, req.poiId, log);
         const long = pickLong(longs, req.language);
         if (facts?.facts_text?.trim()) plan = { kind: "short_from_facts", source: { facts: facts.facts_text } };
         else if (long) {
             plan = { kind: "short_from_full", source: { narration: long.description, language: long.language }, long };
-        } else if (req.origin === "guide") {
+        } else if (req.origin === "guide" && !req.fromLongOnly) {
             // #1378: a miss still fresh answers without the search and without a slot. Facts and text above win it.
             const missedAt = await readGroundingMiss(deps.admin, req.poiId, log);
             const missedMs = missedAt ? new Date(missedAt).getTime() : NaN;
@@ -330,7 +328,7 @@ export async function serveOrProduceShort(deps: ShortDeps, req: ShortRequest): P
         }
     }
     if (!plan) {
-        console.log(`${log} nothing to write a short from, and origin=${req.origin} does not search`);
+        console.log(`${log} nothing to write a short from (origin=${req.origin}, long only=${req.fromLongOnly === true})`);
         throw unavailable("nothing_to_write_from");
     }
 
@@ -466,14 +464,14 @@ export async function serveOrProduceShort(deps: ShortDeps, req: ShortRequest): P
     let audioUrl: string;
     try {
         spoken = await speak(deps, text, req);
-        while (tooLong(spoken.seconds)) {
+        while (speaksPastCeiling(spoken.seconds)) {
             console.warn(`${log} the short speaks ${spoken.seconds?.toFixed(1)} s, over ${SHORT_AUDIO_SECONDS.ceiling} s (BR-CONTEUDO-011 item 7.a)`);
             const composed = plan.kind === "short_from_facts" || plan.kind === "short_from_full";
             if (!composed || rewritesLeft-- <= 0) {
                 await discard(deps, row, log);
                 throw unavailable("short_too_long");
             }
-            maxChars = Math.floor(maxChars * REWRITE_SHARE);
+            maxChars = Math.floor(maxChars * SHORT_REWRITE_SHARE);
             text = await write();
             meta.rewritten = true;
             const { error } = await deps.admin.schema("core").from("attraction_free_descriptions")

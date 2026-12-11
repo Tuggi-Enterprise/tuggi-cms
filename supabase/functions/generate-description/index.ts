@@ -4,7 +4,14 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { generateMasterPack } from "../_shared/masterPackGenerator.ts";
 import { readGroundingFacts, saveGroundingFacts } from "../_shared/grounding-facts.ts";
 import { takeGenerationSlot } from "../_shared/generation-slot.ts";
-import { freeLanguageOf, freeOutcomeOf, isSingleVersion, originOf } from "../_shared/short-narration.ts";
+import {
+    contentKindOf,
+    creatorShortLicensed,
+    freeLanguageOf,
+    freeOutcomeOf,
+    freeVariantOutsideRoute,
+    originOf,
+} from "../_shared/short-narration.ts";
 import { type ProductionGuard, serveOrProduceShort, type ShortDeps } from "./short-variant.ts";
 import {
     generatePartnerPack,
@@ -130,11 +137,12 @@ const supabaseAdmin = createClient(SUPABASE_URL, SECRET_KEY);
 const shortDeps: ShortDeps = { admin: supabaseAdmin, geminiKey: GEMINI_API_KEY, ttsKey: GOOGLE_TTS_API_KEY };
 
 /**
- * The columns of `core.attractions` every path reads. `source_annotation_id` decides, with `partner_client_id` and
- * `entity_kind`, the single-version POI (BR-CONTEUDO-011 item 4, #1378).
+ * The columns of `core.attractions` every path reads. `partner_client_id`, `entity_kind` and `source_annotation_id`
+ * decide the kind of content (`contentKindOf`, BR-CONTEUDO-011 items 4 and 10, #1522); `created_at` is the last
+ * resort of the date of a creator's POI (`creatorContentSentAt`).
  */
 const ATTRACTION_COLUMNS =
-    "id, name, city, state, country, osm_tags, website, reference_links, entity_kind, type, partner_client_id, source_annotation_id, event_details!event_details_attraction_id_fkey(starts_at, ends_at, event_category, venue_attraction_id), place_details(place_type)";
+    "id, name, city, state, country, osm_tags, website, reference_links, entity_kind, type, partner_client_id, source_annotation_id, created_at, event_details!event_details_attraction_id_fkey(starts_at, ends_at, event_category, venue_attraction_id), place_details(place_type)";
 
 /**
  * BR-MONETIZACAO-093 (#1378), read only for the free account and only with `content.poi_audience` on: the audience of
@@ -161,6 +169,22 @@ async function audienceOf(poiId: string): Promise<{ audience: string; freeHears:
     }
     const freeHears = (sponsorships as { free_hears?: string }[] | null)?.[0]?.free_hears ?? null;
     return { audience, freeHears };
+}
+
+/**
+ * BR-CONTEUDO-011 item 10.g (#1522): when the creator content of a POI born of his annotation was sent. The annotation
+ * is written before the version that carries it is sent, so its `created_at` can only make the content look older:
+ * the safe side of a licence. Without the annotation (a diary deleted since), the POI's own birth, which comes after
+ * the send. A read that fails answers `null`, read as unlicensed.
+ */
+async function creatorContentSentAt(poi: { id?: unknown; source_annotation_id?: unknown; created_at?: unknown }): Promise<unknown> {
+    const { data, error } = await supabaseAdmin.schema("drive").from("travel_diary_annotations")
+        .select("created_at").eq("id", poi.source_annotation_id).maybeSingle();
+    if (error) {
+        console.error(`[Gen-Desc::${poi.id}] annotation date read failed (${error.code ?? "unknown"}): read as unlicensed`);
+        return null;
+    }
+    return (data as { created_at?: unknown } | null)?.created_at ?? poi.created_at ?? null;
 }
 
 // --- Helpers ---
@@ -1614,8 +1638,9 @@ serve(async (req) => {
             `[Generate-Description] 📋 Generated-by: ${generatedBy.source}`,
         );
 
-        // #1378: who decides the variant is the server. The free account gets the short (above); a CMS operator may
-        // ask for the short by `variant`; from the app the field is ignored, and every other request is the long.
+        // #1378: who decides the variant is the server. The free account gets what BR-MONETIZACAO-092 item 9 gives it
+        // (below, #1522); a CMS operator may ask for the short by `variant`; from the app the field is ignored, and
+        // every other request is the long.
         const fromApp = productionGate.source === "app_user";
         const operatorAskedShort = !fromApp && body?.variant === "short";
         const origin = originOf(body?.origin);
@@ -1655,14 +1680,25 @@ serve(async (req) => {
                     console.log(`[Gen-Desc::${poiId}] free account on a POI without a readable row: nothing served`);
                     throw new GenerationFailure(GenerationFailureCode.CONTENT_UNAVAILABLE, "poi_not_found");
                 }
-                const audience =contentConfig?.poi_audience ? await audienceOf(poiId) : null;
-                const outcome = audience ? freeOutcomeOf(audience.audience, audience.freeHears, true) : "short";
-                if (outcome === "premium_only") {
-                    console.log(`[Gen-Desc::${poiId}] premium_only POI for the free account (BR-MONETIZACAO-093): nothing served`);
-                    return { poi_id: poiId, variant: null, description: null, audio_url: null, reason: "premium_only" };
+                const audience = contentConfig?.poi_audience ? await audienceOf(poiId) : null;
+                const kind = contentKindOf(poiData);
+                // BR-CONTEUDO-011 item 10.g: the date is read only when it can change the answer.
+                const creatorSwitchOn = contentConfig?.free_short_creator === true;
+                const creatorLicensed = kind === "creator" && creatorSwitchOn
+                    ? creatorShortLicensed(await creatorContentSentAt(poiData))
+                    : false;
+                const decision = freeVariantOutsideRoute({
+                    kind,
+                    audience: audience ? freeOutcomeOf(audience.audience, audience.freeHears, true) : "short",
+                    creatorSwitchOn,
+                    creatorLicensed,
+                });
+                if (decision.variant === null) {
+                    console.log(`[Gen-Desc::${poiId}] ${kind} POI for the free account: nothing served (${decision.reason}, BR-MONETIZACAO-092 item 9)`);
+                    return { poi_id: poiId, variant: null, description: null, audio_url: null, reason: decision.reason };
                 }
                 const withVoice = item.withVoice && origin !== "sheet";
-                if (outcome === "full" || isSingleVersion(poiData)) {
+                if (decision.variant === "full") {
                     const res = await processPOIItem(
                         poiId, item.language, item.gender, withVoice, poiData,
                         undefined, false, undefined, generatedBy, undefined, guard,
@@ -1672,13 +1708,16 @@ serve(async (req) => {
                 }
                 return { ...await serveOrProduceShort(shortDeps, {
                     poiId, language: item.language, gender: item.gender, withVoice, origin, poi: poiData,
-                    force: false, movementKind, guard,
+                    force: false, movementKind, guard, fromLongOnly: kind === "creator",
                 }) };
             }
-            if (operatorAskedShort && !isSingleVersion(poiData)) {
+            // A CMS operator asks the short of a point of the Tuggi or of creator content; the place's short has no
+            // card yet (BR-CONTEUDO-011 item 10, #1522).
+            const operatorKind = operatorAskedShort ? contentKindOf(poiData) : null;
+            if (operatorKind === "tuggi" || operatorKind === "creator") {
                 return { ...await serveOrProduceShort(shortDeps, {
                     poiId, language: item.language, gender: item.gender, withVoice: item.withVoice, origin: "guide",
-                    poi: poiData, force: item.force === true, movementKind: null,
+                    poi: poiData, force: item.force === true, movementKind: null, fromLongOnly: operatorKind === "creator",
                 }) };
             }
             const res = await processPOIItem(

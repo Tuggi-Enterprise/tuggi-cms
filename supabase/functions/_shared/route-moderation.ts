@@ -90,6 +90,15 @@ export function stopNarration(stop: Pick<StopText, 'title' | 'description'>): st
   return stop.description ?? stop.title
 }
 
+/**
+ * BR-ROTA-009 item 7.g.v: the place of a stop among the stops with the author's text (`stopTexts`), in the order of
+ * the version, from 0. `null` when that stop carries none of his text, or is not in the version.
+ */
+export function creatorStopPosition(stops: StopText[], stop: Pick<StopText, 'kind' | 'ref'>): number | null {
+  const at = stops.findIndex((s) => s.kind === stop.kind && s.ref === stop.ref)
+  return at < 0 ? null : at
+}
+
 function routeInput(route: UserRouteText): Record<string, unknown> {
   const input: Record<string, unknown> = { name: route.name }
   if (route.description) input.description = route.description

@@ -42,7 +42,9 @@ function fakeMp3(seconds: number): Uint8Array {
 const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 
 interface World {
-  config?: { free_short_audio: boolean; poi_audience: boolean };
+  config?: { free_short_audio: boolean; poi_audience: boolean; free_short_creator?: boolean };
+  /** `created_at` of the diary annotation a creator's POI was born of (#1522, BR-CONTEUDO-011 item 10.g). */
+  annotationAt?: string | null;
   state?: string;
   slot?: boolean | 'error';
   shorts?: Record<string, unknown>[];
@@ -85,6 +87,7 @@ function arrange(world: World = {}) {
         ? { audience: world.audience ?? 'all' }
         : (world.poi ?? { id: POI_ID, name: 'Farol de Arraial', city: 'Arraial do Cabo', state: 'RJ', country: 'Brazil', entity_kind: 'poi' }),
     attraction_sponsorships: () => (world.sponsorship ? [world.sponsorship] : []),
+    travel_diary_annotations: () => (world.annotationAt ? { created_at: world.annotationAt } : null),
     attraction_grounding_misses: (chain: string[]) => chain.includes('maybeSingle') && world.miss ? { missed_at: world.miss } : null,
     attraction_grounding_facts: (chain: string[]) => chain.includes('maybeSingle') ? (world.facts ?? null) : null,
     attraction_free_descriptions: (chain: string[]) => {
@@ -401,7 +404,8 @@ Deno.test('BR-CONTEUDO-011 item 5: a tap voices the short but never searches', a
 for (const [label, poi] of [
   ['partner establishment', { partner_client_id: 'c1', entity_kind: 'place' }],
   ['event', { entity_kind: 'event' }],
-  ['POI born of a route', { source_annotation_id: 'a1', entity_kind: 'poi' }],
+  // #1522: a place without a partner answers what it answered before (BR-MONETIZACAO-092 9.c and 9.d have no card yet).
+  ['place without a partner', { entity_kind: 'place' }],
 ] as const) {
   Deno.test(`BR-CONTEUDO-011 item 4: a ${label} never gets a short; the free account hears the long that exists`, async () => {
     arrange({
@@ -681,12 +685,12 @@ Deno.test('BR-MONETIZACAO-092 item 5: the free language is the device one among 
   assertEquals(freeLanguageOf(undefined, undefined), 'en');
 });
 
-Deno.test('BR-CONTEUDO-011 item 4: the single version is decided by partner, entity kind or route annotation', () => {
+Deno.test('BR-CONTEUDO-011 item 4 (#1522): the single version is the event and the place with a plan, never a route annotation', () => {
   assertEquals(isSingleVersion({ entity_kind: 'poi' }), false);
   assertEquals(isSingleVersion({ partner_client_id: 'x' }), true);
-  assertEquals(isSingleVersion({ entity_kind: 'place' }), true);
+  assertEquals(isSingleVersion({ entity_kind: 'place' }), false);
   assertEquals(isSingleVersion({ entity_kind: 'event' }), true);
-  assertEquals(isSingleVersion({ source_annotation_id: 'a' }), true);
+  assertEquals(isSingleVersion({ source_annotation_id: 'a' }), false);
 });
 
 Deno.test('BR-CONTEUDO-011 item 7.b: opening with the name ignores accents, case and punctuation, and nothing else', () => {
@@ -704,4 +708,90 @@ Deno.test('BR-CONTEUDO-011 item 2: the MP3 length is summed frame by frame (ID3 
   tagged.set(fakeMp3(2.4), 30);
   assertEquals(Math.round(mp3DurationSeconds(tagged)! * 100) / 100, 2.4);
   assertEquals(mp3DurationSeconds(new Uint8Array([1, 2, 3, 4, 5])), null);
+});
+
+// ── #1522: creator content outside a route (BR-MONETIZACAO-092 item 9.c and 9.e, BR-CONTEUDO-011 item 10) ──────────
+
+const CREATOR_POI = { id: POI_ID, name: 'Farol de Arraial', entity_kind: 'poi', source_annotation_id: 'a1', created_at: '2026-12-09T12:00:00Z' };
+
+Deno.test('BR-MONETIZACAO-092 item 9.c (#1522): a POI born of an annotation uses the creators\' switch, and its short comes from his text only', async () => {
+  arrange({
+    config: { free_short_audio: true, poi_audience: false, free_short_creator: true },
+    poi: CREATOR_POI,
+    annotationAt: '2026-12-09T10:00:00Z',
+    longs: [LONG_PT],
+    facts: { facts_text: FACTS, sources: [] },
+  });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 200);
+  const { data } = await response.json();
+  assertEquals(data.variant, 'short');
+  const written = lastWrite('upsert')!;
+  assertEquals((written.generation_meta as Record<string, unknown>).kind, 'short_from_full', 'kept facts are not the creator\'s text');
+  assertEquals(written.source_description_id, LONG_ID);
+  assertEquals(searches(), 0);
+});
+
+Deno.test('BR-MONETIZACAO-092 item 9.e (#1522): with the creators\' switch off, a POI born of an annotation gives the free account nothing, and the long does not take its place', async () => {
+  arrange({
+    config: { free_short_audio: true, poi_audience: false, free_short_creator: false },
+    poi: CREATOR_POI,
+    annotationAt: '2026-12-09T10:00:00Z',
+    longs: [{ ...LONG_PT, audio_url: 'http://a/long.mp3' }],
+  });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 200);
+  const { data } = await response.json();
+  assertEquals([data.variant, data.description, data.audio_url, data.reason], [null, null, null, 'creator_switch_off']);
+  assertEquals([slotCalls, paidCalls(), shortWrites().length], [0, 0, 0]);
+});
+
+Deno.test('BR-CONTEUDO-011 item 10.g (#1522): creator content sent before 2026-12-08 has no short, as if the switch were off', async () => {
+  arrange({
+    config: { free_short_audio: true, poi_audience: false, free_short_creator: true },
+    poi: CREATOR_POI,
+    annotationAt: '2026-12-07T23:00:00-03:00',
+    longs: [LONG_PT],
+  });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  const { data } = await response.json();
+  assertEquals([data.variant, data.reason], [null, 'creator_licence_predates_short']);
+  assertEquals([slotCalls, paidCalls(), shortWrites().length], [0, 0, 0]);
+});
+
+Deno.test('BR-CONTEUDO-011 item 10.g (#1522): without the annotation, the birth of the POI dates the content', async () => {
+  arrange({
+    config: { free_short_audio: true, poi_audience: false, free_short_creator: true },
+    poi: { ...CREATOR_POI, created_at: '2026-11-20T12:00:00Z' },
+    annotationAt: null,
+    longs: [LONG_PT],
+  });
+  suppliers();
+  const { data } = await (await handler(request(FREE_BODY))).json();
+  assertEquals([data.variant, data.reason], [null, 'creator_licence_predates_short']);
+});
+
+Deno.test('BR-MONETIZACAO-092 item 9.b (#1522): a point of the Tuggi keeps its short with the creators\' switch off', async () => {
+  arrange({ config: { free_short_audio: true, poi_audience: false, free_short_creator: false }, longs: [LONG_PT] });
+  suppliers();
+  const { data } = await (await handler(request(FREE_BODY))).json();
+  assertEquals(data.variant, 'short');
+});
+
+Deno.test('BR-MONETIZACAO-092 item 9 (#1522): whoever pays hears the creator\'s POI whole, whatever the switches', async () => {
+  arrange({
+    state: 'unlimited',
+    config: { free_short_audio: true, poi_audience: false, free_short_creator: false },
+    poi: CREATOR_POI,
+    longs: [{ ...LONG_PT, audio_url: 'http://a/long.mp3', updated_at: '2020-01-01T00:00:00Z', facts_pack_json: [] }],
+  });
+  suppliers();
+  const response = await handler(request({ ...FREE_BODY, accepts_variant: true }));
+  assertEquals(response.status, 200);
+  const { data } = await response.json();
+  assertEquals(data.variant, 'full');
+  assertEquals(shortWrites().length, 0);
 });
