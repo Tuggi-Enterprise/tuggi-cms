@@ -1766,9 +1766,10 @@ serve(async (req) => {
         /**
          * #1528, BR-ROTA-009 item 1.e: at the place of a creator (`isNameOnlyCreatorPlace`), the creator's story after
          * the name, for whoever passes with the guide, follows he the route or not (`creator-place-story.ts`). Only for
-         * the build of the launch (`accepts_variant`), with a voice (not the sheet), and only with
-         * `content.free_short_creator` on, for every tier: the switch is the release of this answer (Tech Lead,
-         * 2026-12-11). `undefined` leaves the answer as before; `null` says no route on the air tells a story there.
+         * the build of the launch (`accepts_variant`), with a voice (not the sheet). Whoever pays hears it whole whatever
+         * the switches say; the free account hears the creator short only with `content.free_short_creator` on
+         * (BR-ROTA-009 1.e, BR-MONETIZACAO-092 9.c: the creators' switch qualifies the free tier only). `undefined`
+         * leaves the answer as before; `null` says no route on the air tells a story there.
          */
         const creatorStoryFor = async (
             poiData: any,
@@ -1777,9 +1778,11 @@ serve(async (req) => {
             const entitled = productionGate.allowed;
             if (!fromApp || !acceptsVariant(body) || !(entitled || freeShort) || !isNameOnlyCreatorPlace(poiData)) return undefined;
             if (!item.withVoice || origin === "sheet" || !guard) return undefined;
-            contentConfig ??= await readContentConfig("Generate-Description");
-            if (!contentConfig) throw new Error("content_config_unavailable");
-            if (!contentConfig.free_short_creator) return undefined;
+            if (!entitled) {
+                contentConfig ??= await readContentConfig("Generate-Description");
+                if (!contentConfig) throw new Error("content_config_unavailable");
+                if (!contentConfig.free_short_creator) return undefined;
+            }
             const stop = await findCreatorStoryStop(supabaseAdmin, poiData);
             if (!stop) {
                 console.log(`[Gen-Desc::${poiData.id}] creator place without a route on the air telling its story: the name only`);

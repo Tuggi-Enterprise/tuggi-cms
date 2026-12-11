@@ -277,10 +277,18 @@ Deno.test('BR-ROTA-009 edge case of the route off the air (#1528): no route tell
   assertEquals([data.description, data.creator_story], ['Bar do Zé', null]);
 });
 
-Deno.test('#1528: with the creators\' switch off, from the sheet, or from the published app, the answer is the one of before', async () => {
+Deno.test('BR-ROTA-009 1.e, BR-MONETIZACAO-092 9.c (#1528 security review): the creators\' switch qualifies only the free account; off, whoever pays still hears the story whole', async () => {
   arrange({ state: 'metered', creatorSwitch: false });
   let data = (await (await handler(request(PAID_BODY))).json()).data;
+  assertEquals([data.description, data.creator_story?.variant, data.creator_story?.audio_url], ['Bar do Zé', 'full', 'http://a/stop-long.mp3']);
+  arrange({ state: 'free', creatorSwitch: false });
+  data = (await (await handler(request(FREE_BODY))).json()).data;
   assertEquals(['creator_story' in data, data.description], [false, 'Bar do Zé']);
+  assertEquals(fetchCalls, []);
+});
+
+Deno.test('#1528: from the sheet, or from the published app, the answer is the one of before', async () => {
+  let data;
   arrange({ state: 'free', creatorSwitch: true });
   data = (await (await handler(request({ ...FREE_BODY, origin: 'sheet' }))).json()).data;
   assertEquals('creator_story' in data, false);
