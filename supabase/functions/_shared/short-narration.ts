@@ -171,7 +171,7 @@ export type NoVariantReason = 'stop_closed' | 'play_poi_narration';
  * - `short_unavailable`: the short could not be served nor produced (refused, too long, no facts, a failure).
  * Every one of them is a point where whoever pays hears more, so the name always carries the invite.
  */
-export type NameReason = 'premium_only' | 'creator_switch_off' | 'creator_licence_predates_short' | 'short_unavailable';
+export type NameReason = 'premium_only' | 'creator_switch_off' | 'creator_licence_predates_short' | 'short_unavailable' | 'single_version_unavailable';
 
 /** The answer of link ii (contract `docs/contracts/edge-functions.md`, section 9). The app compares this string. */
 export const NAME_VARIANT = 'name';

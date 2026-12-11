@@ -1878,12 +1878,20 @@ serve(async (req) => {
                     if (short) return short;
                 }
                 if (decision.variant === "full" || placeStory !== null) {
-                    const res = await processPOIItem(
-                        poiId, item.language, item.gender, withVoice, poiData,
-                        undefined, false, undefined, generatedBy, undefined, guard,
-                        { reuseOnly: true, movementKind },
-                    );
-                    return { ...res, poi_id: poiId, variant: "full" };
+                    try {
+                        const res = await processPOIItem(
+                            poiId, item.language, item.gender, withVoice, poiData,
+                            undefined, false, undefined, generatedBy, undefined, guard,
+                            { reuseOnly: true, movementKind },
+                        );
+                        return { ...res, poi_id: poiId, variant: "full" };
+                    } catch (e) {
+                        // BR-MONETIZACAO-092 9.f link ii: a single version with no text to reuse still plays the name.
+                        const failure = asGenerationFailure(e);
+                        if (failure?.code !== GenerationFailureCode.CONTENT_UNAVAILABLE || failure.reason === "poi_not_found") throw e;
+                        console.log(`[Gen-Desc::${poiId}] the single version did not come (${failure.reason ?? "no reason"})`);
+                        return await nameWithInvite("single_version_unavailable");
+                    }
                 }
                 // BR-MONETIZACAO-092 9.f link i is this short for a point of the Tuggi (and the creator's own short
                 // for his content); when it cannot come, link ii (BR-ROTA-009 7.g.i: never silence for that).

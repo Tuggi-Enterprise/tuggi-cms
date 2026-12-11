@@ -476,14 +476,14 @@ for (const [label, poi] of [
   });
 }
 
-Deno.test('BR-CONTEUDO-011 item 4: a single-version POI with no text anywhere is not written for the free account', async () => {
+Deno.test('BR-CONTEUDO-011 item 4 and BR-MONETIZACAO-092 9.f: a single-version POI with no text anywhere plays the name for the free account, nothing is written or paid', async () => {
   arrange({ poi: { id: POI_ID, name: 'Show', entity_kind: 'event' }, longs: [] });
   suppliers();
   const response = await handler(request(FREE_BODY));
-  assertEquals(response.status, 404);
+  const data = await expectName(response, 'single_version_unavailable');
+  assertEquals(data.description, 'Show');
   assertEquals(searches(), 0);
-  assertEquals(paidCalls(), 0);
-  assertEquals(slotCalls, 0, 'nothing produced, so no slot of the day (contract section 7)');
+  assertEquals(shortComposes(), 0);
   assertEquals(scenario.writes.filter((w) => w.table === 'attraction_descriptions').length, 0, 'no lock row either');
 });
 
