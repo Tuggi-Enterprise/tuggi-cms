@@ -16,7 +16,11 @@ import {
   isSingleVersion,
   placeStoryOf,
   mp3DurationSeconds,
+  nameAudioPath,
+  nameHashOf,
+  onceGuard,
   opensWithName,
+  shortFailureFallsToName,
   SHORT_AUDIO_SECONDS,
   shortMaxChars,
   storableAudioUrl,
@@ -58,6 +62,8 @@ interface World {
   sponsorship?: Record<string, unknown> | null;
   /** What the long's hash reads after the short is written (the security note of #1377). */
   longHashAfterWrite?: string;
+  /** #1523: the name audio of the POI is already in the bucket (link ii of BR-MONETIZACAO-092 9.f). */
+  nameAudio?: boolean;
 }
 
 let slotCalls = 0;
@@ -66,6 +72,9 @@ let configCalls = 0;
 function arrange(world: World = {}) {
   slotCalls = 0;
   configCalls = 0;
+  scenario.storage = {
+    list: (_bucket, args) => ({ data: world.nameAudio ? [{ name: (args[1] as { search: string }).search }] : [], error: null }),
+  };
   scenario.user = PERMANENT;
   scenario.entitlement = { data: [{ state: world.state ?? 'free' }], error: null };
   scenario.tableErrors = {};
@@ -152,6 +161,15 @@ function suppliers(opts: { audioSeconds?: number[]; shortText?: string[]; transl
     );
   };
 }
+
+/** BR-MONETIZACAO-092 9.f link ii: the answer is the name, spoken from name_audio/, with the reason it got there. */
+async function expectName(response: Response, reason: string): Promise<Record<string, unknown>> {
+  assertEquals(response.status, 200);
+  const { data } = await response.json();
+  assertEquals([data.variant, data.reason], ['name', reason]);
+  return data;
+}
+const nameUploads = () => scenario.calls.filter((c) => c === 'storage:travel-app-audios').length;
 
 const LONG_PT = { id: LONG_ID, language: 'pt-br', description: LONG_TEXT, description_hash: LONG_HASH, name: 'Farol de Arraial' };
 
@@ -287,8 +305,8 @@ Deno.test('#1378 BR-CONTEUDO-011 item 3 step 5: a clean search with no fact answ
   arrange({});
   suppliers({ search: 'none' });
   const response = await handler(request(FREE_BODY));
-  assertEquals(response.status, 404);
-  assertEquals((await response.json()).error, 'content_unavailable');
+  const data = await expectName(response, 'short_unavailable');
+  assertEquals(data.description, 'Farol de Arraial', 'no short: the name plays (BR-MONETIZACAO-092 9.f)');
   assert(searches() >= 1);
   assertEquals(missWrites().length, 1);
   const w = missWrites()[0];
@@ -297,12 +315,11 @@ Deno.test('#1378 BR-CONTEUDO-011 item 3 step 5: a clean search with no fact answ
   assert(typeof (w.values as Record<string, unknown>).missed_at === 'string');
 });
 
-Deno.test('#1378: the second request for a POI with a fresh miss runs no search and takes no slot', async () => {
-  arrange({ miss: daysAgo(1) });
+Deno.test('#1378: the second request for a POI with a fresh miss runs no search and takes no slot (its name audio served)', async () => {
+  arrange({ miss: daysAgo(1), nameAudio: true });
   suppliers({ search: 'none' });
   const response = await handler(request(FREE_BODY));
-  assertEquals(response.status, 404);
-  assertEquals((await response.json()).error, 'content_unavailable');
+  await expectName(response, 'short_unavailable');
   assertEquals(searches(), 0);
   assertEquals(paidCalls(), 0);
   assertEquals(slotCalls, 0);
@@ -313,9 +330,9 @@ Deno.test('#1378: a miss of 31 days counts as absent: the search runs again and 
   arrange({ miss: daysAgo(31) });
   suppliers({ search: 'none' });
   const response = await handler(request(FREE_BODY));
-  assertEquals(response.status, 404);
+  await expectName(response, 'short_unavailable');
   assert(searches() >= 1);
-  assertEquals(slotCalls, 1);
+  assertEquals(slotCalls, 1, 'one slot for the item, the short and then the name');
   assertEquals(missWrites().length, 1);
 });
 
@@ -323,7 +340,7 @@ Deno.test('#1378: a miss of 29 days still holds', async () => {
   arrange({ miss: daysAgo(29) });
   suppliers();
   const response = await handler(request(FREE_BODY));
-  assertEquals(response.status, 404);
+  await expectName(response, 'short_unavailable');
   assertEquals(searches(), 0);
 });
 
@@ -331,7 +348,7 @@ Deno.test('#1378: an error of the supplier is not a miss: nothing is recorded', 
   arrange({});
   suppliers({ search: 'error' });
   const response = await handler(request(FREE_BODY));
-  assertEquals(response.status, 404);
+  await expectName(response, 'short_unavailable');
   assertEquals(missWrites().length, 0);
 });
 
@@ -367,16 +384,15 @@ Deno.test('#1378: a miss that cannot be written changes no answer', async () => 
   scenario.tableErrors = { attraction_grounding_misses: (chain) => chain.includes('upsert') ? { code: '42501' } : null };
   suppliers({ search: 'none' });
   const response = await handler(request(FREE_BODY));
-  assertEquals(response.status, 404);
-  assertEquals((await response.json()).error, 'content_unavailable');
+  await expectName(response, 'short_unavailable');
 });
 
-Deno.test('BR-CONTEUDO-011 item 5: the sheet with nothing to write from searches nothing, pays nothing and takes no slot', async () => {
+Deno.test('BR-CONTEUDO-011 item 5, BR-MONETIZACAO-092 9.f: the sheet with nothing to write from answers the name as text, pays nothing and takes no slot', async () => {
   arrange({});
   suppliers();
   const response = await handler(request({ ...FREE_BODY, origin: 'sheet' }));
-  assertEquals(response.status, 404);
-  assertEquals((await response.json()).error, 'content_unavailable');
+  const data = await expectName(response, 'short_unavailable');
+  assertEquals([data.description, data.audio_url], ['Farol de Arraial', null]);
   assertEquals(paidCalls(), 0);
   assertEquals(slotCalls, 0);
 });
@@ -396,7 +412,7 @@ Deno.test('BR-CONTEUDO-011 item 5: a tap voices the short but never searches', a
   arrange({});
   suppliers();
   const response = await handler(request({ ...FREE_BODY, origin: 'tap' }));
-  assertEquals(response.status, 404);
+  await expectName(response, 'short_unavailable');
   assertEquals(searches(), 0);
 });
 
@@ -479,14 +495,15 @@ Deno.test('BR-CONTEUDO-011 item 4: a partner place whose row could not be read i
   assertEquals([slotCalls, paidCalls(), shortWrites().length], [0, 0, 0]);
 });
 
-Deno.test('BR-MONETIZACAO-093: with poi_audience on, premium_only without sponsorship answers variant null for the free account', async () => {
+Deno.test('BR-MONETIZACAO-093 item 3: with poi_audience on, premium_only without sponsorship plays the name with the invite, never the short', async () => {
   arrange({ config: { free_short_audio: true, poi_audience: true }, audience: 'premium_only', facts: { facts_text: FACTS, sources: [] } });
   suppliers();
   const response = await handler(request(FREE_BODY));
-  assertEquals(response.status, 200);
-  const { data } = await response.json();
-  assertEquals([data.variant, data.reason, data.audio_url], [null, 'premium_only', null]);
-  assertEquals(paidCalls(), 0);
+  const data = await expectName(response, 'premium_only');
+  assertEquals(data.description, 'Farol de Arraial');
+  assert(String(data.audio_url).includes(`/travel-app-audios/name_audio/${POI_ID}/${POI_ID}-pt-br-male-`), 'the name audio, under name_audio/');
+  assertEquals([shortComposes(), shortWrites().length, searches()], [0, 0, 0], 'no short is written');
+  assertEquals([ttsCalls(), slotCalls], [1, 1], 'the name is voiced once, on the slot of the item');
 });
 
 Deno.test('BR-MONETIZACAO-093: a sponsorship in force decides by its free_hears', async () => {
@@ -680,8 +697,7 @@ Deno.test('BR-CONTEUDO-011 item 7.a: past 15 s twice, the short is not published
   arrange({ facts: { facts_text: FACTS, sources: [] } });
   suppliers({ audioSeconds: [16, 17] });
   const response = await handler(request(FREE_BODY));
-  assertEquals(response.status, 404);
-  assertEquals((await response.json()).reason, 'short_too_long');
+  await expectName(response, 'short_unavailable');
   assert(scenario.calls.includes('from:attraction_free_descriptions'));
   assertEquals(scenario.writes.some((w) => w.table === 'attraction_free_descriptions' && w.op === 'update' && (w.values as Record<string, unknown>).audio_url), false, 'no audio published');
 });
@@ -690,10 +706,9 @@ Deno.test('BR-CONTEUDO-011 item 7.b: a short that does not open with the name is
   arrange({ facts: { facts_text: FACTS, sources: [] } });
   suppliers({ shortText: ['Uma mula subiu a lâmpada.', 'Em 1836 a mula subiu.'] });
   const response = await handler(request(FREE_BODY));
-  assertEquals(response.status, 404);
-  assertEquals((await response.json()).reason, 'short_rejected');
+  await expectName(response, 'short_unavailable');
   assertEquals(shortComposes(), 2);
-  assertEquals(ttsCalls(), 0, 'a refused text is never voiced');
+  assertEquals(ttsCalls(), 1, 'a refused text is never voiced; only the name is');
 });
 
 Deno.test('#1377 security note 1: audio_url is the public URL whole, under short_audio/, without a query', async () => {
@@ -798,7 +813,7 @@ Deno.test('BR-MONETIZACAO-092 item 9.c (#1522): a POI born of an annotation uses
   assertEquals(searches(), 0);
 });
 
-Deno.test('BR-MONETIZACAO-092 item 9.e (#1522): with the creators\' switch off, a POI born of an annotation gives the free account nothing, and the long does not take its place', async () => {
+Deno.test('BR-MONETIZACAO-092 item 9.e and 9.f (#1523): with the creators\' switch off, a POI born of an annotation plays its name with the invite, and the long does not take its place', async () => {
   arrange({
     config: { free_short_audio: true, poi_audience: false, free_short_creator: false },
     poi: CREATOR_POI,
@@ -809,8 +824,9 @@ Deno.test('BR-MONETIZACAO-092 item 9.e (#1522): with the creators\' switch off, 
   const response = await handler(request(FREE_BODY));
   assertEquals(response.status, 200);
   const { data } = await response.json();
-  assertEquals([data.variant, data.description, data.audio_url, data.reason], [null, null, null, 'creator_switch_off']);
-  assertEquals([slotCalls, paidCalls(), shortWrites().length], [0, 0, 0]);
+  assertEquals([data.variant, data.description, data.reason], ['name', 'Farol de Arraial', 'creator_switch_off']);
+  assert(String(data.audio_url).includes('/name_audio/'), 'never the long');
+  assertEquals([slotCalls, ttsCalls(), shortWrites().length], [1, 1, 0]);
 });
 
 Deno.test('BR-CONTEUDO-011 item 10.g (#1522): creator content sent before 2026-12-08 has no short, as if the switch were off', async () => {
@@ -823,8 +839,8 @@ Deno.test('BR-CONTEUDO-011 item 10.g (#1522): creator content sent before 2026-1
   suppliers();
   const response = await handler(request(FREE_BODY));
   const { data } = await response.json();
-  assertEquals([data.variant, data.reason], [null, 'creator_licence_predates_short']);
-  assertEquals([slotCalls, paidCalls(), shortWrites().length], [0, 0, 0]);
+  assertEquals([data.variant, data.reason], ['name', 'creator_licence_predates_short']);
+  assertEquals([shortComposes(), shortWrites().length], [0, 0]);
 });
 
 Deno.test('BR-CONTEUDO-011 item 10.g (#1522): without the annotation, the birth of the POI dates the content', async () => {
@@ -836,7 +852,7 @@ Deno.test('BR-CONTEUDO-011 item 10.g (#1522): without the annotation, the birth 
   });
   suppliers();
   const { data } = await (await handler(request(FREE_BODY))).json();
-  assertEquals([data.variant, data.reason], [null, 'creator_licence_predates_short']);
+  assertEquals([data.variant, data.reason], ['name', 'creator_licence_predates_short']);
 });
 
 Deno.test('BR-MONETIZACAO-092 item 9.b (#1522): a point of the Tuggi keeps its short with the creators\' switch off', async () => {
@@ -947,4 +963,91 @@ Deno.test('#1527: a point that is not a place never reads the plan, with the swi
   const response = await handler(request(FREE_BODY));
   await response.body?.cancel();
   assert(!scenario.calls.includes('rpc:place_free_short_standing'));
+});
+
+// ── Playing something beats silence (BR-MONETIZACAO-092 9.f, #1522 and #1523) ───────────────────
+
+Deno.test('BR-MONETIZACAO-092 9.f link ii: the name audio already in the bucket is served with no slot and no paid call', async () => {
+  arrange({ config: { free_short_audio: true, poi_audience: true }, audience: 'premium_only', nameAudio: true });
+  suppliers();
+  const data = await expectName(await handler(request(FREE_BODY)), 'premium_only');
+  assert(String(data.audio_url).includes('/name_audio/'));
+  assertEquals([slotCalls, paidCalls()], [0, 0]);
+});
+
+Deno.test('BR-MONETIZACAO-092 9.f, BR-ROTA-009 7.g.i: the creator\'s short that is refused plays his name with the invite', async () => {
+  arrange({
+    config: { free_short_audio: true, poi_audience: false, free_short_creator: true },
+    poi: CREATOR_POI,
+    annotationAt: '2026-12-09T10:00:00Z',
+    longs: [LONG_PT],
+  });
+  suppliers({ shortText: ['Uma mula subiu a lâmpada.', 'Em 1836 a mula subiu.'] });
+  await expectName(await handler(request(FREE_BODY)), 'short_unavailable');
+  assertEquals(slotCalls, 1, 'one slot for the item, the short and then the name');
+});
+
+Deno.test('BR-MONETIZACAO-092 9.f: a day already full serves the name audio that exists, and produces nothing', async () => {
+  arrange({ facts: { facts_text: FACTS, sources: [] }, slot: false, nameAudio: true });
+  suppliers();
+  const data = await expectName(await handler(request(FREE_BODY)), 'short_unavailable');
+  assert(String(data.audio_url).includes('/name_audio/'));
+  assertEquals(paidCalls(), 0);
+});
+
+Deno.test('BR-AUDIO-032 item 5: with no link ready and none that can be made (the day full), the point has no audio: 429, nothing paid', async () => {
+  arrange({ facts: { facts_text: FACTS, sources: [] }, slot: false });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 429);
+  assertEquals((await response.json()).error, 'generation_limit_reached');
+  assertEquals(paidCalls(), 0);
+  assertEquals(slotCalls, 1, 'the refused slot is asked once for the item, not again for the name');
+});
+
+Deno.test('BR-MONETIZACAO-092 9.f: a lock held by another request or a long that changed meanwhile is retried, not turned into the name', async () => {
+  arrange({ facts: null, longs: [LONG_PT], longHashAfterWrite: 'another-hash' });
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 409);
+  assertEquals((await response.json()).reason, 'source_changed');
+});
+
+Deno.test('BR-MONETIZACAO-092 9.f: the name speaks in the free language, from the long of that language when there is one', async () => {
+  arrange({ config: { free_short_audio: true, poi_audience: true }, audience: 'premium_only', longs: [{ ...LONG_PT, id: 'long-en', language: 'en', name: 'Arraial Lighthouse' }] });
+  suppliers();
+  const data = await expectName(await handler(request({ ...FREE_BODY, device_language: 'en-US' })), 'premium_only');
+  assertEquals(data.description, 'Arraial Lighthouse');
+  assert(String(data.audio_url).includes(`${POI_ID}-en-male-`));
+  assertEquals(fetchCalls.filter((u) => u.includes('generativelanguage.googleapis.com')).length, 0, 'no translation when the long has the name');
+});
+
+Deno.test('BR-MONETIZACAO-092 9.f: the name audio is keyed by the name, so a POI the curator renames gets a new file', async () => {
+  const before = nameAudioPath('p', 'en', 'male', await nameHashOf('Farol de Arraial'));
+  const after = nameAudioPath('p', 'en', 'male', await nameHashOf('Farol do Arraial do Cabo'));
+  assert(before !== after);
+  assertEquals(before, nameAudioPath('p', 'en', 'male', await nameHashOf('Farol de Arraial'.normalize('NFD'))), 'NFC and NFD are one name');
+  assert(before.startsWith('name_audio/p/p-en-male-') && before.endsWith('.mp3'), 'outside audio/, master_audio/ and short_audio/, which the sweep reads');
+});
+
+Deno.test('BR-MONETIZACAO-092 9.f: which failures of the short fall to the name', () => {
+  assertEquals(shortFailureFallsToName({ code: 'content_unavailable', reason: 'short_rejected' }), true);
+  assertEquals(shortFailureFallsToName({ code: 'content_unavailable', reason: 'no_facts' }), true);
+  assertEquals(shortFailureFallsToName({ code: 'audio_synthesis_failed', reason: 'tts_failed' }), true);
+  assertEquals(shortFailureFallsToName({ code: 'generation_limit_reached' }), true);
+  assertEquals(shortFailureFallsToName({ code: 'content_unavailable', reason: 'poi_not_found' }), false, 'no row, no name');
+  assertEquals(shortFailureFallsToName({ code: 'generation_locked', reason: 'source_changed' }), false);
+  assertEquals(shortFailureFallsToName({ code: 'description_write_failed' }), false);
+  assertEquals(shortFailureFallsToName(null), false);
+});
+
+Deno.test('BR-CONTEUDO-010: the guard of one item takes one slot, and a refused claim stays refused', async () => {
+  let claims = 0;
+  const once = onceGuard({ claim: () => { claims++; return Promise.reject(new Error('full')); }, paying: () => {} })!;
+  await once.claim().catch(() => {});
+  let second: unknown = null;
+  await once.claim().catch((e) => { second = e; });
+  assertEquals(claims, 1);
+  assert(second instanceof Error);
+  assertEquals(onceGuard(undefined), undefined);
 });

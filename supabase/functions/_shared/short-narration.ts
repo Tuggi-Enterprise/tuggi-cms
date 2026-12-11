@@ -44,6 +44,17 @@ export interface ProductionGuard {
     paying(): void;
 }
 
+/**
+ * The guard of one item that may try two links of the chain of BR-MONETIZACAO-092 9.f (the short, then the name): one
+ * slot of the day for the item, never two. A claim that failed fails again the same way, so a day already full still
+ * serves the name audio that exists and produces nothing.
+ */
+export function onceGuard(guard: ProductionGuard | undefined): ProductionGuard | undefined {
+    if (!guard) return undefined;
+    let claimed: Promise<void> | null = null;
+    return { claim: () => (claimed ??= guard.claim()), paying: () => guard.paying() };
+}
+
 /** Recorded in `generation_meta.prompt_version` of every short written from facts or from a long. */
 export const SHORT_PROMPT_VERSION = 'short-1378';
 
@@ -144,13 +155,23 @@ export function creatorShortLicensed(sentAt: unknown): boolean {
     return Number.isFinite(sent) && sent >= Date.parse(CREATOR_SHORT_LICENSED_FROM);
 }
 
-/** Why the server answers no variant: the app plays nothing, except on `play_poi_narration` (see `stopVariantOf`). */
-export type NoVariantReason =
-    | 'premium_only'
-    | 'creator_switch_off'
-    | 'creator_licence_predates_short'
-    | 'stop_closed'
-    | 'play_poi_narration';
+/** Why the stop mode answers no variant: nothing on `stop_closed`, the POI's own narration on `play_poi_narration`. */
+export type NoVariantReason = 'stop_closed' | 'play_poi_narration';
+
+/**
+ * BR-MONETIZACAO-092 alínea 9.f, link ii ("tocar algo sempre vence o silêncio", #1522 and #1523): where the free
+ * account would get nothing, it hears the name of the point followed by the invite to the whole version. Why it got
+ * there, for the log and the app's analytics; the app plays the same thing for every reason.
+ * - `premium_only`: BR-MONETIZACAO-093 item 3, never the short;
+ * - `creator_switch_off`: creator content with the creators' switch off (9.e, BR-CONTEUDO-011 10.d);
+ * - `creator_licence_predates_short`: creator content older than the licence of its short (BR-CONTEUDO-011 10.g);
+ * - `short_unavailable`: the short could not be served nor produced (refused, too long, no facts, a failure).
+ * Every one of them is a point where whoever pays hears more, so the name always carries the invite.
+ */
+export type NameReason = 'premium_only' | 'creator_switch_off' | 'creator_licence_predates_short' | 'short_unavailable';
+
+/** The answer of link ii (contract `docs/contracts/edge-functions.md`, section 9). The app compares this string. */
+export const NAME_VARIANT = 'name';
 
 /**
  * The stop mode's answer that tells the app to play what the stop plays outside the route, through
@@ -158,21 +179,27 @@ export type NoVariantReason =
  */
 export const PLAY_POI_NARRATION = 'play_poi_narration';
 
-export type VariantDecision = { variant: 'full' } | { variant: 'short' } | { variant: null; reason: NoVariantReason };
+export type VariantDecision =
+    | { variant: 'full' }
+    | { variant: 'short' }
+    | { variant: null; reason: NoVariantReason }
+    | { variant: typeof NAME_VARIANT; reason: NameReason };
 
-const creatorShortOrNothing = (switchOn: boolean, licensed: boolean): VariantDecision =>
+const creatorShortOrName = (switchOn: boolean, licensed: boolean): VariantDecision =>
     !switchOn
-        ? { variant: null, reason: 'creator_switch_off' }
+        ? { variant: NAME_VARIANT, reason: 'creator_switch_off' }
         : !licensed
-        ? { variant: null, reason: 'creator_licence_predates_short' }
+        ? { variant: NAME_VARIANT, reason: 'creator_licence_predates_short' }
         : { variant: 'short' };
 
 /**
  * What the free account gets on a POI outside a followed route, with `content.free_short_audio` on (the free account
  * has no guide without it, BR-MONETIZACAO-092 item 1). BR-MONETIZACAO-092 item 9: a, the place with a plan, the long
  * whatever the switches; b, a point of the Tuggi, the short (this switch); c, what only the creator brought, the short by
- * the creators' switch; e, that switch off, nothing (the long does not take its place). `audience` is the outcome of
- * `freeOutcomeOf` (BR-MONETIZACAO-093).
+ * the creators' switch; e and f, that switch off, the next link of the chain (the long never takes its place). Creator
+ * content is not a point of the Tuggi, so link i (the Tuggi's short) does not exist for it and it goes to link ii, the
+ * name with the invite; so does `premium_only` (BR-MONETIZACAO-093 item 3). `audience` is the outcome of
+ * `freeOutcomeOf`. A short decided here that then fails to come is the caller's to turn into link ii.
  */
 export function freeVariantOutsideRoute(input: {
     kind: ContentKind;
@@ -180,9 +207,9 @@ export function freeVariantOutsideRoute(input: {
     creatorSwitchOn: boolean;
     creatorLicensed: boolean;
 }): VariantDecision {
-    if (input.audience === 'premium_only') return { variant: null, reason: 'premium_only' };
+    if (input.audience === 'premium_only') return { variant: NAME_VARIANT, reason: 'premium_only' };
     if (input.audience === 'full' || input.kind === 'single' || input.kind === 'place') return { variant: 'full' };
-    if (input.kind === 'creator') return creatorShortOrNothing(input.creatorSwitchOn, input.creatorLicensed);
+    if (input.kind === 'creator') return creatorShortOrName(input.creatorSwitchOn, input.creatorLicensed);
     return { variant: 'short' };
 }
 
@@ -286,6 +313,33 @@ export function mp3DurationSeconds(audio: ArrayBuffer | Uint8Array): number | nu
         i += length;
     }
     return frames > 0 ? seconds : null;
+}
+
+/**
+ * Which failures of the short fall to link ii of BR-MONETIZACAO-092 9.f, the name with the invite: the short that is
+ * not there and cannot be written (`content_unavailable`, except a POI without a row), the voice that failed, and the
+ * day already full (the name audio that exists is still served; producing it fails the same way). A lock held by
+ * another request, or a long that changed meanwhile (`generation_locked`), is retried by the app and stays as it is.
+ */
+export function shortFailureFallsToName(failure: { code?: unknown; reason?: unknown } | null | undefined): boolean {
+    if (!failure) return false;
+    if (failure.code === 'content_unavailable') return failure.reason !== 'poi_not_found';
+    return failure.code === 'audio_synthesis_failed' || failure.code === 'generation_limit_reached';
+}
+
+/**
+ * The object the name of a POI is spoken at, for link ii of BR-MONETIZACAO-092 9.f. The last part is the hash of the
+ * name in `core.attractions` (`nameHashOf`): a POI renamed by the curator gets a new file instead of the old name. The
+ * prefix `name_audio/` is outside the orphan sweep (`core.find_orphan_audio_paths` reads `audio/`, `master_audio/` and
+ * `short_audio/`), because no row names this file: the path itself is the key.
+ */
+export const nameAudioPath = (poiId: string, language: string, gender: string, nameHash: string): string =>
+    `name_audio/${poiId}/${poiId}-${language}-${gender}-${nameHash}.mp3`;
+
+/** The first 12 hex digits of the SHA-256 of a name, folded to NFC so the same name always gives the same file. */
+export async function nameHashOf(name: string): Promise<string> {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(name.normalize('NFC')));
+    return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 12);
 }
 
 /** The object the short's audio is stored at. Under `short_audio/`, which the orphan sweep knows (#1377). */

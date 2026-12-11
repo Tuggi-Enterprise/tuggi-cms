@@ -11,11 +11,21 @@ import {
     freeOutcomeOf,
     freeVariantOutsideRoute,
     isPlace,
+    NAME_VARIANT,
+    type NameReason,
+    onceGuard,
     placeStoryOf,
     type PlaceStory,
     originOf,
+    shortFailureFallsToName,
 } from "../_shared/short-narration.ts";
-import { type ProductionGuard, servePlaceShort, serveOrProduceShort, type ShortDeps } from "./short-variant.ts";
+import {
+    type ProductionGuard,
+    servePlaceShort,
+    serveOrProduceName,
+    serveOrProduceShort,
+    type ShortDeps,
+} from "./short-variant.ts";
 import { readPlaceStanding } from "../_shared/place-standing.ts";
 import {
     generatePartnerPack,
@@ -1714,11 +1724,21 @@ serve(async (req) => {
                     creatorSwitchOn,
                     creatorLicensed,
                 });
-                if (decision.variant === null) {
-                    console.log(`[Gen-Desc::${poiId}] ${kind} POI for the free account: nothing served (${decision.reason}, BR-MONETIZACAO-092 item 9)`);
-                    return { poi_id: poiId, variant: null, description: null, audio_url: null, reason: decision.reason };
-                }
                 const withVoice = item.withVoice && origin !== "sheet";
+                // BR-MONETIZACAO-092 9.f: one slot for the item, whichever link of the chain produces.
+                const itemGuard = onceGuard(guard);
+                // BR-MONETIZACAO-092 9.f link ii: the name with the invite, where every link before it gives nothing.
+                const nameWithInvite = async (reason: NameReason) => {
+                    console.log(`[Gen-Desc::${poiId}] ${kind} POI for the free account: the name with the invite (${reason}, BR-MONETIZACAO-092 9.f)`);
+                    return { ...await serveOrProduceName(shortDeps, {
+                        poiId, language: item.language, gender: item.gender, withVoice, poi: poiData, reason, guard: itemGuard,
+                    }) };
+                };
+                if (decision.variant === NAME_VARIANT) return await nameWithInvite(decision.reason);
+                if (decision.variant === null) {
+                    // The decision outside a route never answers this; kept so a new reason cannot pass as a story.
+                    throw new GenerationFailure(GenerationFailureCode.CONTENT_UNAVAILABLE, decision.reason);
+                }
                 // #1527: a place of the portal with the places' switch on. Its plan in force answers the story whole
                 // (9.a) and a place that stopped paying its short (9.d) or its name; the name and the story are what
                 // the database keeps for it now, so both are served as the long that exists.
@@ -1735,10 +1755,19 @@ serve(async (req) => {
                     );
                     return { ...res, poi_id: poiId, variant: "full" };
                 }
-                return { ...await serveOrProduceShort(shortDeps, {
-                    poiId, language: item.language, gender: item.gender, withVoice, origin, poi: poiData,
-                    force: false, movementKind, guard, fromLongOnly: kind === "creator",
-                }) };
+                // BR-MONETIZACAO-092 9.f link i is this short for a point of the Tuggi (and the creator's own short
+                // for his content); when it cannot come, link ii (BR-ROTA-009 7.g.i: never silence for that).
+                try {
+                    return { ...await serveOrProduceShort(shortDeps, {
+                        poiId, language: item.language, gender: item.gender, withVoice, origin, poi: poiData,
+                        force: false, movementKind, guard: itemGuard, fromLongOnly: kind === "creator",
+                    }) };
+                } catch (e) {
+                    const failure = asGenerationFailure(e);
+                    if (!shortFailureFallsToName(failure)) throw e;
+                    console.log(`[Gen-Desc::${poiId}] the short did not come (${failure!.code}, ${failure!.reason ?? "no reason"})`);
+                    return await nameWithInvite("short_unavailable");
+                }
             }
             // A CMS operator asks the short of a point of the Tuggi or of creator content; the place's short has no
             // card yet (BR-CONTEUDO-011 item 10, #1522).

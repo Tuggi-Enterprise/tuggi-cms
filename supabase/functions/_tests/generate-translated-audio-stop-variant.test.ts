@@ -130,9 +130,9 @@ Deno.test('BR-MONETIZACAO-092 item 9: what the free account gets outside a route
   assertEquals(freeVariantOutsideRoute({ ...base, kind: 'place' }), { variant: 'full' }, '9.d: what it answered before');
   assertEquals(freeVariantOutsideRoute({ ...base, kind: 'tuggi', creatorSwitchOn: false }), { variant: 'short' }, '9.b');
   assertEquals(freeVariantOutsideRoute({ ...base, kind: 'creator' }), { variant: 'short' }, '9.c');
-  assertEquals(freeVariantOutsideRoute({ ...base, kind: 'creator', creatorSwitchOn: false }), { variant: null, reason: 'creator_switch_off' }, '9.e');
-  assertEquals(freeVariantOutsideRoute({ ...base, kind: 'creator', creatorLicensed: false }), { variant: null, reason: 'creator_licence_predates_short' }, '10.g');
-  assertEquals(freeVariantOutsideRoute({ ...base, kind: 'tuggi', audience: 'premium_only' }), { variant: null, reason: 'premium_only' }, 'BR-MONETIZACAO-093');
+  assertEquals(freeVariantOutsideRoute({ ...base, kind: 'creator', creatorSwitchOn: false }), { variant: 'name', reason: 'creator_switch_off' }, '9.e and 9.f link ii');
+  assertEquals(freeVariantOutsideRoute({ ...base, kind: 'creator', creatorLicensed: false }), { variant: 'name', reason: 'creator_licence_predates_short' }, '10.g and 9.f link ii');
+  assertEquals(freeVariantOutsideRoute({ ...base, kind: 'tuggi', audience: 'premium_only' }), { variant: 'name', reason: 'premium_only' }, 'BR-MONETIZACAO-093 item 3: the name, never the short');
   assertEquals(freeVariantOutsideRoute({ ...base, kind: 'creator', audience: 'full', creatorSwitchOn: false }), { variant: 'full' }, 'a sponsorship that says full');
 });
 

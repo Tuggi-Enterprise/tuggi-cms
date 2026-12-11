@@ -26,6 +26,10 @@ import { GenerationFailure, GenerationFailureCode } from "../_shared/generation-
 import {
     composeShortNarration,
     mp3DurationSeconds,
+    NAME_VARIANT,
+    nameAudioPath,
+    nameHashOf,
+    type NameReason,
     type NarrationOrigin,
     opensWithName,
     type ProductionGuard,
@@ -59,6 +63,17 @@ export interface ShortRequest {
      * kept facts (step 3) and the search (step 5) are skipped: the short may not say what his text does not.
      */
     fromLongOnly?: boolean;
+}
+
+export interface NameAnswer {
+    poi_id: string;
+    variant: typeof NAME_VARIANT;
+    /** The name in the language, the text of what plays. */
+    description: string;
+    name: string;
+    audio_url: string | null;
+    reason: NameReason;
+    status: "hit" | "generated";
 }
 
 export interface ShortAnswer {
@@ -504,4 +519,88 @@ export async function serveOrProduceShort(deps: ShortDeps, req: ShortRequest): P
     }
     console.log(`${log} ${plan.kind}: short published (${spoken.seconds?.toFixed(1)} s, ${text.length} chars)`);
     return { poi_id: req.poiId, variant: "short", description: text, audio_url: audioUrl, name, status: "generated" };
+}
+
+export interface NameRequest {
+    poiId: string;
+    language: string;
+    gender: "male" | "female";
+    withVoice: boolean;
+    /** The row of `core.attractions`; its `name` is what is spoken and what the file is keyed by. */
+    poi: Record<string, unknown> | null;
+    reason: NameReason;
+    guard?: ProductionGuard;
+}
+
+/**
+ * Link ii of BR-MONETIZACAO-092 alínea 9.f (#1522, #1523): the name of the point, spoken like the name of a Presença
+ * (BR-B2B-044 item 2), for the free account where every link before it gives nothing. The invite that follows it is
+ * the app's (words of the `copy`, form of the `design`); the server says only that it is this link.
+ *
+ * The audio is kept at `nameAudioPath`, one file per POI, language, voice and name, and served by the path alone: no
+ * row of the database names it. Serving takes no slot. Producing takes the item's slot (BR-CONTEUDO-010) before the
+ * name is translated and voiced. Without a voice asked (the sheet), only the text, and nothing is paid. With no audio
+ * ready and none that can be made, it throws, and the app has the outcome of a point without audio (BR-AUDIO-032
+ * item 5), which tries again.
+ */
+export async function serveOrProduceName(deps: ShortDeps, req: NameRequest): Promise<NameAnswer> {
+    const log = `[Gen-Desc::${req.poiId}][name]`;
+    const poiName = typeof req.poi?.name === "string" ? req.poi.name.trim() : "";
+    if (!req.poi?.id || !poiName) {
+        console.log(`${log} no readable name of the POI: nothing to speak`);
+        throw unavailable("poi_without_name");
+    }
+    const known = (await readLongs(deps, req.poiId)).find((l) => l.language === req.language)?.name?.trim() || null;
+    const answer = (name: string, audioUrl: string | null, status: "hit" | "generated"): NameAnswer => ({
+        poi_id: req.poiId,
+        variant: NAME_VARIANT,
+        description: name,
+        name,
+        audio_url: audioUrl,
+        reason: req.reason,
+        status,
+    });
+    if (!req.withVoice) {
+        console.log(`${log} the name, text only (${req.reason})`);
+        return answer(known ?? poiName, null, "hit");
+    }
+
+    const path = nameAudioPath(req.poiId, req.language, req.gender, await nameHashOf(poiName));
+    const folder = path.slice(0, path.lastIndexOf("/"));
+    const file = path.slice(path.lastIndexOf("/") + 1);
+    const bucket = deps.admin.storage.from("travel-app-audios");
+    const { data: listed, error: listError } = await bucket.list(folder, { search: file });
+    if (listError) throw new Error(`name_audio_read_failed: ${listError.message ?? "unknown"}`);
+    const publicUrl = storableAudioUrl(bucket.getPublicUrl(path).data.publicUrl);
+    if (Array.isArray(listed) && listed.some((o: { name?: unknown }) => o?.name === file)) {
+        console.log(`${log} the name audio served (${req.reason})`);
+        return answer(known ?? poiName, publicUrl, "hit");
+    }
+
+    await req.guard?.claim();
+    let name = known;
+    if (!name && req.language !== "pt-br") {
+        try {
+            req.guard?.paying();
+            name = (await translatePoiNameWithUsage(poiName, req.language, deps.geminiKey)).text?.trim() || null;
+        } catch (e) {
+            console.warn(`${log} name translation skipped: ${e instanceof Error ? e.message : String(e)}`);
+        }
+    }
+    name ??= poiName;
+    let audio: ArrayBuffer;
+    try {
+        req.guard?.paying();
+        audio = await generateAudioWithTTS(name, req.language, req.gender, deps.ttsKey);
+    } catch (e) {
+        console.error(`${log} TTS failed: ${e instanceof Error ? e.message : String(e)}`);
+        throw new GenerationFailure(GenerationFailureCode.AUDIO_SYNTHESIS_FAILED, "tts_failed");
+    }
+    const { error: uploadError } = await bucket.upload(path, audio, { contentType: "audio/mpeg", upsert: true });
+    if (uploadError) {
+        console.error(`${log} upload of ${path} failed: ${uploadError.message}`);
+        throw new GenerationFailure(GenerationFailureCode.AUDIO_SYNTHESIS_FAILED, "storage_upload_failed");
+    }
+    console.log(`${log} the name audio produced (${req.reason})`);
+    return answer(name, publicUrl, "generated");
 }
