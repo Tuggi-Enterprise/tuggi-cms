@@ -600,16 +600,17 @@ Deno.test('BR-ROTA-009 item 1.e (#1337): a name row older than 30 days without v
   }
 });
 
-Deno.test('BR-ROTA-009 item 1.e (#1337): another language is a translation of the name, and keeps the name-only trail', async () => {
-  creatorPlaceScenario(null, [NAME_CANDIDATE]);
-  ttsAndGemini("Zé's Bar");
+Deno.test('BR-ROTA-009 item 1.e (#1538): another language speaks the name as written, never a translation of it, and keeps the name-only trail', async () => {
+  creatorPlaceScenario(null, [{ ...NAME_CANDIDATE, description: 'Vaca Véia' }]);
+  ttsAndGemini('Old Cow');
   try {
     const response = await handler(askedAbout('en-us', 'male', { generate_audio: false }));
     const answer = await response.json();
     assert(response.status === 200, JSON.stringify(answer));
-    assertEquals((writtenText()?.values as Record<string, unknown>).description, "Zé's Bar");
+    assertEquals((writtenText()?.values as Record<string, unknown>).description, 'Vaca Véia');
+    assert(!fetchBodies.some((b) => typeof b === 'string' && b.includes('Vaca Véia') && b.includes('generateContent')), 'the name went to the model');
     assert(!searchedTheWeb(), 'the Master pack ran');
-    assertEquals([writtenMeta().kind, writtenMeta().via, writtenMeta().source_language], ['partner_name_only', 'translation', 'pt-br']);
+    assertEquals([writtenMeta().kind, writtenMeta().source_language, writtenMeta().via], ['partner_name_only', 'pt-br', 'tts_only']);
   } finally {
     reset();
   }

@@ -891,6 +891,13 @@ async function processPOIItem(
                 if (isNameOnlyRow(source.generation_meta)) {
                     nameOnlySource ??= source.generation_meta as { origin?: unknown };
                 }
+                if (nameOnlyPlace) {
+                    // #1538: the name of an establishment is a proper noun and is never translated, in any language
+                    // ("Vaca Véia" is not "Old Cow"). The other language speaks the same name: TTS only.
+                    console.log(`${LOG_PREFIX} Creator place: the name stays as written, voiced in ${language} (#1538).`);
+                    result = { description: source.description, facts_pack_json: source.facts_pack_json };
+                    generationMeta = { kind: "tts_only", grounded: null, source_language: source.language };
+                } else {
                 console.log(
                     `${LOG_PREFIX} Translating from existing ${source.language} to ${language}...`,
                 );
@@ -928,6 +935,7 @@ async function processPOIItem(
                         )
                         : {}),
                 };
+                }
             }
         } else if (force) {
             console.log(`${LOG_PREFIX} Force flag detected. Skipping translation and generating fresh.`);
@@ -1194,7 +1202,8 @@ async function processPOIItem(
         // description as disambiguation context. Best-effort — a name failure
         // must not block the description/audio package.
         let translatedName: string | null = null;
-        if (poiName && poiName !== "Unknown Point") {
+        // #1538: the name of a creator place is never translated, the answer carries the one it was written with.
+        if (poiName && poiName !== "Unknown Point" && !nameOnlyPlace) {
             try {
                 paying();
                 const { text: nameText } = await translatePoiNameWithUsage(
@@ -1839,6 +1848,7 @@ serve(async (req) => {
                     console.log(`[Gen-Desc::${poiId}] ${kind} POI for the free account: the name with the invite (${reason}, BR-MONETIZACAO-092 9.f)`);
                     return await withHandle({ ...await serveOrProduceName(shortDeps, {
                         poiId, language: item.language, gender: item.gender, withVoice, poi: poiData, reason, guard: itemGuard,
+                        verbatim: isNameOnlyCreatorPlace(poiData),
                     }) });
                 };
                 if (decision.variant === NAME_VARIANT) return await nameWithInvite(decision.reason);

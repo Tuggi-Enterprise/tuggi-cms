@@ -888,6 +888,21 @@ Deno.test('BR-CONTEUDO-011 item 10.g (#1522): creator content sent before 2026-1
   assertEquals([shortComposes(), shortWrites().length], [0, 0]);
 });
 
+Deno.test('BR-ROTA-009 item 1.e (#1538): the name variant of a creator place in en-us speaks "Vaca Véia", never "Old Cow"', async () => {
+  arrange({
+    config: { free_short_audio: true, poi_audience: false, free_short_creator: true },
+    poi: { ...CREATOR_POI, name: 'Vaca Véia', type: 'creator', partner_client_id: null },
+    annotationAt: '2026-12-07T23:00:00-03:00',
+    // A long that carries a translation of the name, as the rows written before #1538 do.
+    longs: [{ ...LONG_PT, id: 'long-en', language: 'en-us', name: 'Old Cow' }],
+  });
+  suppliers();
+  const data = await expectName(await handler(request({ ...FREE_BODY, language: 'en-us', device_language: 'en-US' })), 'creator_licence_predates_short');
+  assertEquals([data.name, data.description], ['Vaca Véia', 'Vaca Véia']);
+  assert(!fetchBodies.some((b) => (b ?? '').includes('tourism localization expert')), 'the name was sent to the translator');
+  assert(fetchBodies.some((b) => (b ?? '').includes('Vaca Véia')), 'the TTS did not speak the written name');
+});
+
 Deno.test('BR-CONTEUDO-011 item 10.g (#1522): without the annotation, the birth of the POI dates the content', async () => {
   arrange({
     config: { free_short_audio: true, poi_audience: false, free_short_creator: true },

@@ -519,8 +519,19 @@ export interface NameRequest {
     /** The row of `core.attractions`; its `name` is what is spoken and what the file is keyed by. */
     poi: Record<string, unknown> | null;
     reason: NameReason;
+    /**
+     * #1538: the point is a creator's place. The name of an establishment is a proper noun: it is spoken as written, in
+     * every language, never translated and never taken from a long that may hold a translation of it.
+     */
+    verbatim?: boolean;
     guard?: ProductionGuard;
 }
+
+/**
+ * Salt of the file key of a verbatim name (#1538): the files kept before it hold the translated name ("Old Cow") under
+ * the key of the written name, so the verbatim one lives under another and the old ones are never served again.
+ */
+const VERBATIM_NAME_KEY = "|verbatim";
 
 /**
  * Link ii of BR-MONETIZACAO-092 alínea 9.f (#1522, #1523): the name of the point, spoken like the name of a Presença
@@ -540,7 +551,9 @@ export async function serveOrProduceName(deps: ShortDeps, req: NameRequest): Pro
         console.log(`${log} no readable name of the POI: nothing to speak`);
         throw unavailable("poi_without_name");
     }
-    const known = (await readLongs(deps, req.poiId)).find((l) => l.language === req.language)?.name?.trim() || null;
+    const known = req.verbatim
+        ? null
+        : (await readLongs(deps, req.poiId)).find((l) => l.language === req.language)?.name?.trim() || null;
     const answer = (name: string, audioUrl: string | null, status: "hit" | "generated"): NameAnswer => ({
         poi_id: req.poiId,
         variant: NAME_VARIANT,
@@ -555,7 +568,7 @@ export async function serveOrProduceName(deps: ShortDeps, req: NameRequest): Pro
         return answer(known ?? poiName, null, "hit");
     }
 
-    const path = nameAudioPath(req.poiId, req.language, req.gender, await nameHashOf(poiName));
+    const path = nameAudioPath(req.poiId, req.language, req.gender, await nameHashOf(req.verbatim ? poiName + VERBATIM_NAME_KEY : poiName));
     const folder = path.slice(0, path.lastIndexOf("/"));
     const file = path.slice(path.lastIndexOf("/") + 1);
     const bucket = deps.admin.storage.from("travel-app-audios");
@@ -569,7 +582,7 @@ export async function serveOrProduceName(deps: ShortDeps, req: NameRequest): Pro
 
     await req.guard?.claim();
     let name = known;
-    if (!name && req.language !== "pt-br") {
+    if (!name && !req.verbatim && req.language !== "pt-br") {
         try {
             req.guard?.paying();
             name = (await translatePoiNameWithUsage(poiName, req.language, deps.geminiKey)).text?.trim() || null;
