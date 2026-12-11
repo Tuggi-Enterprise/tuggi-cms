@@ -25,7 +25,12 @@ import {
   shortMaxChars,
   storableAudioUrl,
 } from '../_shared/short-narration.ts';
-import { freeShortAudioAllowed, offlineDownloadSkipsSlot } from '../_shared/content-production-gate.ts';
+import {
+  freeShortAudioAllowed,
+  offlineDownloadMayUsePendingPass,
+  offlineDownloadSkipsSlot,
+  pendingPassOfflineDecision,
+} from '../_shared/content-production-gate.ts';
 
 const handler = await loadHandler('generate-description');
 
@@ -66,14 +71,18 @@ interface World {
   nameAudio?: boolean;
   /** #1529: the `nickname` of the creator's account, or the error of its read. */
   creatorNickname?: string | null | 'error';
+  /** BR-MONETIZACAO-095 item 5: what `drive.has_pending_day_pass` answers. */
+  pendingPass?: boolean | 'error';
 }
 
 let slotCalls = 0;
 let configCalls = 0;
+let pendingCalls = 0;
 
 function arrange(world: World = {}) {
   slotCalls = 0;
   configCalls = 0;
+  pendingCalls = 0;
   scenario.storage = {
     list: (_bucket, args) => ({ data: world.nameAudio ? [{ name: (args[1] as { search: string }).search }] : [], error: null }),
   };
@@ -84,6 +93,10 @@ function arrange(world: World = {}) {
     content_config: () => {
       configCalls++;
       return { data: { ...(world.config ?? { free_short_audio: true, poi_audience: false }), generation_daily_abuse_limit: 1000 }, error: null };
+    },
+    has_pending_day_pass: () => {
+      pendingCalls++;
+      return world.pendingPass === 'error' ? { data: null, error: { code: '57014' } } : { data: world.pendingPass === true, error: null };
     },
     take_generation_slot: () => {
       slotCalls++;
@@ -1097,4 +1110,64 @@ Deno.test('#1529: without the account (the credit leaves with it) or on a read t
     const { data } = await response.json();
     assertEquals([data.variant, data.creator_handle], ['short', null]);
   }
+});
+
+// ── The pending day pass downloads offline (BR-MONETIZACAO-095 item 5) ──────────────────────────────
+
+const PAID_LONG = { ...LONG_PT, audio_url: 'http://a/long.mp3', updated_at: '2020-01-01T00:00:00Z', facts_pack_json: [] };
+
+Deno.test('BR-MONETIZACAO-095 item 5: a pending day pass downloads offline as paid, the long, no slot, and the pass is not started', async () => {
+  arrange({ pendingPass: true, slot: false, longs: [PAID_LONG] });
+  scenario.tables.attractions = [{ id: POI_ID, name: 'Farol de Arraial', entity_kind: 'poi' }];
+  suppliers();
+  const response = await handler(request({ requests: [{ poi_id: POI_ID }], language: 'pt-br', gender: 'male', origin: 'offline' }));
+  assertEquals(response.status, 200);
+  const { batch_results } = await response.json();
+  assertEquals([batch_results[0].status, batch_results[0].data?.variant], ['success', 'full']);
+  assertEquals([pendingCalls, slotCalls], [1, 0]);
+  assertEquals(scenario.calls.some((c) => c.includes('activate_pending_grants')), false, 'only the touch on the guide starts it');
+});
+
+Deno.test('BR-MONETIZACAO-095 item 4.c: without the offline mark a pending pass is not read, and the account is the free one', async () => {
+  arrange({ pendingPass: true, longs: [PAID_LONG] });
+  suppliers();
+  const { accepts_variant: _drop, ...published } = FREE_BODY;
+  const response = await handler(request(published));
+  assertEquals(response.status, 403);
+  assertEquals(pendingCalls, 0);
+});
+
+Deno.test('BR-MONETIZACAO-095 item 5: the offline mark without a pending pass is refused as before', async () => {
+  arrange({ pendingPass: false });
+  suppliers();
+  const response = await handler(request({ requests: [{ poi_id: POI_ID }], language: 'pt-br', origin: 'offline' }));
+  assertEquals(response.status, 403);
+  assertEquals([pendingCalls, paidCalls()], [1, 0]);
+});
+
+Deno.test('BR-MONETIZACAO-095 item 5: a pending pass that cannot be read is a failure to retry (503), never a pass', async () => {
+  arrange({ pendingPass: 'error' });
+  suppliers();
+  const response = await handler(request({ requests: [{ poi_id: POI_ID }], language: 'pt-br', origin: 'offline' }));
+  assertEquals(response.status, 503);
+  assertEquals(paidCalls(), 0);
+});
+
+Deno.test('BR-MONETIZACAO-095 item 5: a paying account never costs the read of the pending pass', async () => {
+  arrange({ state: 'unlimited', pendingPass: true, longs: [PAID_LONG] });
+  suppliers();
+  await handler(request({ requests: [{ poi_id: POI_ID }], language: 'pt-br', origin: 'offline' }));
+  assertEquals(pendingCalls, 0);
+});
+
+Deno.test('BR-MONETIZACAO-095 item 5: who may use a pending pass offline, and what it is then', () => {
+  const free = { allowed: false, source: 'app_user' as const, state: 'free' as const, refusal: 'not_entitled' as const };
+  assertEquals(offlineDownloadMayUsePendingPass(free, 'offline'), true);
+  assertEquals(offlineDownloadMayUsePendingPass(free, 'guide'), false);
+  assertEquals(offlineDownloadMayUsePendingPass({ ...free, state: 'unresolved', refusal: 'entitlement_unavailable' as const }, 'offline'), false);
+  assertEquals(offlineDownloadMayUsePendingPass({ allowed: true, source: 'app_user', state: 'unlimited' }, 'offline'), false);
+  const pending = pendingPassOfflineDecision(free);
+  assertEquals(pending, { allowed: true, source: 'app_user', state: 'pending_pass' });
+  assertEquals(offlineDownloadSkipsSlot(pending, 'offline'), true);
+  assertEquals(offlineDownloadSkipsSlot(pending, 'guide'), false);
 });

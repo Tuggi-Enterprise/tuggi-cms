@@ -105,7 +105,7 @@ export interface ProductionGateDecision {
    * The state `drive.get_entitlement` answered, or `'unresolved'` when the
    * call failed (which is NOT `free` and never becomes it).
    */
-  state: 'unlimited' | 'metered' | 'free' | 'unresolved' | 'not_applicable';
+  state: 'unlimited' | 'metered' | 'free' | 'unresolved' | 'not_applicable' | 'pending_pass';
   /** Present exactly when `allowed` is false. */
   refusal?: ProductionRefusal;
 }
@@ -124,7 +124,26 @@ export const OFFLINE_DOWNLOAD_ORIGIN = 'offline';
 
 export function offlineDownloadSkipsSlot(decision: ProductionGateDecision, origin: unknown): boolean {
   return origin === OFFLINE_DOWNLOAD_ORIGIN && decision.allowed && decision.source === 'app_user' &&
-    PAID_STATES.includes(decision.state);
+    (PAID_STATES.includes(decision.state) || decision.state === 'pending_pass');
+}
+
+/**
+ * BR-MONETIZACAO-095 item 5: a pending day pass is already paid to prepare the trip, so the offline download of an
+ * account that holds one is produced as paid, the long in the language asked, without a slot, and WITHOUT starting
+ * the pass: it starts only at the first touch on the guide (item 4), which this function never calls
+ * (`drive.activate_pending_grants` is the app's). Asked only when the request carries the offline mark and the gate
+ * read `free`: a paying account never costs the extra read, and any other request of a pending account is the free
+ * one (item 4.c, "o guia roda com o direito que a conta tem sem o passe"). The mark can be forged; what it buys is the
+ * offline download the same account is entitled to (`get_offline_area` reads the same `drive.has_pending_day_pass`).
+ */
+export function offlineDownloadMayUsePendingPass(decision: ProductionGateDecision, origin: unknown): boolean {
+  return origin === OFFLINE_DOWNLOAD_ORIGIN && !decision.allowed && decision.source === 'app_user' &&
+    decision.refusal === 'not_entitled' && decision.state === 'free';
+}
+
+/** The decision of a pending pass downloading offline: produces like a paid account, never a slot taken. */
+export function pendingPassOfflineDecision(decision: ProductionGateDecision): ProductionGateDecision {
+  return { allowed: true, source: decision.source, state: 'pending_pass' };
 }
 
 /**

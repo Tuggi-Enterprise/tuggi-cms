@@ -68,7 +68,9 @@ import {
     GuideSampleRefusal,
     type GuideSampleRequest,
     guideSampleRequestOf,
+    offlineDownloadMayUsePendingPass,
     offlineDownloadSkipsSlot,
+    pendingPassOfflineDecision,
 } from "../_shared/content-production-gate.ts";
 import {
     AUTHOR_TEXT_KIND,
@@ -198,6 +200,20 @@ async function creatorHandleOf(poi: { id?: unknown; discovered_by_user_id?: unkn
     }
     const nickname = (data as { nickname?: unknown } | null)?.nickname;
     return typeof nickname === "string" && nickname.trim() ? nickname.trim() : null;
+}
+
+/**
+ * BR-MONETIZACAO-095 item 5: does the account hold a day pass bought and not started? `drive.has_pending_day_pass`, the
+ * same reader `get_offline_area` uses (contract `passes-por-dias-e-dia-de-premium.md`). `null` when it cannot be read:
+ * a failure to retry (503), never a pass.
+ */
+async function holdsPendingDayPass(userId: string): Promise<boolean | null> {
+    const { data, error } = await supabaseAdmin.schema("drive").rpc("has_pending_day_pass", { p_user_id: userId });
+    if (error) {
+        console.error(`[Generate-Description] has_pending_day_pass failed (${error.code ?? "unknown"})`);
+        return null;
+    }
+    return data === true;
 }
 
 /**
@@ -1590,7 +1606,7 @@ serve(async (req) => {
         // depend on which POI was asked for, and reading the entitlement is one
         // round trip against a request that would otherwise cost two paid APIs
         // per item.
-        const productionGate = await decideContentProduction(
+        let productionGate = await decideContentProduction(
             authResult,
             "Generate-Description",
         );
@@ -1606,7 +1622,18 @@ serve(async (req) => {
             if (productionGate.refusal === "not_entitled") {
                 body = await req.json().catch(() => null);
                 guideSample = guideSampleRequestOf(authResult, productionGate, body);
-                if (!guideSample && acceptsVariant(body)) {
+                // BR-MONETIZACAO-095 item 5: a pending day pass downloads offline as paid, and stays pending.
+                if (!guideSample && offlineDownloadMayUsePendingPass(productionGate, body?.origin)) {
+                    const pending = await holdsPendingDayPass(authResult.userId!);
+                    if (pending === null) {
+                        return createProductionRefusedResponse(
+                            { ...productionGate, state: "unresolved", refusal: "entitlement_unavailable" },
+                            createSecureHeaders(corsHeaders),
+                        );
+                    }
+                    if (pending) productionGate = pendingPassOfflineDecision(productionGate);
+                }
+                if (!productionGate.allowed && !guideSample && acceptsVariant(body)) {
                     contentConfig = await readContentConfig("Generate-Description");
                     if (!contentConfig) {
                         return createProductionRefusedResponse(
@@ -1617,7 +1644,7 @@ serve(async (req) => {
                     freeShort = freeShortAudioAllowed(productionGate, body, contentConfig);
                 }
             }
-            if (!guideSample && !freeShort) {
+            if (!productionGate.allowed && !guideSample && !freeShort) {
                 console.log(
                     `[Generate-Description] ⛔ production refused (refusal=${productionGate.refusal}, state=${productionGate.state})`,
                 );
@@ -1627,7 +1654,9 @@ serve(async (req) => {
                 );
             }
             console.log(
-                guideSample
+                productionGate.allowed
+                    ? `[Generate-Description] offline download of a pending day pass, produced as paid (BR-MONETIZACAO-095 item 5)`
+                    : guideSample
                     ? `[Generate-Description] guide sample exception (BR-CONTEUDO-003 item 6, state=${productionGate.state})`
                     : `[Generate-Description] free account, short version (BR-MONETIZACAO-092)`,
             );
