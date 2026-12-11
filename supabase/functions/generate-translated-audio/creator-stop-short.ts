@@ -10,7 +10,8 @@
  *
  * Same engine as the POI's short (`_shared/short-narration.ts`): the name first (item 7.b), past 15 s one rewrite
  * shorter and then not published (item 7.a), the same voice as the long (item 6). Two productions of the same short at
- * the same time write the same row, and the last one stays.
+ * the same time write the same row and the last one stays; each uploads its own file (`stopShortAudioPath`), so the URL
+ * in the row always voices the text beside it.
  *
  * The audio goes next to the long's, under `route-audios/<route>/stops/<revision>/`, never under `audio/`,
  * `master_audio/` or `short_audio/`: the orphan sweep (`core.find_orphan_audio_paths`) removes what those keep and this
@@ -48,18 +49,30 @@ export function stopRefOf(value: unknown): StopRef | null {
 /**
  * The object of a stop's audio in `travel-app-audios`. The path carries the version, so a newer approved version never
  * overwrites the file the version on the air plays; the creator's text on a POI stop has its own name (#1495), so it
- * never shares a file with an annotation; the short ends in `-short` beside its long.
+ * never shares a file with an annotation.
  */
-export function stopAudioPath(
+export function stopAudioPath(routeId: string, revisionId: string, stop: StopRef, language: string, gender: string): string {
+  return `${stopAudioStem(routeId, revisionId, stop, language, gender)}.mp3`;
+}
+
+/**
+ * The object of a stop's short, beside its long, with a name of its own per production (`token`, a fresh uuid): two
+ * productions at the same time never write the same file, so the row never names an audio of the other one's text.
+ */
+export function stopShortAudioPath(
   routeId: string,
   revisionId: string,
   stop: StopRef,
   language: string,
   gender: string,
-  variant: 'full' | 'short' = 'full',
+  token: string,
 ): string {
+  return `${stopAudioStem(routeId, revisionId, stop, language, gender)}-short-${token}.mp3`;
+}
+
+function stopAudioStem(routeId: string, revisionId: string, stop: StopRef, language: string, gender: string): string {
   const name = stop.kind === 'poi' ? `poi-${stop.ref}` : stop.ref;
-  return `route-audios/${routeId}/stops/${revisionId}/${name}-${language}-${gender}${variant === 'short' ? '-short' : ''}.mp3`;
+  return `route-audios/${routeId}/stops/${revisionId}/${name}-${language}-${gender}`;
 }
 
 export interface StopRow {
@@ -70,9 +83,10 @@ export interface StopRow {
   status: string | null;
   short_description: string | null;
   short_audio_url: string | null;
+  updated_at?: string | null;
 }
 
-const STOP_COLUMNS = 'id, title, description, audio_url, status, short_description, short_audio_url';
+const STOP_COLUMNS = 'id, title, description, audio_url, status, short_description, short_audio_url, updated_at';
 
 export interface CreatorStopDeps {
   // deno-lint-ignore no-explicit-any
@@ -100,6 +114,20 @@ export async function readStopRow(
 /** Is the long of this row there to be played: ready, voiced, with a text? */
 export const fullIsReady = (row: StopRow | null): row is StopRow =>
   !!row && row.status === 'ready' && !!row.audio_url && !!stopNarration(row);
+
+/**
+ * How long a stop stored `failed` is not produced again by the stop mode (#1522, security review). Producing it means
+ * the route mode of the whole route; inside this window the request answers `stop_not_produced`, after it the next
+ * request tries once more (a supplier that was down comes back). Technical, not a business number.
+ */
+export const STOP_FAILURE_RETRY_AFTER_MS = 60 * 60 * 1000;
+
+/** Was this row stored `failed` inside the retry window? A row without a readable date is not (it is tried again). */
+export function failedRecently(row: StopRow | null, now: number): boolean {
+  if (row?.status !== 'failed' || !row.updated_at) return false;
+  const at = Date.parse(row.updated_at);
+  return Number.isFinite(at) && now - at < STOP_FAILURE_RETRY_AFTER_MS;
+}
 
 const unavailable = (reason: string) => new GenerationFailure(GenerationFailureCode.CONTENT_UNAVAILABLE, reason);
 
@@ -206,9 +234,9 @@ export async function serveOrProduceCreatorShort(deps: CreatorStopDeps, req: Cre
     spoken = await speak(text);
   }
 
-  const path = stopAudioPath(req.routeId, req.revisionId, req.stop, req.language, req.gender, 'short');
+  const path = stopShortAudioPath(req.routeId, req.revisionId, req.stop, req.language, req.gender, crypto.randomUUID());
   const bucket = deps.admin.storage.from('travel-app-audios');
-  const { error: uploadError } = await bucket.upload(path, spoken.audio, { contentType: 'audio/mpeg', upsert: true });
+  const { error: uploadError } = await bucket.upload(path, spoken.audio, { contentType: 'audio/mpeg', upsert: false });
   if (uploadError) {
     console.error(`${log} upload failed: ${uploadError.message}`);
     throw new GenerationFailure(GenerationFailureCode.AUDIO_SYNTHESIS_FAILED, 'storage_upload_failed');
@@ -224,6 +252,11 @@ export async function serveOrProduceCreatorShort(deps: CreatorStopDeps, req: Cre
   }).eq('id', row.id);
   const { data, error } = await (row.description === null ? update.is('description', null) : update.eq('description', row.description))
     .select('id');
+  if (error || !data?.length) {
+    // No row names this file: it goes now, since nothing sweeps `route-audios/`. A removal that fails is only logged.
+    const { error: removeError } = await bucket.remove([path]);
+    if (removeError) console.warn(`${log} unpublished short not removed: ${removeError.message}`);
+  }
   if (error) throw new GenerationFailure(GenerationFailureCode.DESCRIPTION_WRITE_FAILED, error.code ?? 'short_write_failed');
   if (!data?.length) throw new GenerationFailure(GenerationFailureCode.GENERATION_LOCKED, 'source_changed');
   console.log(`${log} published (${spoken.seconds?.toFixed(1)} s, ${text.length} chars)`);

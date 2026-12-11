@@ -17,7 +17,14 @@ import {
   stopVariantOf,
 } from '../_shared/short-narration.ts';
 import { creatorStopPosition, stopTexts } from '../_shared/route-moderation.ts';
-import { stopAudioPath, stopRefOf } from '../generate-translated-audio/creator-stop-short.ts';
+import {
+  failedRecently,
+  STOP_FAILURE_RETRY_AFTER_MS,
+  stopAudioPath,
+  stopRefOf,
+  stopShortAudioPath,
+} from '../generate-translated-audio/creator-stop-short.ts';
+import { RATE_LIMIT_CONFIG } from '../_shared/rate-limiter.ts';
 
 // ── Pure decisions ──────────────────────────────────────────────────────────────────────────────
 
@@ -140,9 +147,24 @@ Deno.test('#1522: the stop of a request is a kind and a uuid, nothing else', () 
 Deno.test('#1522 contract Parte 38: the short of a stop lives beside its long under route-audios, never under a swept folder', () => {
   const stop = { kind: 'poi' as const, ref: 'p1' };
   assertEquals(stopAudioPath('r', 'v', stop, 'en', 'male'), 'route-audios/r/stops/v/poi-p1-en-male.mp3');
-  const short = stopAudioPath('r', 'v', stop, 'en', 'male', 'short');
-  assertEquals(short, 'route-audios/r/stops/v/poi-p1-en-male-short.mp3');
+  const short = stopShortAudioPath('r', 'v', stop, 'en', 'male', 'tk');
+  assertEquals(short, 'route-audios/r/stops/v/poi-p1-en-male-short-tk.mp3');
   for (const swept of ['short_audio/', 'master_audio/', '/audio/']) assert(!short.includes(swept));
+});
+
+Deno.test('#1522 security review: a stop stored failed is not produced again inside the retry window; outside it, or without a date, it is', () => {
+  const now = Date.parse('2026-12-10T12:00:00Z');
+  const failed = (updatedAt: string | null) => ({
+    id: 'r', title: null, description: null, audio_url: null, status: 'failed', short_description: null,
+    short_audio_url: null, updated_at: updatedAt,
+  });
+  assertEquals(failedRecently(failed(new Date(now - 1000).toISOString()), now), true);
+  assertEquals(failedRecently(failed(new Date(now - STOP_FAILURE_RETRY_AFTER_MS + 1000).toISOString()), now), true);
+  assertEquals(failedRecently(failed(new Date(now - STOP_FAILURE_RETRY_AFTER_MS).toISOString()), now), false);
+  assertEquals(failedRecently(failed(null), now), false);
+  assertEquals(failedRecently(failed('not a date'), now), false);
+  assertEquals(failedRecently({ ...failed(new Date(now).toISOString()), status: 'ready' }, now), false);
+  assertEquals(failedRecently(null, now), false);
 });
 
 // ── The stop mode of generate-translated-audio ──────────────────────────────────────────────────
@@ -177,8 +199,23 @@ interface StopWorld {
 
 let slotCalls = 0;
 
+let uploads: { path: string; options: Record<string, unknown> }[] = [];
+let removed: string[] = [];
+
 function arrange(world: StopWorld = {}) {
   slotCalls = 0;
+  uploads = [];
+  removed = [];
+  scenario.storage = {
+    upload: (_bucket, args) => {
+      uploads.push({ path: args[0] as string, options: args[2] as Record<string, unknown> });
+      return { data: { path: args[0] }, error: null };
+    },
+    remove: (_bucket, args) => {
+      removed.push(...(args[0] as string[]));
+      return { data: [], error: null };
+    },
+  };
   scenario.user = PERMANENT;
   scenario.entitlement = { data: [{ state: world.state ?? 'free' }], error: null };
   scenario.tableErrors = {};
@@ -271,7 +308,10 @@ Deno.test('BR-ROTA-009 item 7.g.iii, BR-CONTEUDO-011 item 10: the 3rd stop gets 
   const { data } = await response.json();
   assertEquals(data.variant, 'short');
   assertEquals(data.description, SHORT_TEXT);
-  assertEquals(data.audio_url, `http://supabase.test/storage/v1/object/public/travel-app-audios/route-audios/${ROUTE_ID}/stops/${LIVE_REVISION}/${A2}-pt-br-female-short.mp3`);
+  const shortPath = new RegExp(`^route-audios/${ROUTE_ID}/stops/${LIVE_REVISION}/${A2}-pt-br-female-short-[0-9a-f-]{36}\\.mp3$`);
+  assertEquals(uploads.length, 1);
+  assert(shortPath.test(uploads[0].path), uploads[0].path);
+  assertEquals(data.audio_url, `http://supabase.test/storage/v1/object/public/travel-app-audios/${uploads[0].path}`);
   const writes = stopWrites();
   assertEquals(writes.length, 1);
   const values = writes[0].values as Record<string, unknown>;
@@ -403,4 +443,92 @@ Deno.test('BR-CONTEUDO-011 item 8: a long that changed while the creator short w
   assertEquals(response.status, 409);
   const update = scenario.calls.filter((c) => c === 'from:custom_route_stop_descriptions').length;
   assert(update >= 2, 'the write was tried and matched no row');
+  assertEquals(removed, uploads.map((u) => u.path), 'the file no row names is removed (nothing sweeps route-audios/)');
+});
+
+Deno.test('#1522 security review: two productions of the same creator short upload two files, never one over the other', async () => {
+  const paths: string[] = [];
+  for (let i = 0; i < 2; i++) {
+    arrange({ rows: { [A2]: readyRow(A2) } });
+    suppliers();
+    const { data } = await (await handler(stopRequest({ kind: 'annotation', ref: A2 }))).json();
+    assertEquals(data.variant, 'short');
+    assertEquals(uploads.length, 1);
+    assertEquals(uploads[0].options.upsert, false, 'a fresh name is never written over');
+    assert(data.audio_url.endsWith(uploads[0].path), 'the row names the file this production uploaded');
+    paths.push(uploads[0].path);
+  }
+  assert(paths[0] !== paths[1], `the same file: ${paths[0]}`);
+});
+
+// ── Security review of #1522: the per-request limit and a stop that failed ──────────────────────
+
+const LIMIT = RATE_LIMIT_CONFIG['generate-translated-audio'].maxRequests;
+
+/** A stop request from a fixed address: the token is not a JWT, so the limiter keys on the IP. */
+function stopRequestFrom(ip: string, stop: { kind: string; ref: string }) {
+  const base = stopRequest(stop);
+  const headers = new Headers(base.headers);
+  headers.set('x-forwarded-for', ip);
+  return new Request(base, { headers });
+}
+
+Deno.test('BR-ROTA-009 item 7.g.ii: whoever pays hears every stop of a long route; serving what exists never meets the per-request limit', async () => {
+  arrange({ state: 'unlimited', rows: { [A1]: readyRow(A1), [P1]: readyRow(P1), [A2]: readyRow(A2), [P2]: readyRow(P2) } });
+  suppliers();
+  const statuses: number[] = [];
+  for (let i = 0; i < LIMIT * 3; i++) {
+    const stop = [{ kind: 'annotation', ref: A1 }, { kind: 'poi', ref: P1 }, { kind: 'annotation', ref: A2 }][i % 3];
+    const response = await handler(stopRequestFrom('192.0.2.140', stop));
+    statuses.push(response.status);
+    await response.body?.cancel();
+  }
+  assertEquals(statuses.filter((s) => s !== 200), [], `refused while serving: ${statuses}`);
+  assertEquals([slotCalls, paidCalls()], [0, 0]);
+
+  // The serves did not count: the next request that produces still passes the limit and takes its slot.
+  arrange({ state: 'unlimited' });
+  suppliers();
+  const producing = await handler(stopRequestFrom('192.0.2.140', { kind: 'annotation', ref: A2 }));
+  await producing.body?.cancel();
+  assert(producing.status !== 429, 'the first production after the serves was refused by the limit');
+  assertEquals(slotCalls, 1);
+});
+
+Deno.test('#1112, #1522: a stop request that produces counts toward the per-request limit, and the refused one takes no slot and pays nothing', async () => {
+  const statuses: number[] = [];
+  let slotsBeforeLast = 0;
+  for (let i = 0; i <= LIMIT; i++) {
+    arrange({ state: 'unlimited' });
+    suppliers();
+    const response = await handler(stopRequestFrom('192.0.2.141', { kind: 'annotation', ref: A2 }));
+    statuses.push(response.status);
+    await response.body?.cancel();
+    if (i < LIMIT) slotsBeforeLast += slotCalls;
+  }
+  assertEquals(statuses.slice(0, LIMIT).filter((s) => s === 429), [], `refused inside the limit: ${statuses}`);
+  assertEquals(slotsBeforeLast, LIMIT, 'each production took one slot');
+  assertEquals(statuses[LIMIT], 429);
+  assertEquals([slotCalls, paidCalls()], [0, 0], 'the refused request took no slot and paid nothing');
+});
+
+Deno.test('#1522 security review: a stop stored failed a moment ago answers stop_not_produced without producing the route again', async () => {
+  const failedRow = (updatedAt: string) => ({
+    id: `row-${A2}`, title: 'Praia do Forno', description: null, audio_url: null, status: 'failed',
+    short_description: null, short_audio_url: null, updated_at: updatedAt,
+  });
+  arrange({ state: 'unlimited', rows: { [A2]: failedRow(new Date(Date.now() - 60_000).toISOString()) } });
+  suppliers();
+  const response = await handler(stopRequest({ kind: 'annotation', ref: A2 }));
+  assertEquals(response.status, 404);
+  assertEquals((await response.json()).reason, 'stop_not_produced');
+  assertEquals([slotCalls, paidCalls(), stopWrites().length], [0, 0, 0]);
+
+  // Past the window the stop is produced once more.
+  arrange({ state: 'unlimited', rows: { [A2]: failedRow(new Date(Date.now() - STOP_FAILURE_RETRY_AFTER_MS - 60_000).toISOString()) } });
+  suppliers();
+  const retried = await handler(stopRequest({ kind: 'annotation', ref: A2 }));
+  await retried.body?.cancel();
+  assertEquals(slotCalls, 1);
+  assert(paidCalls() > 0, 'the route mode ran again');
 });
