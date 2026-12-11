@@ -123,6 +123,8 @@ function arrange(world: World = {}) {
       if (chain.includes('upsert')) return { id: 'short-new', ...(lastWrite('upsert') ?? {}) };
       if (chain.includes('update')) return [{ id: 'short-new' }];
       if (chain.includes('delete')) return null;
+      // #1527: the place short is read one row at a time, for the language and voice asked.
+      if (chain.includes('maybeSingle')) return (world.shorts ?? [])[0] ?? null;
       return world.shorts ?? [];
     },
     attraction_descriptions: (chain: string[]) => {
@@ -931,7 +933,7 @@ Deno.test('BR-MONETIZACAO-092 9.a and 9.d (#1527): a place plays its story with 
 
 const PLACE = { id: POI_ID, name: 'Bar do Zé', partner_client_id: 'c1', entity_kind: 'place' };
 const PLACE_ON = { free_short_audio: true, poi_audience: false, free_short_place: true };
-const PLACE_SHORT = { id: 'ps', language: 'pt-br', gender: 'male', name: 'Bar do Zé', description_text: 'Bar do Zé: o pastel nasceu aqui.', audio_url: 'http://a/place-short.mp3' };
+const PLACE_SHORT = { id: 'ps', language: 'pt-br', gender: 'male', name: 'Bar do Zé', description_text: 'Bar do Zé: o pastel nasceu aqui.', audio_url: 'http://a/place-short.mp3', source_archive_id: 'arch-1' };
 const NAME_LONG = { ...LONG_PT, description: 'Bar do Zé.', audio_url: 'http://a/name.mp3', updated_at: '2020-01-01T00:00:00Z', facts_pack_json: [] };
 
 function standing(row: Record<string, unknown> | null | 'error') {

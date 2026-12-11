@@ -21,7 +21,7 @@ import {
 } from "../_shared/short-narration.ts";
 import {
     type ProductionGuard,
-    servePlaceShort,
+    serveOrProducePlaceShort,
     serveOrProduceName,
     serveOrProduceShort,
     type ShortDeps,
@@ -1739,11 +1739,21 @@ serve(async (req) => {
          */
         const placeShortOrName = async (
             poiId: string,
+            poiData: any,
             item: { language: string; gender: "male" | "female"; withVoice: boolean },
             withVoice: boolean,
         ): Promise<Record<string, unknown> | null> => {
-            const short = await servePlaceShort(shortDeps, { poiId, language: item.language, gender: item.gender, withVoice });
-            if (short) return { ...short };
+            try {
+                const short = await serveOrProducePlaceShort(shortDeps, {
+                    poiId, language: item.language, gender: item.gender, withVoice,
+                    poiName: typeof poiData?.name === "string" ? poiData.name : "", guard: onceGuard(guard),
+                });
+                if (short) return { ...short };
+            } catch (e) {
+                const failure = asGenerationFailure(e);
+                if (!failure) throw e;
+                console.log(`[Gen-Desc::${poiId}] the place short did not come (${failure.code}, ${failure.reason ?? "no reason"})`);
+            }
             console.log(`[Gen-Desc::${poiId}] place without its short in ${item.language}: the name (BR-B2B-019 item 9)`);
             return null;
         };
@@ -1801,7 +1811,7 @@ serve(async (req) => {
                 // the database keeps for it now, so both are served as the long that exists.
                 const placeStory = await placeStoryFor(poiData);
                 if (placeStory === "short") {
-                    const short = await placeShortOrName(poiId, item, withVoice);
+                    const short = await placeShortOrName(poiId, poiData, item, withVoice);
                     if (short) return short;
                 }
                 if (decision.variant === "full" || placeStory !== null) {
@@ -1837,7 +1847,7 @@ serve(async (req) => {
             }
             // #1527, BR-MONETIZACAO-092 9.d: the short of a place whose plan ended is the same for the paid account.
             if ((await placeStoryFor(poiData)) === "short") {
-                const short = await placeShortOrName(poiId, item, item.withVoice);
+                const short = await placeShortOrName(poiId, poiData, item, item.withVoice);
                 if (short) return short;
             }
             const res = await processPOIItem(

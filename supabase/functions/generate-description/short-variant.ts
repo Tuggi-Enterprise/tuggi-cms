@@ -65,6 +65,9 @@ export interface ShortRequest {
     fromLongOnly?: boolean;
 }
 
+/** What voicing a short needs to know of its request: whose, in which language and voice, and who pays. */
+type VoiceTarget = Pick<ShortRequest, "poiId" | "language" | "gender" | "guard">;
+
 export interface NameAnswer {
     poi_id: string;
     variant: typeof NAME_VARIANT;
@@ -191,24 +194,8 @@ const hit = (poiId: string, row: ShortRow): ShortAnswer => ({
     status: "hit",
 });
 
-/**
- * #1527, BR-MONETIZACAO-092 item 9.d, BR-B2B-019 item 9: the short of a place whose plan ended is served and never
- * produced here, because its source is the last approved story, which the database replaced by the name at the end of
- * the plan. `null` when there is none in this language and voice (or it has no audio and the voice is asked): every
- * tier then hears the name. The hash check of the POI's short does not apply: the long moved to the name on purpose.
- */
-export async function servePlaceShort(
-    deps: ShortDeps,
-    req: { poiId: string; language: string; gender: string; withVoice: boolean },
-): Promise<ShortAnswer | null> {
-    const mine = (await readShorts(deps, req.poiId)).find((s) => s.language === req.language && s.gender === req.gender);
-    if (!mine || (req.withVoice && !mine.audio_url)) return null;
-    console.log(`[Gen-Desc::${req.poiId}][short] place short served (BR-MONETIZACAO-092 9.d)`);
-    return hit(req.poiId, mine);
-}
-
 /** Voices a text and measures it. Throws `audio_synthesis_failed` when Google does not answer. */
-async function speak(deps: ShortDeps, text: string, req: ShortRequest): Promise<{ audio: ArrayBuffer; seconds: number | null }> {
+async function speak(deps: ShortDeps, text: string, req: VoiceTarget): Promise<{ audio: ArrayBuffer; seconds: number | null }> {
     req.guard?.paying();
     try {
         const audio = await generateAudioWithTTS(text, req.language, req.gender, deps.ttsKey);
@@ -220,7 +207,7 @@ async function speak(deps: ShortDeps, text: string, req: ShortRequest): Promise<
 }
 
 
-async function upload(deps: ShortDeps, req: ShortRequest, audio: ArrayBuffer): Promise<string> {
+async function upload(deps: ShortDeps, req: VoiceTarget, audio: ArrayBuffer): Promise<string> {
     const path = shortAudioPath(req.poiId, req.language, req.gender);
     const bucket = deps.admin.storage.from("travel-app-audios");
     const { error } = await bucket.upload(path, audio, { contentType: "audio/mpeg", upsert: true });
@@ -246,7 +233,7 @@ async function releaseLock(deps: ShortDeps, rowId: string, lockId: string) {
 }
 
 /** Step 1 without a voice: only the TTS, under the row's lock. */
-async function voiceStoredShort(deps: ShortDeps, req: ShortRequest, row: ShortRow, log: string): Promise<ShortAnswer> {
+async function voiceStoredShort(deps: ShortDeps, req: VoiceTarget, row: ShortRow, log: string): Promise<ShortAnswer> {
     await req.guard?.claim();
     const lockId = crypto.randomUUID();
     const stale = new Date(Date.now() - LOCK_MS).toISOString();
@@ -603,4 +590,260 @@ export async function serveOrProduceName(deps: ShortDeps, req: NameRequest): Pro
     }
     console.log(`${log} the name audio produced (${req.reason})`);
     return answer(name, publicUrl, "generated");
+}
+
+// ── #1527: the short of a place whose plan ended ─────────────────────────────────────────────────────────────────────
+
+/**
+ * #1527, BR-MONETIZACAO-092 item 9.d, BR-B2B-019 item 9, BR-CONTEUDO-011 items 10.c and 10.e: the short of the last
+ * approved story of a place whose paid right ended, the same for every tier. Contract: banco-para-cms Parte 40.
+ *
+ * Its source is the frozen copy of that story kept by `partner.place_suspend_paid_content` at the end of the plan, read
+ * through `partner.place_short_source(p_attraction_id)` (service role only), and never the long row, which the database
+ * turned into the name. The row in `core.attraction_free_descriptions` carries `source_archive_id`, and only a row with
+ * it is the place's short: any other row there for the language and voice is replaced. The #1377 hash check does not
+ * apply, and the database deletes the row when the archive is restored (the place pays again).
+ *
+ * The lock is taken by writing the row with `PLACE_SHORT_LOCK_TEXT` before the slot and before any paid call, so a
+ * language or voice the table refuses costs nothing, and two requests never pay for the same short.
+ *
+ * `null` answers "no short here, every tier hears the name": nothing to shorten, another request writing it, or the
+ * database without the migration `20261210231000` (logged with its SQLSTATE). A failure of the writing throws
+ * `GenerationFailure`, and the caller falls to the name too.
+ */
+export interface PlaceShortRequest {
+    poiId: string;
+    language: string;
+    gender: "male" | "female";
+    withVoice: boolean;
+    /** `core.attractions.name`: what the short opens with when no long names the place in the language. */
+    poiName: string;
+    guard?: ProductionGuard;
+}
+
+/** The text of a place short whose writer holds the lock. Never served. */
+export const PLACE_SHORT_LOCK_TEXT = "[PROCESSING]";
+const PLACE_SHORT_KIND = "short_from_archive";
+
+/**
+ * An object of `20261210231000` the database does not have yet: a column (`42703`, PostgREST `PGRST204`) or a function
+ * (`42883`, PostgREST `PGRST202`). Until the operator applies it, the place has no short.
+ */
+const NOT_MIGRATED = new Set(["42703", "42883", "PGRST202", "PGRST204"]);
+
+interface PlaceShortRow extends ShortRow {
+    source_archive_id: string | null;
+}
+
+export interface PlaceShortSource {
+    archive_id: string;
+    language: string;
+    gender: string;
+    description: string;
+}
+
+/** Can this row be served as the place's short, for a request that does or does not need its voice? */
+export function placeShortServable(row: { source_archive_id?: unknown; description_text?: unknown; audio_url?: unknown } | null, withVoice: boolean): boolean {
+    return !!row && typeof row.source_archive_id === "string" && !!row.source_archive_id &&
+        typeof row.description_text === "string" && row.description_text !== PLACE_SHORT_LOCK_TEXT &&
+        (!withVoice || (typeof row.audio_url === "string" && !!row.audio_url));
+}
+
+/**
+ * The story row the short is written from: the same language and voice, then the language in any voice, then the
+ * `pt-br` male, then any `pt-br`, then the first (the contract: adapted, not translated word for word).
+ */
+export function pickPlaceShortSource(rows: PlaceShortSource[], language: string, gender: string): PlaceShortSource | null {
+    return rows.find((r) => r.language === language && r.gender === gender) ??
+        rows.find((r) => r.language === language) ??
+        rows.find((r) => r.language === "pt-br" && r.gender === "male") ??
+        rows.find((r) => r.language === "pt-br") ??
+        rows[0] ??
+        null;
+}
+
+const notMigrated = (log: string, what: string, code: string): null => {
+    console.warn(`${log} place short unavailable: ${what} missing (sqlstate ${code}), the name plays (BR-B2B-019 item 9)`);
+    return null;
+};
+
+/** The row of the place for the language and voice, `null` when none, `undefined` before the migration. */
+async function readPlaceShortRow(deps: ShortDeps, req: PlaceShortRequest, log: string): Promise<PlaceShortRow | null | undefined> {
+    const { data, error } = await deps.admin.schema("core").from("attraction_free_descriptions")
+        .select(`${SHORT_COLUMNS}, source_archive_id`)
+        .eq("attraction_id", req.poiId).eq("language", req.language).eq("gender", req.gender).maybeSingle();
+    if (error && NOT_MIGRATED.has(error.code)) {
+        notMigrated(log, "attraction_free_descriptions.source_archive_id", error.code);
+        return undefined;
+    }
+    if (error) throw new Error(`short_read_failed: ${error.code ?? "unknown"}`);
+    return (data as PlaceShortRow | null) ?? null;
+}
+
+/** The story rows of the open archive of the end of the plan; `null` before the migration. Throws on a read error. */
+async function readPlaceShortSources(deps: ShortDeps, poiId: string, log: string): Promise<PlaceShortSource[] | null> {
+    const { data, error } = await deps.admin.schema("partner").rpc("place_short_source", { p_attraction_id: poiId });
+    if (error && NOT_MIGRATED.has(error.code)) return notMigrated(log, "partner.place_short_source", error.code);
+    if (error) throw new Error(`place_short_source_failed: ${error.code ?? "unknown"}`);
+    const rows = Array.isArray(data) ? data : [];
+    return rows.filter((r): r is PlaceShortSource =>
+        !!r && typeof r.archive_id === "string" && typeof r.language === "string" && typeof r.gender === "string" &&
+        typeof r.description === "string" && r.description.trim() !== ""
+    );
+}
+
+/**
+ * Takes the lock of the place short for this language and voice, writing the row it will fill: over the row that is
+ * there (whatever its source, when no live lock holds it) or as a new row. Returns the row id, or `null` when another
+ * request holds it. Nothing is claimed or paid before this.
+ */
+async function lockPlaceShort(
+    deps: ShortDeps,
+    req: PlaceShortRequest,
+    row: PlaceShortRow | null,
+    archiveId: string,
+    lockId: string,
+): Promise<string | null> {
+    const locked = {
+        name: null,
+        description_text: PLACE_SHORT_LOCK_TEXT,
+        audio_url: null,
+        source_archive_id: archiveId,
+        source_description_id: null,
+        source_free_description_id: null,
+        generation_meta: { kind: PLACE_SHORT_KIND },
+        generating_since: new Date().toISOString(),
+        generating_by: lockId,
+    };
+    const table = deps.admin.schema("core").from("attraction_free_descriptions");
+    if (row) {
+        const stale = new Date(Date.now() - LOCK_MS).toISOString();
+        const { data, error } = await table.update(locked).eq("id", row.id)
+            .or(`generating_since.is.null,generating_since.lt.${stale}`).select("id");
+        if (error) throw new GenerationFailure(GenerationFailureCode.DESCRIPTION_WRITE_FAILED, error.code ?? "place_short_lock_failed");
+        return data?.length ? row.id : null;
+    }
+    const { data, error } = await table
+        .insert({ attraction_id: req.poiId, language: req.language, gender: req.gender, ...locked })
+        .select("id").single();
+    if (error?.code === "23505") return null;
+    if (error || !data?.id) {
+        throw new GenerationFailure(GenerationFailureCode.DESCRIPTION_WRITE_FAILED, error?.code ?? "place_short_lock_failed");
+    }
+    return data.id as string;
+}
+
+/** Writes the finished short over the locked row and frees the lock. 0 rows: the row was deleted (the plan came back). */
+async function finishPlaceShort(
+    deps: ShortDeps,
+    rowId: string,
+    lockId: string,
+    fields: { name: string; description_text: string; audio_url: string | null; generation_meta: Record<string, unknown> },
+): Promise<void> {
+    const { data, error } = await deps.admin.schema("core").from("attraction_free_descriptions")
+        .update({ ...fields, generating_since: null, generating_by: null })
+        .eq("id", rowId).eq("generating_by", lockId).select("id");
+    if (error) throw new GenerationFailure(GenerationFailureCode.DESCRIPTION_WRITE_FAILED, error.code ?? "place_short_write_failed");
+    if (!data?.length) throw new GenerationFailure(GenerationFailureCode.GENERATION_LOCKED, "short_replaced");
+}
+
+/** A writing that failed leaves no locked row behind: the lock text is never served, and the next request writes again. */
+async function dropPlaceShortLock(deps: ShortDeps, rowId: string, lockId: string, log: string): Promise<void> {
+    const { error } = await deps.admin.schema("core").from("attraction_free_descriptions")
+        .delete().eq("id", rowId).eq("generating_by", lockId);
+    if (error) console.error(`${log} the locked place short was not removed (${error.code ?? "unknown"})`);
+}
+
+export async function serveOrProducePlaceShort(deps: ShortDeps, req: PlaceShortRequest): Promise<ShortAnswer | null> {
+    const log = `[Gen-Desc::${req.poiId}][place short]`;
+    const row = await readPlaceShortRow(deps, req, log);
+    if (row === undefined) return null;
+    if (row && placeShortServable(row, req.withVoice)) {
+        console.log(`${log} served (BR-MONETIZACAO-092 9.d)`);
+        return hit(req.poiId, row);
+    }
+    if (row && lockIsLive(row)) {
+        console.log(`${log} another request is writing it: the name now`);
+        return null;
+    }
+    // A text kept without its voice (asked from the sheet) only needs the voice.
+    if (row && req.withVoice && placeShortServable(row, false)) return await voiceStoredShort(deps, req, row, log);
+
+    const sources = await readPlaceShortSources(deps, req.poiId, log);
+    if (!sources) return null;
+    const source = pickPlaceShortSource(sources, req.language, req.gender);
+    if (!source) {
+        console.log(`${log} the archive holds no story to shorten: the name (BR-B2B-019 item 9)`);
+        return null;
+    }
+
+    const lockId = crypto.randomUUID();
+    const rowId = await lockPlaceShort(deps, req, row, source.archive_id, lockId);
+    if (!rowId) {
+        console.log(`${log} another request took the lock: the name now`);
+        return null;
+    }
+    try {
+        // From here this request produces: one slot of the account's day (BR-CONTEUDO-010), before the first paid call.
+        await req.guard?.claim();
+        const known = (await readLongs(deps, req.poiId)).find((l) => l.language === req.language)?.name?.trim() || null;
+        let name = known;
+        if (!name && req.language !== "pt-br" && req.poiName) {
+            try {
+                req.guard?.paying();
+                name = (await translatePoiNameWithUsage(req.poiName, req.language, deps.geminiKey)).text?.trim() || null;
+            } catch (e) {
+                console.warn(`${log} name translation skipped: ${e instanceof Error ? e.message : String(e)}`);
+            }
+        }
+        const opener = name ?? req.poiName;
+        const meta: Record<string, unknown> = { kind: PLACE_SHORT_KIND, origin: "guide", source_language: source.language };
+        let rewritesLeft = 1;
+        let maxChars = shortMaxChars(req.language);
+        // BR-CONTEUDO-011 item 7.b: the name first; one rewrite in all, shared with 7.a below.
+        const write = async (): Promise<string> => {
+            for (;;) {
+                req.guard?.paying();
+                let composed;
+                try {
+                    composed = await composeShortNarration(
+                        opener, req.language, deps.geminiKey, { narration: source.description, language: source.language }, maxChars,
+                    );
+                } catch (e) {
+                    if (e instanceof ComposeFailure) throw unavailable("compose_failed");
+                    throw e;
+                }
+                meta.prompt_version = SHORT_PROMPT_VERSION;
+                meta.compose_model = composed.model;
+                meta.served_by = { compose: composed.modelVersion, via: composed.via };
+                meta.compose_usage = composed.usage;
+                if (opensWithName(composed.description, [opener, req.poiName])) return composed.description;
+                console.warn(`${log} the short does not open with the name of the place (BR-CONTEUDO-011 item 7.b)`);
+                if (rewritesLeft-- <= 0) throw unavailable("short_rejected");
+            }
+        };
+        let text = await write();
+        if (!req.withVoice) {
+            await finishPlaceShort(deps, rowId, lockId, { name: opener, description_text: text, audio_url: null, generation_meta: meta });
+            console.log(`${log} text written, no voice`);
+            return { poi_id: req.poiId, variant: "short", description: text, audio_url: null, name: opener, status: "generated" };
+        }
+        let spoken = await speak(deps, text, req);
+        while (speaksPastCeiling(spoken.seconds)) {
+            console.warn(`${log} the short speaks ${spoken.seconds?.toFixed(1)} s, over ${SHORT_AUDIO_SECONDS.ceiling} s (BR-CONTEUDO-011 item 7.a)`);
+            if (rewritesLeft-- <= 0) throw unavailable("short_too_long");
+            maxChars = Math.floor(maxChars * SHORT_REWRITE_SHARE);
+            text = await write();
+            meta.rewritten = true;
+            spoken = await speak(deps, text, req);
+        }
+        const audioUrl = await upload(deps, req, spoken.audio);
+        meta.audio_seconds = spoken.seconds;
+        await finishPlaceShort(deps, rowId, lockId, { name: opener, description_text: text, audio_url: audioUrl, generation_meta: meta });
+        console.log(`${log} published (${spoken.seconds?.toFixed(1)} s, ${text.length} chars, BR-MONETIZACAO-092 9.d)`);
+        return { poi_id: req.poiId, variant: "short", description: text, audio_url: audioUrl, name: opener, status: "generated" };
+    } catch (e) {
+        await dropPlaceShortLock(deps, rowId, lockId, log);
+        throw e;
+    }
 }
