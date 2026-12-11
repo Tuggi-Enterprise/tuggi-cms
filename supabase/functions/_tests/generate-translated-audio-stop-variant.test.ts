@@ -561,3 +561,41 @@ Deno.test('#1522 security review: a stop stored failed a moment ago answers stop
   assertEquals(slotCalls, 1);
   assert(paidCalls() > 0, 'the route mode ran again');
 });
+
+// ── #1527: the place by its plan in force, with the places' switch on ───────────────────────────
+
+const PLACES_ON = { free_short_audio: true, poi_audience: false, free_short_creator: true, free_short_place: true, creator_route_full_stops: 2 };
+
+function placeStanding(planInForce: boolean) {
+  scenario.rpcs.place_free_short_standing = () => ({
+    data: [{ plan_in_force: planInForce, had_experience: true, short_terms_accepted: false }],
+    error: null,
+  });
+}
+
+Deno.test('BR-ROTA-009 item 7.g.iv (#1527): after the sample, a place whose plan ended gets the creator\'s short, not its own story', async () => {
+  arrange({ config: PLACES_ON, poi: { approved: true, is_active: true, partner_client_id: 'c1', entity_kind: 'place' }, rows: { [P2]: readyRow(P2, { short_description: SHORT_TEXT, short_audio_url: 'http://a/p2-short.mp3' }) } });
+  placeStanding(false);
+  suppliers();
+  const { data } = await (await handler(stopRequest({ kind: 'poi', ref: P2 }))).json();
+  assertEquals([data.variant, data.reason], ['short', undefined]);
+  assert(scenario.calls.includes('rpc:place_free_short_standing'));
+});
+
+Deno.test('BR-ROTA-009 item 7.g.iv (#1527): after the sample, a place with its plan in force plays its own story', async () => {
+  arrange({ config: PLACES_ON, poi: { approved: true, is_active: true, partner_client_id: 'c1', entity_kind: 'place' }, rows: { [P2]: readyRow(P2) } });
+  placeStanding(true);
+  suppliers();
+  const { data } = await (await handler(stopRequest({ kind: 'poi', ref: P2 }))).json();
+  assertEquals([data.variant, data.reason], [null, 'play_poi_narration']);
+  assertEquals(paidCalls(), 0);
+});
+
+Deno.test('#1527: with the places\' switch off the stop mode does not read the plan', async () => {
+  arrange({ poi: { approved: true, is_active: true, partner_client_id: 'c1', entity_kind: 'place' }, rows: { [P2]: readyRow(P2) } });
+  scenario.rpcs.place_free_short_standing = () => ({ data: null, error: { code: '42883' } });
+  suppliers();
+  const { data } = await (await handler(stopRequest({ kind: 'poi', ref: P2 }))).json();
+  assertEquals(data.reason, 'play_poi_narration');
+  assert(!scenario.calls.includes('rpc:place_free_short_standing'));
+});

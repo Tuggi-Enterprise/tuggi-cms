@@ -103,6 +103,26 @@ export function isSingleVersion(poi: VersionFacts | null | undefined): boolean {
  */
 export type ContentKind = 'single' | 'place' | 'creator' | 'tuggi';
 
+/** A place: an establishment, with or without a partner (#1527). */
+export function isPlace(poi: VersionFacts | null | undefined): boolean {
+    return !!poi?.partner_client_id || poi?.entity_kind === 'place';
+}
+
+/**
+ * What every tier gets of a place of the portal, with the places' switch on (#1527):
+ * - plan in force: the story whole (BR-MONETIZACAO-092 9.a);
+ * - plan ended, after the Experiência, with the terms that license it: the short of the last approved story, for
+ *   every tier (9.d, BR-B2B-019 item 9);
+ * - otherwise (a Presença never published, terms not accepted): the name (BR-B2B-016 item 1).
+ * A short that is not there falls to the name too (9.c of BR-B2B-019); the caller does that.
+ */
+export type PlaceStory = 'full' | 'short' | 'name';
+
+export function placeStoryOf(standing: { planInForce: boolean; hadExperience: boolean; shortTermsAccepted: boolean }): PlaceStory {
+    if (standing.planInForce) return 'full';
+    return standing.hadExperience && standing.shortTermsAccepted ? 'short' : 'name';
+}
+
 export function contentKindOf(poi: VersionFacts | null | undefined): ContentKind {
     if (isSingleVersion(poi)) return 'single';
     if (poi?.entity_kind === 'place') return 'place';

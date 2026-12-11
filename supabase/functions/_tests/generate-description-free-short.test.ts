@@ -14,6 +14,7 @@ import {
   freeLanguageOf,
   freeOutcomeOf,
   isSingleVersion,
+  placeStoryOf,
   mp3DurationSeconds,
   opensWithName,
   SHORT_AUDIO_SECONDS,
@@ -42,7 +43,7 @@ function fakeMp3(seconds: number): Uint8Array {
 const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 
 interface World {
-  config?: { free_short_audio: boolean; poi_audience: boolean; free_short_creator?: boolean };
+  config?: { free_short_audio: boolean; poi_audience: boolean; free_short_creator?: boolean; free_short_place?: boolean };
   /** `created_at` of the diary annotation a creator's POI was born of (#1522, BR-CONTEUDO-011 item 10.g). */
   annotationAt?: string | null;
   state?: string;
@@ -858,4 +859,92 @@ Deno.test('BR-MONETIZACAO-092 item 9 (#1522): whoever pays hears the creator\'s 
   const { data } = await response.json();
   assertEquals(data.variant, 'full');
   assertEquals(shortWrites().length, 0);
+});
+
+// ── The place by its plan in force (#1527, BR-MONETIZACAO-092 9.a and 9.d, BR-B2B-019 item 9) ─────
+
+Deno.test('BR-MONETIZACAO-092 9.a and 9.d (#1527): a place plays its story with the plan in force, its short after it with the terms, and its name otherwise', () => {
+  assertEquals(placeStoryOf({ planInForce: true, hadExperience: true, shortTermsAccepted: false }), 'full');
+  assertEquals(placeStoryOf({ planInForce: false, hadExperience: true, shortTermsAccepted: true }), 'short');
+  assertEquals(placeStoryOf({ planInForce: false, hadExperience: true, shortTermsAccepted: false }), 'name', 'terms not accepted (9.b)');
+  assertEquals(placeStoryOf({ planInForce: false, hadExperience: false, shortTermsAccepted: true }), 'name', 'a Presença never published');
+});
+
+const PLACE = { id: POI_ID, name: 'Bar do Zé', partner_client_id: 'c1', entity_kind: 'place' };
+const PLACE_ON = { free_short_audio: true, poi_audience: false, free_short_place: true };
+const PLACE_SHORT = { id: 'ps', language: 'pt-br', gender: 'male', name: 'Bar do Zé', description_text: 'Bar do Zé: o pastel nasceu aqui.', audio_url: 'http://a/place-short.mp3' };
+const NAME_LONG = { ...LONG_PT, description: 'Bar do Zé.', audio_url: 'http://a/name.mp3', updated_at: '2020-01-01T00:00:00Z', facts_pack_json: [] };
+
+function standing(row: Record<string, unknown> | null | 'error') {
+  scenario.rpcs.place_free_short_standing = () =>
+    row === 'error' ? { data: null, error: { code: '42883' } } : { data: row ? [row] : [], error: null };
+}
+
+Deno.test('#1527: with the places\' switch off the plan is not read and the place answers what it answered before', async () => {
+  arrange({ poi: PLACE, shorts: [PLACE_SHORT], longs: [NAME_LONG] });
+  standing('error');
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assertEquals(response.status, 200);
+  assertEquals((await response.json()).data.variant, 'full');
+  assert(!scenario.calls.includes('rpc:place_free_short_standing'), 'the plan was read with the switch off');
+});
+
+Deno.test('BR-MONETIZACAO-092 9.a (#1527): a place with its plan in force plays the story whole for the free account, never its short', async () => {
+  arrange({ config: PLACE_ON, poi: PLACE, shorts: [PLACE_SHORT], longs: [{ ...NAME_LONG, description: LONG_TEXT }] });
+  standing({ plan_in_force: true, had_experience: true, short_terms_accepted: true });
+  suppliers();
+  const { data } = await (await handler(request(FREE_BODY))).json();
+  assertEquals([data.variant, data.audio_url], ['full', 'http://a/name.mp3']);
+  assertEquals([slotCalls, paidCalls()], [0, 0]);
+});
+
+for (const state of ['free', 'metered'] as const) {
+  Deno.test(`BR-MONETIZACAO-092 9.d (#1527): a place whose plan ended, with the terms, plays its short for the ${state} account, nothing paid`, async () => {
+    arrange({ state, config: PLACE_ON, poi: PLACE, shorts: [PLACE_SHORT], longs: [NAME_LONG] });
+    standing({ plan_in_force: false, had_experience: true, short_terms_accepted: true });
+    suppliers();
+    const body = state === 'free' ? FREE_BODY : { poi_id: POI_ID, language: 'pt-br', gender: 'male' };
+    const response = await handler(request(body));
+    assertEquals(response.status, 200);
+    const { data } = await response.json();
+    assertEquals([data.variant, data.audio_url], ['short', 'http://a/place-short.mp3']);
+    assertEquals([slotCalls, paidCalls(), shortWrites().length], [0, 0, 0]);
+  });
+}
+
+Deno.test('BR-B2B-019 item 9.b (#1527): a place whose plan ended without the terms plays its name, and its short is not served', async () => {
+  arrange({ config: PLACE_ON, poi: PLACE, shorts: [PLACE_SHORT], longs: [NAME_LONG] });
+  standing({ plan_in_force: false, had_experience: true, short_terms_accepted: false });
+  suppliers();
+  const { data } = await (await handler(request(FREE_BODY))).json();
+  assertEquals([data.variant, data.audio_url], ['full', 'http://a/name.mp3']);
+  assertEquals(paidCalls(), 0);
+});
+
+Deno.test('BR-B2B-019 item 9.c (#1527): a place whose plan ended with no short in the language plays its name; the short is never written here', async () => {
+  arrange({ config: PLACE_ON, poi: PLACE, shorts: [], longs: [NAME_LONG], facts: { facts_text: FACTS, sources: [] } });
+  standing({ plan_in_force: false, had_experience: true, short_terms_accepted: true });
+  suppliers();
+  const { data } = await (await handler(request(FREE_BODY))).json();
+  assertEquals([data.variant, data.audio_url], ['full', 'http://a/name.mp3']);
+  assertEquals([slotCalls, paidCalls(), shortWrites().length], [0, 0, 0]);
+});
+
+Deno.test('#1527: a plan that cannot be read is an error, never a guess, and nothing is paid', async () => {
+  arrange({ config: PLACE_ON, poi: PLACE, shorts: [PLACE_SHORT], longs: [NAME_LONG] });
+  standing('error');
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  assert(response.status >= 500, `answered ${response.status}`);
+  assertEquals([slotCalls, paidCalls()], [0, 0]);
+});
+
+Deno.test('#1527: a point that is not a place never reads the plan, with the switch on', async () => {
+  arrange({ config: PLACE_ON, facts: { facts_text: FACTS, sources: [] } });
+  standing('error');
+  suppliers();
+  const response = await handler(request(FREE_BODY));
+  await response.body?.cancel();
+  assert(!scenario.calls.includes('rpc:place_free_short_standing'));
 });

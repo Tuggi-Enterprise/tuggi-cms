@@ -4,6 +4,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { generateAudioWithTTS } from '../_shared/ttsGenerator.ts';
 import { validateAuthHeader, isOwnMachineKey } from '../_shared/auth-middleware.ts';
 import { createSecureHeaders } from '../_shared/security-headers.ts';
+import { readPlaceStanding } from '../_shared/place-standing.ts';
 import {
   validateRequestBody,
   createValidationErrorResponse,
@@ -22,6 +23,7 @@ import {
 import {
   creatorShortLicensed,
   freeLanguageOf,
+  isPlace,
   PLAY_POI_NARRATION,
   type ProductionGuard,
   sampleSizeOf,
@@ -777,16 +779,21 @@ const answerStopVariant = async (req: StopVariantRequest): Promise<StopVariantAn
   const creatorPosition = live ? creatorStopPosition(stopTexts(live.stops), req.stop) : null;
 
   // BR-ROTA-009 item 8.f, the predicate of core.route_stop_availability: a POI stop is open while its POI is approved
-  // and active. `partner_client_id` is the place with a plan (BR-CONTEUDO-011 item 4, `isSingleVersion`).
+  // and active. `partner_client_id` is the place with a plan (BR-CONTEUDO-011 item 4, `isSingleVersion`); with the
+  // places' switch on, the free account reads the plan in force instead (#1527, 7.g.iv), since the column outlives it.
   let closed = false;
   let partnerPlace = false;
   if (req.stop.kind === 'poi') {
     const { data: poi, error } = await supabaseAdmin.schema('core').from('attractions')
-      .select('approved, is_active, partner_client_id').eq('id', req.stop.ref).maybeSingle();
+      .select('approved, is_active, partner_client_id, entity_kind').eq('id', req.stop.ref).maybeSingle();
     if (error) throw new Error(`attractions read failed: ${error.code ?? 'unknown'}`);
-    const row = poi as { approved?: unknown; is_active?: unknown; partner_client_id?: unknown } | null;
+    const row = poi as { approved?: unknown; is_active?: unknown; partner_client_id?: unknown; entity_kind?: unknown } | null;
     closed = !(row?.approved === true && row?.is_active === true);
     partnerPlace = !!row?.partner_client_id;
+    if (req.free && req.config?.free_short_place === true && !closed && isPlace(row)) {
+      const standing = await readPlaceStanding(supabaseAdmin, req.stop.ref, 'Generate-Translated-Audio');
+      if (standing) partnerPlace = standing.planInForce;
+    }
   }
 
   const decision = stopVariantOf({

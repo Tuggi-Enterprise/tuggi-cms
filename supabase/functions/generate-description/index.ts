@@ -10,9 +10,13 @@ import {
     freeLanguageOf,
     freeOutcomeOf,
     freeVariantOutsideRoute,
+    isPlace,
+    placeStoryOf,
+    type PlaceStory,
     originOf,
 } from "../_shared/short-narration.ts";
-import { type ProductionGuard, serveOrProduceShort, type ShortDeps } from "./short-variant.ts";
+import { type ProductionGuard, servePlaceShort, serveOrProduceShort, type ShortDeps } from "./short-variant.ts";
+import { readPlaceStanding } from "../_shared/place-standing.ts";
 import {
     generatePartnerPack,
     type PartnerPackInput,
@@ -1653,6 +1657,35 @@ serve(async (req) => {
             }
             : undefined;
 
+        /**
+         * #1527: what a place of the portal plays for an app account, by its plan in force, read only with
+         * `content.free_short_place` on. `null` keeps what it answered before (the switch off, a CMS request, a point
+         * that is not a place, or a place outside the portal). The switch is read once per request.
+         */
+        const placeStoryFor = async (poiData: any): Promise<PlaceStory | null> => {
+            if (!fromApp || !isPlace(poiData) || !poiData?.id) return null;
+            contentConfig ??= await readContentConfig("Generate-Description");
+            if (!contentConfig) throw new Error("content_config_unavailable");
+            if (!contentConfig.free_short_place) return null;
+            const standing = await readPlaceStanding(supabaseAdmin, poiData.id, "Generate-Description");
+            return standing ? placeStoryOf(standing) : null;
+        };
+
+        /**
+         * #1527, BR-MONETIZACAO-092 9.d: the short of a place whose plan ended, for every tier. Without one, `null`,
+         * and the caller serves what exists, which the database left as the name (BR-B2B-016 item 1).
+         */
+        const placeShortOrName = async (
+            poiId: string,
+            item: { language: string; gender: "male" | "female"; withVoice: boolean },
+            withVoice: boolean,
+        ): Promise<Record<string, unknown> | null> => {
+            const short = await servePlaceShort(shortDeps, { poiId, language: item.language, gender: item.gender, withVoice });
+            if (short) return { ...short };
+            console.log(`[Gen-Desc::${poiId}] place without its short in ${item.language}: the name (BR-B2B-019 item 9)`);
+            return null;
+        };
+
         /** One POI, answered with the variant the server decided. */
         const answerItem = async (
             poiId: string,
@@ -1686,7 +1719,15 @@ serve(async (req) => {
                     return { poi_id: poiId, variant: null, description: null, audio_url: null, reason: decision.reason };
                 }
                 const withVoice = item.withVoice && origin !== "sheet";
-                if (decision.variant === "full") {
+                // #1527: a place of the portal with the places' switch on. Its plan in force answers the story whole
+                // (9.a) and a place that stopped paying its short (9.d) or its name; the name and the story are what
+                // the database keeps for it now, so both are served as the long that exists.
+                const placeStory = await placeStoryFor(poiData);
+                if (placeStory === "short") {
+                    const short = await placeShortOrName(poiId, item, withVoice);
+                    if (short) return short;
+                }
+                if (decision.variant === "full" || placeStory !== null) {
                     const res = await processPOIItem(
                         poiId, item.language, item.gender, withVoice, poiData,
                         undefined, false, undefined, generatedBy, undefined, guard,
@@ -1707,6 +1748,11 @@ serve(async (req) => {
                     poiId, language: item.language, gender: item.gender, withVoice: item.withVoice, origin: "guide",
                     poi: poiData, force: item.force === true, movementKind: null, fromLongOnly: operatorKind === "creator",
                 }) };
+            }
+            // #1527, BR-MONETIZACAO-092 9.d: the short of a place whose plan ended is the same for the paid account.
+            if ((await placeStoryFor(poiData)) === "short") {
+                const short = await placeShortOrName(poiId, item, item.withVoice);
+                if (short) return short;
             }
             const res = await processPOIItem(
                 poiId, item.language, item.gender, item.withVoice, poiData,

@@ -176,6 +176,22 @@ const hit = (poiId: string, row: ShortRow): ShortAnswer => ({
     status: "hit",
 });
 
+/**
+ * #1527, BR-MONETIZACAO-092 item 9.d, BR-B2B-019 item 9: the short of a place whose plan ended is served and never
+ * produced here, because its source is the last approved story, which the database replaced by the name at the end of
+ * the plan. `null` when there is none in this language and voice (or it has no audio and the voice is asked): every
+ * tier then hears the name. The hash check of the POI's short does not apply: the long moved to the name on purpose.
+ */
+export async function servePlaceShort(
+    deps: ShortDeps,
+    req: { poiId: string; language: string; gender: string; withVoice: boolean },
+): Promise<ShortAnswer | null> {
+    const mine = (await readShorts(deps, req.poiId)).find((s) => s.language === req.language && s.gender === req.gender);
+    if (!mine || (req.withVoice && !mine.audio_url)) return null;
+    console.log(`[Gen-Desc::${req.poiId}][short] place short served (BR-MONETIZACAO-092 9.d)`);
+    return hit(req.poiId, mine);
+}
+
 /** Voices a text and measures it. Throws `audio_synthesis_failed` when Google does not answer. */
 async function speak(deps: ShortDeps, text: string, req: ShortRequest): Promise<{ audio: ArrayBuffer; seconds: number | null }> {
     req.guard?.paying();
