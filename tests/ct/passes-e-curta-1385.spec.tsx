@@ -140,11 +140,17 @@ for (const size of [
   })
 }
 
-test('#1385 a viewer sees the shorts and no regenerate button', async ({ mount, page }) => {
-  await page.route('**/rest/v1/attraction_free_descriptions*', (route) => route.fulfill({ json: SHORTS }))
-  await mount(<Wrapper><FreeShortDescriptions attractionId="poi-1" canEdit={false} /></Wrapper>)
-  await expect(page.getByRole('region', { name: FREE.title })).toContainText('Salt Rock')
-  await expect(page.getByRole('button', { name: FREE.regenerate_cta })).toHaveCount(0)
+test('#1385 security review: a viewer, whom RLS does not let read the shorts, gets no band and no read', async ({ mount, page }) => {
+  let reads = 0
+  await page.route('**/rest/v1/attraction_free_descriptions*', (route) => {
+    reads += 1
+    return route.fulfill({ json: [] })
+  })
+  await mount(<Wrapper><div data-testid="host"><FreeShortDescriptions attractionId="poi-1" canEdit={false} /></div></Wrapper>)
+  await expect(page.getByTestId('host')).toBeAttached()
+  await expect(page.getByRole('region', { name: FREE.title })).toHaveCount(0)
+  await expect(page.getByText(FREE.empty)).toHaveCount(0)
+  expect(reads).toBe(0)
 })
 
 test('#1385 a failed read of the short says so, and a place with none says it has none', async ({ mount, page }) => {

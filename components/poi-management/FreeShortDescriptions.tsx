@@ -68,6 +68,8 @@ export function FreeShortDescriptions({ attractionId, canEdit, onFeedback }: Pro
     staleTime: 0,
     // The band has its own retry button; three silent retries would hold the failure back for seconds.
     retry: false,
+    // RLS lets only an editor read the table; a viewer's read would come back empty and say "no short yet".
+    enabled: canEdit,
   })
 
   const regenerate = async (row: FreeShortListed) => {
@@ -99,6 +101,9 @@ export function FreeShortDescriptions({ attractionId, canEdit, onFeedback }: Pro
       await queryClient.invalidateQueries({ queryKey: freeShortKey(attractionId) })
     }
   }
+
+  // #1385 security review: the band exists only for whoever may read it (RLS of core.attraction_free_descriptions).
+  if (!canEdit) return null
 
   return (
     <section
@@ -158,21 +163,19 @@ export function FreeShortDescriptions({ attractionId, canEdit, onFeedback }: Pro
                 ) : (
                   <span className="text-xs text-gray-600 dark:text-gray-400">{t('no_audio')}</span>
                 )}
-                {canEdit ? (
-                  <button
-                    type="button"
-                    disabled={busyId !== null}
-                    onClick={() => void regenerate(row)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-900 hover:bg-gray-50 disabled:opacity-60 dark:border-gray-600 dark:text-white dark:hover:bg-gray-700"
-                  >
-                    {busyId === row.id ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                    {busyId === row.id ? t('regenerating') : t('regenerate_cta')}
-                  </button>
-                ) : null}
+                <button
+                  type="button"
+                  disabled={busyId !== null}
+                  onClick={() => void regenerate(row)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-900 hover:bg-gray-50 disabled:opacity-60 dark:border-gray-600 dark:text-white dark:hover:bg-gray-700"
+                >
+                  {busyId === row.id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  {busyId === row.id ? t('regenerating') : t('regenerate_cta')}
+                </button>
               </div>
             </li>
           ))}
