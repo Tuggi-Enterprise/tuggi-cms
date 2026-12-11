@@ -15,36 +15,30 @@
 //   `hd`     — Chirp 3: HD, the "áudio 3D" option. Not available for pt-PT, which
 //              falls back to `legacy` and reports it instead of faking an accent.
 //
-// Loudness: Google hands back either a 32 kbps MP3 or LINEAR16. We ask for LINEAR16,
-// normalise to −14 LUFS with a −1 dBTP ceiling (Spotify's "Normal" target) and encode
-// MP3 at 64 kbps mono, 24 kHz — the voice's native rate.
+// The text, the voice, the loudness and the encoding live in
+// `_shared/system-audio-production.ts`, shared with `generate-notice-audio` (#1539), the
+// app's door to a notice in its language.
 
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { getSecretKey } from '../_shared/secret-key.ts';
 import { validateAuthHeader } from '../_shared/auth-middleware.ts';
-import { translateSystemAudioLine } from '../_shared/translationUtility.ts';
 import {
   CHIRP3_HD_DEFAULT_VOICE,
   CHIRP3_HD_VOICE_BY_LOCALE,
   CHIRP3_HD_VOICES,
   isHdAvailable,
   recommendedVoice,
-  synthesizeSpeech,
   type VoiceGender,
   type VoiceTier,
 } from '../_shared/ttsGenerator.ts';
 import {
-  decodeWavToMono,
-  monoToPcm16,
-  normalizeLoudness,
-  SPOTIFY_CEILING_DBTP,
-  SPOTIFY_TARGET_LUFS,
-} from '../_shared/loudness.ts';
-import { DEFAULT_MP3_KBPS, encodeMp3Mono } from '../_shared/mp3Encoder.ts';
+  produceSystemAudioMp3,
+  resolveSystemAudioText,
+  type ResolvedText,
+} from '../_shared/system-audio-production.ts';
 import {
   buildSystemAudioPath,
-  getScript,
   parseSystemAudioPath,
   SOURCE_LOCALE,
   SYSTEM_AUDIO_FOLDER,
@@ -70,13 +64,6 @@ const GEMINI_API_KEY =
   Deno.env.get('GOOGLE_GEMINI_API_KEY') || Deno.env.get('GEMINI_API_KEY') || '';
 
 const supabaseAdmin = createClient(PROJECT_URL, getSecretKey());
-
-/**
- * Speaking rate for system audio. 1.0, not the 1.1 the POI narration uses: these are
- * one-line clips where clarity beats pace, and a rushed "à sua esquerda" is a cue the
- * driver has to replay in their head.
- */
-const SYSTEM_SPEAKING_RATE = 1.0;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: corsHeaders });
@@ -181,58 +168,6 @@ interface GenerateBody {
   bitrateKbps?: number;
 }
 
-interface ResolvedText {
-  text: string;
-  /** True when Gemini produced it, i.e. no human has read this exact line. */
-  translated: boolean;
-}
-
-/**
- * Text for one (key, locale).
- *
- * The editorial model is one source line in pt-BR and eleven translations of it:
- * the operator writes and approves the pt-BR once, then asks for the other languages.
- * So `text` — whether it comes from the catalogue or from the operator's edit — is a
- * **source**, and it gets translated for every locale that is not pt-BR.
- *
- * `finalText` is the escape hatch for fixing one bad translation: spoken verbatim.
- */
-async function resolveText(
-  key: string,
-  locale: string,
-  override?: string,
-  finalText?: string,
-): Promise<ResolvedText> {
-  if (finalText && finalText.trim().length > 0) {
-    return { text: finalText.trim(), translated: false };
-  }
-
-  const script = getScript(key);
-  if (!script) throw new Error(`Unknown system audio key: "${key}"`);
-
-  const source = override?.trim() || script.sourceText;
-  if (!source) {
-    throw new Error(`Key "${key}" has no copy yet — design has to write the line first`);
-  }
-
-  if (locale === SOURCE_LOCALE) return { text: source, translated: false };
-
-  if (!GEMINI_API_KEY) throw new Error('GEMINI_API_KEY not configured: cannot translate copy');
-
-  // Tradutor próprio, não o de marketing: aquele manda preservar nome de marca, e
-  // com isso o "logo" de `logo à frente` virou logotipo e o inglês falou "Logo ahead".
-  const translated = await translateSystemAudioLine(
-    source,
-    locale,
-    GEMINI_API_KEY,
-    script.family === 'directional' ? 'direction' : 'notice',
-  );
-  if (!translated || translated.trim().length === 0) {
-    throw new Error(`Translation of "${key}" into ${locale} came back empty`);
-  }
-  return { text: translated.trim(), translated: true };
-}
-
 async function handlePost(req: Request): Promise<Response> {
   const body = (await req.json()) as GenerateBody;
 
@@ -250,7 +185,7 @@ async function handlePost(req: Request): Promise<Response> {
 
   let resolved: ResolvedText;
   try {
-    resolved = await resolveText(key, locale, body.text, body.finalText);
+    resolved = await resolveSystemAudioText(key, locale, GEMINI_API_KEY, body.text, body.finalText);
   } catch (error) {
     return json({ error: error instanceof Error ? error.message : 'Copy unavailable' }, 422);
   }
@@ -265,25 +200,20 @@ async function handlePost(req: Request): Promise<Response> {
     return json({ error: 'GOOGLE_TTS_API_KEY not configured' }, 500);
   }
 
-  // 1. Synthesise as LINEAR16 — the only way past Google's 32 kbps MP3 ceiling.
-  const synthesis = await synthesizeSpeech(text, locale, gender, GOOGLE_CLOUD_API_KEY, {
-    tier: body.tier ?? 'legacy',
-    voiceName: body.voiceName,
-    speakingRate: body.speakingRate ?? SYSTEM_SPEAKING_RATE,
-    audioEncoding: 'LINEAR16',
-    effectsProfile: body.effectsProfile ?? true,
-    // No dramatic pause: that break exists to let a POI name land, and these clips
-    // have no name in them.
-    dramaticPause: false,
-  });
-
-  // 2. Normalise to the Spotify target, then encode.
-  const decoded = decodeWavToMono(new Uint8Array(synthesis.audio));
-  const normalized = normalizeLoudness(decoded, clampTarget(body.targetLufs), SPOTIFY_CEILING_DBTP);
-  const mp3 = encodeMp3Mono(
-    monoToPcm16(normalized.audio),
-    normalized.audio.sampleRate,
-    body.bitrateKbps ?? DEFAULT_MP3_KBPS,
+  // 1 and 2. Synthesise, normalise to the Spotify target, encode.
+  const { mp3, synthesis, normalized, targetLufs, bitrateKbps } = await produceSystemAudioMp3(
+    text,
+    locale,
+    gender,
+    GOOGLE_CLOUD_API_KEY,
+    {
+      tier: body.tier,
+      voiceName: body.voiceName,
+      speakingRate: body.speakingRate,
+      effectsProfile: body.effectsProfile,
+      targetLufs: body.targetLufs,
+      bitrateKbps: body.bitrateKbps,
+    },
   );
 
   // 3. Upload, replacing whatever was there. `upsert` matters: the operator
@@ -308,9 +238,9 @@ async function handlePost(req: Request): Promise<Response> {
     tierRequested: body.tier ?? 'legacy',
     tierUsed: synthesis.voice.tierUsed,
     sampleRate: normalized.audio.sampleRate,
-    bitrateKbps: body.bitrateKbps ?? DEFAULT_MP3_KBPS,
+    bitrateKbps,
     loudness: {
-      targetLufs: clampTarget(body.targetLufs),
+      targetLufs,
       inputLufs: round1(normalized.inputLufs),
       outputLufs: round1(normalized.outputLufs),
       truePeakDbtp: round1(normalized.outputTruePeakDbtp),
@@ -323,16 +253,6 @@ async function handlePost(req: Request): Promise<Response> {
 
 const round1 = (value: number): number | null =>
   Number.isFinite(value) ? Math.round(value * 10) / 10 : null;
-
-/**
- * Loudness target the operator may ask for, bounded. −24 is quieter than anything we
- * would ship; past −9 the limiter works hard enough to hear, and a direction cue that
- * sounds crushed is worse than one that is a decibel quieter than the music.
- */
-const clampTarget = (requested?: number): number => {
-  if (typeof requested !== 'number' || !Number.isFinite(requested)) return SPOTIFY_TARGET_LUFS;
-  return Math.max(-24, Math.min(-9, requested));
-};
 
 // ─── DELETE: one file, by exact path ────────────────────────────────────────────
 
