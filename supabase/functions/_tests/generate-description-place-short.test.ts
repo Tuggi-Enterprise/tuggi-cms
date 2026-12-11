@@ -31,6 +31,7 @@ function world(opts: {
   sourcesError?: string;
   insertError?: string;
   lockTaken?: boolean;
+  voiceLockTaken?: boolean;
 }): Answer {
   return (q: RecordedQuery) => {
     if (q.kind === 'rpc' && q.target === 'place_short_source') {
@@ -43,6 +44,7 @@ function world(opts: {
     if (write === 'insert') return opts.insertError ? { data: null, error: { code: opts.insertError } } : { data: { id: 'new-row' }, error: null };
     if (write === 'update') {
       const values = argsOf(q, 'update')![0] as Record<string, unknown>;
+      if (!('description_text' in values) && values.generating_by && opts.voiceLockTaken) return { data: [], error: null };
       return { data: values.description_text === PLACE_SHORT_LOCK_TEXT && opts.lockTaken ? [] : [{ id: 'x' }], error: null };
     }
     return { data: null, error: null };
@@ -198,4 +200,61 @@ Deno.test('#1527 (contract Parte 40): the story the short is written from: same 
   assertEquals(pickPlaceShortSource([r('pt-br', 'female'), r('es', 'male')], 'fr', 'male')?.description, 'pt-br/female');
   assertEquals(pickPlaceShortSource([r('es', 'male')], 'fr', 'male')?.description, 'es/male');
   assertEquals(pickPlaceShortSource([], 'fr', 'male'), null);
+});
+
+Deno.test('#1527 security review: a language outside the app audio languages and the free ones plays the name before any read, slot or paid call', async () => {
+  for (const language of ['xx-yy', 'PT-BR', 'en-us; drop', '']) {
+    const { admin, queries, trail } = recordingAdmin(world({ row: null, sources: [SOURCE] }));
+    const restore = recordFetch(trail, suppliersReply({ short: SHORT }));
+    try {
+      assertEquals(await serveOrProducePlaceShort(deps(admin), { ...REQ, language, guard: guardTrail(trail) }), null);
+    } finally {
+      restore();
+    }
+    assertEquals([queries.length, trail.includes('slot'), paid(trail).length], [0, false, 0], language);
+  }
+});
+
+Deno.test('BR-MONETIZACAO-092 item 5 (#1527): the languages of the free account (en, es, fr, it) still get the place short written', async () => {
+  for (const language of ['en', 'es', 'fr', 'it', 'en-us']) {
+    const { admin, queries, trail } = recordingAdmin(world({ row: null, sources: [SOURCE] }));
+    const restore = recordFetch(trail, suppliersReply({ short: SHORT }));
+    try {
+      await serveOrProducePlaceShort(deps(admin), { ...REQ, language, guard: guardTrail(trail) });
+    } finally {
+      restore();
+    }
+    const insert = writes(queries).find((q) => writeOf(q) === 'insert');
+    assertEquals((argsOf(insert!, 'insert')![0] as Record<string, unknown>).language, language);
+  }
+});
+
+Deno.test('BR-CONTEUDO-010 (#1527 security review): a kept text that only needs its voice takes the slot after the lock, and none when another holds it', async () => {
+  const kept = { id: 'r', language: 'pt-br', gender: 'male', description_text: SHORT, audio_url: null, source_archive_id: ARCHIVE_ID };
+  {
+    const { admin, trail } = recordingAdmin(world({ row: kept, voiceLockTaken: true }));
+    const restore = recordFetch(trail, suppliersReply({ short: SHORT }));
+    let failure: unknown;
+    try {
+      await serveOrProducePlaceShort(deps(admin), { ...REQ, guard: guardTrail(trail) });
+    } catch (e) {
+      failure = e;
+    } finally {
+      restore();
+    }
+    assert(failure instanceof GenerationFailure && failure.code === 'generation_locked', String(failure));
+    assertEquals([trail.includes('slot'), paid(trail).length], [false, 0], trail.join(' > '));
+  }
+  {
+    const { admin, trail } = recordingAdmin(world({ row: kept }));
+    const restore = recordFetch(trail, suppliersReply({ short: SHORT }));
+    try {
+      const answer = await serveOrProducePlaceShort(deps(admin), { ...REQ, guard: guardTrail(trail) });
+      assertEquals(answer?.status, 'generated');
+    } finally {
+      restore();
+    }
+    const lockAt = trail.findIndex((t) => t.startsWith('db:attraction_free_descriptions:update'));
+    assert(lockAt >= 0 && lockAt < trail.indexOf('slot') && trail.indexOf('slot') < trail.findIndex((t) => t.startsWith('fetch:')), trail.join(' > '));
+  }
 });

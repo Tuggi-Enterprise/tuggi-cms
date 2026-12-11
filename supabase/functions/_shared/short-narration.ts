@@ -65,6 +65,9 @@ export const shortMaxChars = (language: string): number =>
 /** BR-MONETIZACAO-092 item 5: the languages the free account hears, in the code `core.attraction_descriptions` uses. */
 const FREE_LANGUAGES: Record<string, string> = { pt: 'pt-br', en: 'en', es: 'es', fr: 'fr', it: 'it' };
 
+/** The languages `freeLanguageOf` answers. */
+export const FREE_LANGUAGE_CODES: ReadonlyArray<string> = Object.values(FREE_LANGUAGES);
+
 /**
  * The language of the free account: the device's when it is pt, en, es, fr or it, English otherwise (BR-MONETIZACAO-092
  * item 5). Only the primary subtag counts (`pt-PT` and `pt-BR` are both `pt-br`, `fr-CA` is `fr`). Without

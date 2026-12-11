@@ -23,8 +23,10 @@ import { translatePoiNameWithUsage, translateWithGeminiWithUsage } from "../_sha
 import { ComposeFailure, retrieveGroundingFacts } from "../_shared/masterPackGenerator.ts";
 import { readGroundingFacts, readGroundingMiss, saveGroundingFacts, saveGroundingMiss } from "../_shared/grounding-facts.ts";
 import { GenerationFailure, GenerationFailureCode } from "../_shared/generation-failures.ts";
+import { SYSTEM_AUDIO_LOCALES } from "../_shared/systemAudioScripts.ts";
 import {
     composeShortNarration,
+    FREE_LANGUAGE_CODES,
     mp3DurationSeconds,
     NAME_VARIANT,
     nameAudioPath,
@@ -234,7 +236,6 @@ async function releaseLock(deps: ShortDeps, rowId: string, lockId: string) {
 
 /** Step 1 without a voice: only the TTS, under the row's lock. */
 async function voiceStoredShort(deps: ShortDeps, req: VoiceTarget, row: ShortRow, log: string): Promise<ShortAnswer> {
-    await req.guard?.claim();
     const lockId = crypto.randomUUID();
     const stale = new Date(Date.now() - LOCK_MS).toISOString();
     const { data: locked, error } = await deps.admin.schema("core").from("attraction_free_descriptions")
@@ -244,6 +245,8 @@ async function voiceStoredShort(deps: ShortDeps, req: VoiceTarget, row: ShortRow
     if (!locked?.length) throw new GenerationFailure(GenerationFailureCode.GENERATION_LOCKED);
     let spoken: { audio: ArrayBuffer; seconds: number | null };
     try {
+        // The slot of the day after the lock: a request that finds the row locked by another takes no slot.
+        await req.guard?.claim();
         spoken = await speak(deps, row.description_text, req);
     } catch (e) {
         await releaseLock(deps, row.id, lockId);
@@ -604,8 +607,9 @@ export async function serveOrProduceName(deps: ShortDeps, req: NameRequest): Pro
  * it is the place's short: any other row there for the language and voice is replaced. The #1377 hash check does not
  * apply, and the database deletes the row when the archive is restored (the place pays again).
  *
- * The lock is taken by writing the row with `PLACE_SHORT_LOCK_TEXT` before the slot and before any paid call, so a
- * language or voice the table refuses costs nothing, and two requests never pay for the same short.
+ * A language outside the app's audio languages and the free account's (`PLACE_SHORT_LANGUAGES`) plays the name before anything is read or
+ * written: the table checks the voice but not the language. The lock is taken by writing the row with
+ * `PLACE_SHORT_LOCK_TEXT` before the slot and before any paid call, so two requests never pay for the same short.
  *
  * `null` answers "no short here, every tier hears the name": nothing to shorten, another request writing it, or the
  * database without the migration `20261210231000` (logged with its SQLSTATE). A failure of the writing throws
@@ -620,6 +624,9 @@ export interface PlaceShortRequest {
     poiName: string;
     guard?: ProductionGuard;
 }
+
+/** The languages a place short is kept in: the app's audio languages and the free account's (`freeLanguageOf`). */
+const PLACE_SHORT_LANGUAGES: ReadonlySet<string> = new Set([...SYSTEM_AUDIO_LOCALES, ...FREE_LANGUAGE_CODES]);
 
 /** The text of a place short whose writer holds the lock. Never served. */
 export const PLACE_SHORT_LOCK_TEXT = "[PROCESSING]";
@@ -756,6 +763,10 @@ async function dropPlaceShortLock(deps: ShortDeps, rowId: string, lockId: string
 
 export async function serveOrProducePlaceShort(deps: ShortDeps, req: PlaceShortRequest): Promise<ShortAnswer | null> {
     const log = `[Gen-Desc::${req.poiId}][place short]`;
+    if (!PLACE_SHORT_LANGUAGES.has(req.language)) {
+        console.log(`${log} language outside the app's audio languages: the name`);
+        return null;
+    }
     const row = await readPlaceShortRow(deps, req, log);
     if (row === undefined) return null;
     if (row && placeShortServable(row, req.withVoice)) {
