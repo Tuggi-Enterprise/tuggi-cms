@@ -67,6 +67,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { getSecretKey } from './secret-key.ts';
 import { SYSTEM_AUDIO_LOCALES } from './systemAudioScripts.ts';
 import type { AuthResult } from './auth-middleware.ts';
+import { checkOfflineToken, OFFLINE_DOWNLOAD_SECRET_ENV } from './offline-download-token.ts';
 
 /**
  * Who is asking. The names are the ones `generate-description` already stamps
@@ -118,8 +119,9 @@ const PAID_STATES = ['unlimited', 'metered'];
  * The mark of the offline download on a request of `generate-description` (`origin: 'offline'`, sent by
  * `get_offline_area`). BR-CONTEUDO-010 as amended on 2026-12-10 (#1522): what the offline download produces for an
  * account with paid access takes no slot of its day, because offline is paid only (BR-MONETIZACAO-092 item 4) and one
- * download asks up to a thousand items at once. The mark comes from the client and can be forged, so it counts only
- * when the gate read a paid state from the JWT's account; on any other state it is ignored and the item takes its slot.
+ * download asks up to a thousand items at once. The mark counts only with the token `get_offline_area` signs for the
+ * batch (`provenOfflineDownload`) and when the gate read a paid state from the JWT's account; otherwise it is ignored
+ * and the item takes its slot.
  */
 export const OFFLINE_DOWNLOAD_ORIGIN = 'offline';
 
@@ -171,8 +173,40 @@ export function isOfflineDownloadBody(body: unknown): boolean {
   return typeof asked.language === 'string' && SYSTEM_AUDIO_LOCALES.includes(asked.language.toLowerCase());
 }
 
-export function offlineDownloadSkipsSlot(decision: ProductionGateDecision, body: unknown): boolean {
-  return isOfflineDownloadBody(body) && decision.allowed && decision.source === 'app_user' &&
+/**
+ * #1522: the offline download as `get_offline_area` proves it. The plain offline body (`isOfflineDownloadBody`) AND an
+ * `offline_token` signed for this account, this language and exactly these ids, not expired
+ * (`_shared/offline-download-token.ts`). The mark without the proof is an ordinary request and takes its slot. Without
+ * the secret in the environment nobody is exempt, and the log says so without the value.
+ */
+export async function provenOfflineDownload(
+  body: unknown,
+  userId: string | undefined,
+  functionName: string,
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+): Promise<boolean> {
+  if (!isOfflineDownloadBody(body) || !userId) return false;
+  const asked = body as Record<string, unknown>;
+  const poiIds = (asked.requests as unknown[]).map((item) => (item as { poi_id?: unknown } | null)?.poi_id);
+  if (!poiIds.every((id): id is string => typeof id === 'string')) return false;
+
+  const check = await checkOfflineToken(
+    asked.offline_token,
+    { sub: userId, language: asked.language as string, poiIds },
+    Deno.env.get(OFFLINE_DOWNLOAD_SECRET_ENV),
+    nowSeconds,
+  );
+  if (check === 'no_secret') {
+    console.error(`[${functionName}] BR-CONTEUDO-010: ${OFFLINE_DOWNLOAD_SECRET_ENV} missing, the offline mark exempts nobody`);
+  } else if (check !== 'valid') {
+    console.warn(`[${functionName}] BR-CONTEUDO-010: offline mark without a valid token (${check}), counted as any request`);
+  }
+  return check === 'valid';
+}
+
+/** `offline` is `provenOfflineDownload` of the same request: the proof, never the mark alone. */
+export function offlineDownloadSkipsSlot(decision: ProductionGateDecision, offline: boolean): boolean {
+  return offline && decision.allowed && decision.source === 'app_user' &&
     (PAID_STATES.includes(decision.state) || decision.state === 'pending_pass');
 }
 
@@ -181,13 +215,13 @@ export function offlineDownloadSkipsSlot(decision: ProductionGateDecision, body:
  * account that holds one is produced as paid, the long in the language asked, without a slot, and WITHOUT starting
  * the pass: it starts only at the first touch on the guide (item 4), which this function never calls
  * (`drive.activate_pending_grants` is the app's). Asked only when the body is the offline download
- * (`isOfflineDownloadBody`) and the gate read `free`: a paying account never costs the extra read, and any other
+ * (`provenOfflineDownload`) and the gate read `free`: a paying account never costs the extra read, and any other
  * request of a pending account is the free one (item 4.c, "o guia roda com o direito que a conta tem sem o passe").
- * The mark can be forged; what it buys is the offline download the same account is entitled to (`get_offline_area`
- * reads the same `drive.has_pending_day_pass`).
+ * The mark alone proves nothing since #1522: `get_offline_area` signs it only for an account it let download, and it
+ * reads the same `drive.has_pending_day_pass`.
  */
-export function offlineDownloadMayUsePendingPass(decision: ProductionGateDecision, body: unknown): boolean {
-  return isOfflineDownloadBody(body) && !decision.allowed && decision.source === 'app_user' &&
+export function offlineDownloadMayUsePendingPass(decision: ProductionGateDecision, offline: boolean): boolean {
+  return offline && !decision.allowed && decision.source === 'app_user' &&
     decision.refusal === 'not_entitled' && decision.state === 'free';
 }
 

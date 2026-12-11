@@ -33,8 +33,24 @@ import {
   offlineDownloadSkipsSlot,
   pendingPassOfflineDecision,
 } from '../_shared/content-production-gate.ts';
+import { OFFLINE_DOWNLOAD_SECRET_ENV, OFFLINE_TOKEN_TTL_SECONDS, signOfflineToken } from '../_shared/offline-download-token.ts';
 
 const handler = await loadHandler('generate-description');
+
+/** #1522: the secret both functions share; read at each request, so a test may take it away. */
+const OFFLINE_SECRET = 'test-offline-secret';
+Deno.env.set(OFFLINE_DOWNLOAD_SECRET_ENV, OFFLINE_SECRET);
+
+/** The batch as `get_offline_area` sends it: the offline mark and the token it signs for the account of the JWT. */
+async function signedOffline(body: { requests: { poi_id: string }[]; language: string }, sub = PERMANENT.id) {
+  const offline_token = await signOfflineToken(OFFLINE_SECRET, {
+    sub,
+    language: body.language,
+    poiIds: body.requests.map((r) => r.poi_id),
+    exp: Math.floor(Date.now() / 1000) + OFFLINE_TOKEN_TTL_SECONDS,
+  });
+  return { ...body, offline_token };
+}
 
 const POI_ID = '55555555-5555-4555-8555-555555555555';
 const LONG_ID = 'long-pt';
@@ -592,18 +608,16 @@ Deno.test('BR-CONTEUDO-010 item 4: the paid account is held by the same lock, in
 
 /** The body `get_offline_area` sends (tuggi-drive-v2 `triggerGeneration`). */
 const OFFLINE_BODY = { requests: [{ poi_id: POI_ID }], language: 'pt-br', gender: 'male', force: false, origin: 'offline' };
-const GUIDE_BODY = { ...OFFLINE_BODY, origin: 'guide' };
 
-Deno.test('BR-CONTEUDO-010 (#1522): the offline mark skips the slot only for a paid state read from the account, never on the word of the client', () => {
+Deno.test('BR-CONTEUDO-010 (#1522): the proven offline download skips the slot only for a paid state read from the account', () => {
   const gate = (state: string, allowed: boolean) =>
     ({ allowed, source: 'app_user', state, ...(allowed ? {} : { refusal: 'not_entitled' }) }) as Parameters<typeof offlineDownloadSkipsSlot>[0];
-  assertEquals(offlineDownloadSkipsSlot(gate('unlimited', true), OFFLINE_BODY), true);
-  assertEquals(offlineDownloadSkipsSlot(gate('metered', true), OFFLINE_BODY), true);
-  assertEquals(offlineDownloadSkipsSlot(gate('free', false), OFFLINE_BODY), false, 'a free account that forges the mark');
-  assertEquals(offlineDownloadSkipsSlot(gate('unresolved', false), OFFLINE_BODY), false);
-  assertEquals(offlineDownloadSkipsSlot(gate('unlimited', true), GUIDE_BODY), false, 'the guide of a paid account takes its slot');
-  assertEquals(offlineDownloadSkipsSlot(gate('unlimited', true), undefined), false);
-  assertEquals(offlineDownloadSkipsSlot({ allowed: true, source: 'cms_admin', state: 'not_applicable' }, OFFLINE_BODY), false);
+  assertEquals(offlineDownloadSkipsSlot(gate('unlimited', true), true), true);
+  assertEquals(offlineDownloadSkipsSlot(gate('metered', true), true), true);
+  assertEquals(offlineDownloadSkipsSlot(gate('free', false), true), false, 'a free account, even with a valid token');
+  assertEquals(offlineDownloadSkipsSlot(gate('unresolved', false), true), false);
+  assertEquals(offlineDownloadSkipsSlot(gate('unlimited', true), false), false, 'a paid account without the proof takes its slot');
+  assertEquals(offlineDownloadSkipsSlot({ allowed: true, source: 'cms_admin', state: 'not_applicable' }, true), false);
 });
 
 Deno.test('BR-CONTEUDO-010 (#1522 security review): only the plain offline batch in a language of the app is the offline download', () => {
@@ -637,13 +651,13 @@ Deno.test('BR-CONTEUDO-010 (#1522): the offline download of a paid account, a re
   const outcomes: string[] = [];
   let reachedSuppliers = 0;
   for (let i = 0; i < REGION_POINTS; i += 10) {
-    const response = await handler(request({
+    const response = await handler(request(await signedOffline({
       requests: regionIds.slice(i, i + 10).map((poi_id) => ({ poi_id })),
       language: 'pt-br',
       gender: 'male',
       force: false,
       origin: 'offline',
-    }));
+    } as typeof OFFLINE_BODY)));
     assertEquals(response.status, 200);
     const { batch_results } = await response.json();
     assertEquals(batch_results.length, 10);
@@ -654,6 +668,51 @@ Deno.test('BR-CONTEUDO-010 (#1522): the offline download of a paid account, a re
   assertEquals(outcomes.filter((o) => o === 'generation_limit_reached'), [], 'an item of the download was cut by the daily lock');
   assertEquals(slotCalls, 0, 'the offline download of a paid account took a slot');
   assertEquals(reachedSuppliers, REGION_POINTS / 10, 'every batch reached the production');
+});
+
+// #1522: what a paying account could forge before the token, and what get_offline_area cannot get wrong.
+const forged: [string, () => Promise<unknown>][] = [
+  ['the mark without the token', () => Promise.resolve(OFFLINE_BODY)],
+  ['the token of another account', () => signedOffline(OFFLINE_BODY, '33333333-3333-4333-8333-333333333333')],
+  ['the token of another language', async () => ({ ...(await signedOffline({ ...OFFLINE_BODY, language: 'en-us' })), language: 'pt-br' })],
+  ['the token of another batch', async () => ({ ...(await signedOffline({ ...OFFLINE_BODY, requests: [{ poi_id: regionIds[0] }] })), requests: OFFLINE_BODY.requests })],
+];
+for (const [label, body] of forged) {
+  Deno.test(`BR-CONTEUDO-010 (#1522): a paid account with ${label} takes its slot, and with the day full produces nothing`, async () => {
+    arrange({ state: 'unlimited', slot: false });
+    scenario.tables.attractions = [{ id: POI_ID, name: 'Farol', entity_kind: 'poi' }];
+    suppliers();
+    const response = await handler(request(await body()));
+    const { batch_results } = await response.json();
+    assertEquals(batch_results[0].error, 'generation_limit_reached');
+    assertEquals([slotCalls, paidCalls()], [1, 0]);
+  });
+}
+
+Deno.test('BR-CONTEUDO-010 (#1522): without the secret in the environment a valid token exempts nobody', async () => {
+  arrange({ state: 'unlimited', slot: false });
+  scenario.tables.attractions = [{ id: POI_ID, name: 'Farol', entity_kind: 'poi' }];
+  suppliers();
+  const body = await signedOffline(OFFLINE_BODY);
+  Deno.env.delete(OFFLINE_DOWNLOAD_SECRET_ENV);
+  try {
+    const response = await handler(request(body));
+    const { batch_results } = await response.json();
+    assertEquals(batch_results[0].error, 'generation_limit_reached');
+    assertEquals([slotCalls, paidCalls()], [1, 0]);
+  } finally {
+    Deno.env.set(OFFLINE_DOWNLOAD_SECRET_ENV, OFFLINE_SECRET);
+  }
+});
+
+Deno.test('BR-CONTEUDO-010 (#1522): the signed batch of a paid account takes no slot', async () => {
+  arrange({ state: 'metered', slot: false });
+  scenario.tables.attractions = [{ id: POI_ID, name: 'Farol', entity_kind: 'poi' }];
+  suppliers();
+  const response = await handler(request(await signedOffline(OFFLINE_BODY)));
+  const { batch_results } = await response.json();
+  assertEquals(batch_results[0].error === 'generation_limit_reached', false);
+  assertEquals(slotCalls, 0);
 });
 
 Deno.test('BR-CONTEUDO-010 item 4: the paid account without the offline mark is still held by the lock', async () => {
@@ -1163,7 +1222,7 @@ Deno.test('BR-MONETIZACAO-095 item 5: a pending day pass downloads offline as pa
   arrange({ pendingPass: true, slot: false, longs: [PAID_LONG] });
   scenario.tables.attractions = [{ id: POI_ID, name: 'Farol de Arraial', entity_kind: 'poi' }];
   suppliers();
-  const response = await handler(request({ requests: [{ poi_id: POI_ID }], language: 'pt-br', gender: 'male', origin: 'offline' }));
+  const response = await handler(request(await signedOffline({ requests: [{ poi_id: POI_ID }], language: 'pt-br', gender: 'male', origin: 'offline' } as typeof OFFLINE_BODY)));
   assertEquals(response.status, 200);
   const { batch_results } = await response.json();
   assertEquals([batch_results[0].status, batch_results[0].data?.variant], ['success', 'full']);
@@ -1180,10 +1239,18 @@ Deno.test('BR-MONETIZACAO-095 item 4.c: without the offline mark a pending pass 
   assertEquals(pendingCalls, 0);
 });
 
+Deno.test('BR-MONETIZACAO-095 item 5 (#1522): a pending pass with the offline mark and no token is the free account, refused without reading the pass', async () => {
+  arrange({ pendingPass: true, slot: false, longs: [PAID_LONG] });
+  suppliers();
+  const response = await handler(request(OFFLINE_BODY));
+  assertEquals(response.status, 403);
+  assertEquals([pendingCalls, slotCalls, paidCalls()], [0, 0, 0]);
+});
+
 Deno.test('BR-MONETIZACAO-095 item 5: the offline mark without a pending pass is refused as before', async () => {
   arrange({ pendingPass: false });
   suppliers();
-  const response = await handler(request({ requests: [{ poi_id: POI_ID }], language: 'pt-br', origin: 'offline' }));
+  const response = await handler(request(await signedOffline({ requests: [{ poi_id: POI_ID }], language: 'pt-br', origin: 'offline' } as typeof OFFLINE_BODY)));
   assertEquals(response.status, 403);
   assertEquals([pendingCalls, paidCalls()], [1, 0]);
 });
@@ -1191,7 +1258,7 @@ Deno.test('BR-MONETIZACAO-095 item 5: the offline mark without a pending pass is
 Deno.test('BR-MONETIZACAO-095 item 5: a pending pass that cannot be read is a failure to retry (503), never a pass', async () => {
   arrange({ pendingPass: 'error' });
   suppliers();
-  const response = await handler(request({ requests: [{ poi_id: POI_ID }], language: 'pt-br', origin: 'offline' }));
+  const response = await handler(request(await signedOffline({ requests: [{ poi_id: POI_ID }], language: 'pt-br', origin: 'offline' } as typeof OFFLINE_BODY)));
   assertEquals(response.status, 503);
   assertEquals(paidCalls(), 0);
 });
@@ -1205,16 +1272,14 @@ Deno.test('BR-MONETIZACAO-095 item 5: a paying account never costs the read of t
 
 Deno.test('BR-MONETIZACAO-095 item 5: who may use a pending pass offline, and what it is then', () => {
   const free = { allowed: false, source: 'app_user' as const, state: 'free' as const, refusal: 'not_entitled' as const };
-  assertEquals(offlineDownloadMayUsePendingPass(free, OFFLINE_BODY), true);
-  assertEquals(offlineDownloadMayUsePendingPass(free, GUIDE_BODY), false);
-  assertEquals(offlineDownloadMayUsePendingPass(free, { ...OFFLINE_BODY, force: true }), false, '#1522 security review');
-  assertEquals(offlineDownloadMayUsePendingPass(free, { ...OFFLINE_BODY, language: 'xx-yy' }), false, '#1522 security review');
-  assertEquals(offlineDownloadMayUsePendingPass({ ...free, state: 'unresolved', refusal: 'entitlement_unavailable' as const }, OFFLINE_BODY), false);
-  assertEquals(offlineDownloadMayUsePendingPass({ allowed: true, source: 'app_user', state: 'unlimited' }, OFFLINE_BODY), false);
+  assertEquals(offlineDownloadMayUsePendingPass(free, true), true);
+  assertEquals(offlineDownloadMayUsePendingPass(free, false), false, 'without the proof of #1522');
+  assertEquals(offlineDownloadMayUsePendingPass({ ...free, state: 'unresolved', refusal: 'entitlement_unavailable' as const }, true), false);
+  assertEquals(offlineDownloadMayUsePendingPass({ allowed: true, source: 'app_user', state: 'unlimited' }, true), false);
   const pending = pendingPassOfflineDecision(free);
   assertEquals(pending, { allowed: true, source: 'app_user', state: 'pending_pass' });
-  assertEquals(offlineDownloadSkipsSlot(pending, OFFLINE_BODY), true);
-  assertEquals(offlineDownloadSkipsSlot(pending, GUIDE_BODY), false);
+  assertEquals(offlineDownloadSkipsSlot(pending, true), true);
+  assertEquals(offlineDownloadSkipsSlot(pending, false), false);
 });
 
 // ── #1522 security review: what an app account may not ask for ──────────────────────────────────────

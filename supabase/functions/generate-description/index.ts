@@ -72,6 +72,7 @@ import {
     curationAsksOf,
     offlineDownloadMayUsePendingPass,
     offlineDownloadSkipsSlot,
+    provenOfflineDownload,
     pendingPassOfflineDecision,
 } from "../_shared/content-production-gate.ts";
 import {
@@ -1630,6 +1631,11 @@ serve(async (req) => {
         // #1378, BR-MONETIZACAO-092 item 3: the same refusal lets the free account through for its short, and only
         // when the request says `accepts_variant: true` (the build of the launch) and `content.free_short_audio` is on.
         let body: any;
+        // #1522: the offline mark counts only with the token get_offline_area signed for this account and batch. Read
+        // once, from the body as parsed, whichever branch asks first.
+        let offlineProof: Promise<boolean> | undefined;
+        const offlineDownload = () =>
+            (offlineProof ??= provenOfflineDownload(body, authResult.userId, "Generate-Description"));
         let guideSample: GuideSampleRequest | null = null;
         let freeShort = false;
         let contentConfig: ContentConfig | null = null;
@@ -1638,7 +1644,7 @@ serve(async (req) => {
                 body = await req.json().catch(() => null);
                 guideSample = guideSampleRequestOf(authResult, productionGate, body);
                 // BR-MONETIZACAO-095 item 5: a pending day pass downloads offline as paid, and stays pending.
-                if (!guideSample && offlineDownloadMayUsePendingPass(productionGate, body)) {
+                if (!guideSample && offlineDownloadMayUsePendingPass(productionGate, await offlineDownload())) {
                     const pending = await holdsPendingDayPass(authResult.userId!);
                     if (pending === null) {
                         return createProductionRefusedResponse(
@@ -1713,7 +1719,7 @@ serve(async (req) => {
         // produced for an app account takes a slot of its day first (BR-CONTEUDO-010); serving what exists does not,
         // and neither does the offline download of an account with paid access (amended 2026-12-10, #1522).
         const sample = guideSample;
-        const offlineWithoutSlot = offlineDownloadSkipsSlot(productionGate, body);
+        const offlineWithoutSlot = fromApp && offlineDownloadSkipsSlot(productionGate, await offlineDownload());
         if (offlineWithoutSlot) {
             console.log(`[Generate-Description] offline download of a paid account: no daily slot (BR-CONTEUDO-010)`);
         }
