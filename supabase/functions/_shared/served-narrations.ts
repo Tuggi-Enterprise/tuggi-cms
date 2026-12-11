@@ -1,6 +1,7 @@
 /**
  * #1531, BR-AUDIO-033 items 12 and 13: what an Edge Function served with a voice to an app account, written to
- * `drive.record_served_narrations`. The measured listen counts only against it (`drive.record_creator_listen`).
+ * `drive.record_served_narrations`. `drive.record_poi_listen` reads it to mark each captured listen served or not
+ * (BR-AUDIO-033 3.i, #1524).
  * Contract: `docs/contracts/edge-functions.md`, section "Registro do que foi servido".
  *
  * Callers: `generate-description` (`answerItem`) and `generate-translated-audio` (stop mode). The same contract is kept,
