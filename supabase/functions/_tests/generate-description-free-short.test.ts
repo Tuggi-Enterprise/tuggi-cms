@@ -1355,3 +1355,120 @@ Deno.test('BR-CONTEUDO-003 (#1522 security review): the curation fields are read
   assertEquals(curationAsksOf('cms_admin', body), { force: true, rawContext: HINT, partnerInput: { story: HINT }, audioDuration: 120 });
   assertEquals(curationAsksOf('system', { force: 'yes' }).force, false);
 });
+
+// ── #1531, BR-AUDIO-033 items 12 and 13: what the answer served with a voice is recorded ────────────────────
+
+let servedCalls: Record<string, unknown>[] = [];
+/** Scripts drive.record_served_narrations after `arrange`, which resets the RPCs. */
+function recordsServed(answer: { data: unknown; error: { code?: string } | null } = { data: { items: 1, recorded: 1 }, error: null }) {
+  servedCalls = [];
+  scenario.rpcs.record_served_narrations = (args) => {
+    servedCalls.push(args!);
+    return answer;
+  };
+}
+/** The record runs after the answer; one turn of the loop lets it settle. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const POI_2 = '66666666-6666-4666-8666-666666666666';
+const FRESH_LONG = { ...LONG_PT, audio_url: 'http://a/long.mp3', updated_at: new Date().toISOString(), facts_pack_json: [{ category: 'h', text: 'x' }] };
+const SHORT_KEPT = { id: 's1', language: 'pt-br', gender: 'male', description_text: SHORT_TEXT, audio_url: 'http://a/short.mp3', source_description_id: LONG_ID, generation_meta: { source_description_hash: LONG_HASH } };
+const narration = (point_ref: string, variant: string) => ({ point_ref, source: 'point_narration', variant, route_id: null });
+
+Deno.test('BR-AUDIO-033 item 13 (#1531): the long served to a paying account is recorded as the full narration of the point, by the service role', async () => {
+  arrange({ state: 'metered', longs: [FRESH_LONG] });
+  recordsServed();
+  suppliers();
+  const { data } = await (await handler(request(FREE_BODY))).json();
+  await settle();
+  assertEquals([data.variant, data.audio_url], ['full', 'http://a/long.mp3']);
+  assertEquals(servedCalls, [{ p_user_id: PERMANENT.id, p_items: [narration(POI_ID, 'full')] }]);
+  assert(scenario.rpcAuth.includes('record_served_narrations:admin'), scenario.rpcAuth.join(' '));
+});
+
+Deno.test('BR-AUDIO-033 item 13 (#1531): the short served to the free account is recorded as the short narration of the point', async () => {
+  arrange({ longs: [LONG_PT], shorts: [SHORT_KEPT] });
+  recordsServed();
+  suppliers();
+  const { data } = await (await handler(request(FREE_BODY))).json();
+  await settle();
+  assertEquals(data.variant, 'short');
+  assertEquals(servedCalls, [{ p_user_id: PERMANENT.id, p_items: [narration(POI_ID, 'short')] }]);
+});
+
+Deno.test('BR-AUDIO-033 item 1 (#1531): the name with the invite is not a narration and records nothing', async () => {
+  arrange({ config: { free_short_audio: true, poi_audience: true }, audience: 'premium_only', facts: { facts_text: FACTS, sources: [] } });
+  recordsServed();
+  suppliers();
+  await expectName(await handler(request(FREE_BODY)), 'premium_only');
+  await settle();
+  assertEquals(servedCalls, []);
+});
+
+Deno.test('#1531: a batch records everything it served in one call, and an item that failed records nothing', async () => {
+  arrange({ state: 'metered', longs: [FRESH_LONG] });
+  scenario.tables.attractions = [
+    { id: POI_ID, name: 'Farol', entity_kind: 'poi' },
+    { id: POI_2, name: 'Forte', entity_kind: 'poi' },
+  ];
+  recordsServed();
+  suppliers();
+  const { batch_results } = await (await handler(request({ requests: [{ poi_id: POI_ID }, { poi_id: POI_2 }], language: 'pt-br' }))).json();
+  await settle();
+  assertEquals(batch_results.map((r: { status: string }) => r.status), ['success', 'success']);
+  assertEquals(servedCalls, [{ p_user_id: PERMANENT.id, p_items: [narration(POI_ID, 'full'), narration(POI_2, 'full')] }]);
+
+  arrange({ state: 'metered', slot: false });
+  scenario.tables.attractions = [{ id: POI_ID, name: 'Farol', entity_kind: 'poi' }];
+  recordsServed();
+  const failed = await (await handler(request({ requests: [{ poi_id: POI_ID }], language: 'pt-br' }))).json();
+  await settle();
+  assertEquals(failed.batch_results[0].status, 'error');
+  assertEquals(servedCalls, [], 'nothing served, no call');
+});
+
+Deno.test('#1531: text without a voice (the sheet, generate_audio false) and a CMS request record nothing', async () => {
+  for (const body of [{ ...FREE_BODY, origin: 'sheet' }, { ...FREE_BODY, generate_audio: false }]) {
+    arrange({ state: 'metered', longs: [FRESH_LONG] });
+    recordsServed();
+    suppliers();
+    assertEquals((await handler(request(body))).status, 200);
+    await settle();
+    assertEquals(servedCalls, [], JSON.stringify(body));
+  }
+  arrange({ state: 'metered', longs: [FRESH_LONG] });
+  scenario.tables.cms_users = { role: 'editor' };
+  recordsServed();
+  suppliers();
+  const { data } = await (await handler(request({ poi_id: POI_ID, language: 'pt-br' }))).json();
+  await settle();
+  assertEquals(data.audio_url, 'http://a/long.mp3');
+  assertEquals(servedCalls, [], 'the curation is not an account of the app');
+});
+
+Deno.test('#1531: a record that fails answers the same narration, and its log names no account and no point', async () => {
+  arrange({ state: 'metered', longs: [FRESH_LONG] });
+  recordsServed();
+  suppliers();
+  const expected = await (await handler(request(FREE_BODY))).json();
+  await settle();
+  for (const failure of [{ code: 'PGRST202' }, { code: '22P02' }]) {
+    arrange({ state: 'metered', longs: [FRESH_LONG] });
+    recordsServed({ data: null, error: failure });
+    suppliers();
+    const lines: string[] = [];
+    const saved = { log: console.log, warn: console.warn, error: console.error };
+    const keep = (...args: unknown[]) => void lines.push(args.map(String).join(' '));
+    Object.assign(console, { log: keep, warn: keep, error: keep });
+    let response: Response;
+    try {
+      response = await handler(request(FREE_BODY));
+      await settle();
+    } finally {
+      Object.assign(console, saved);
+    }
+    assertEquals([response.status, await response.json()], [200, expected]);
+    const line = lines.find((l) => l.includes('served narrations'));
+    assertEquals(line, `[Generate-Description] served narrations not recorded (sqlstate: ${failure.code}, items: 1)`);
+    for (const secret of [PERMANENT.id, PERMANENT.email!, POI_ID]) assert(!line!.includes(secret), line);
+  }
+});

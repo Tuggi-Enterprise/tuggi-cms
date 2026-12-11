@@ -27,6 +27,13 @@ import {
     type ShortDeps,
 } from "./short-variant.ts";
 import { readPlaceStanding } from "../_shared/place-standing.ts";
+import {
+    afterAnswer,
+    creatorTextServed,
+    pointNarrationServed,
+    recordServedNarrations,
+    type ServedNarration,
+} from "../_shared/served-narrations.ts";
 import { type CreatorStory, creatorStoryOf, findCreatorStoryStop } from "./creator-place-story.ts";
 import {
     generatePartnerPack,
@@ -1914,6 +1921,22 @@ serve(async (req) => {
             return { ...res, poi_id: poiId, variant: "full" };
         };
 
+        /**
+         * #1531, BR-AUDIO-033 items 12 and 13: what this answer serves with a voice to an app account, recorded once
+         * after it (`recordServed`). The name of a creator place comes back as `full` from `processPOIItem`, but it is
+         * the name the Tuggi says there, not his story: only the `creator_story` beside it is his text.
+         */
+        const served: ServedNarration[] = [];
+        const noteServed = (poiId: string, poiData: any, withVoice: boolean, answer: unknown, story: CreatorStory | null | undefined) => {
+            if (!fromApp || !withVoice || origin === "sheet") return;
+            const point = isNameOnlyCreatorPlace(poiData) ? null : pointNarrationServed(poiId, answer);
+            const creator = story ? creatorTextServed(story.stop.ref, story.route_id, story) : null;
+            for (const item of [point, creator]) if (item) served.push(item);
+        };
+        const recordServed = () => {
+            if (served.length) afterAnswer(recordServedNarrations(supabaseAdmin, authResult.userId!, served, "Generate-Description"));
+        };
+
         /** One POI, and at a creator's place the creator's story that follows its name (#1528). */
         const answerItem = async (
             poiId: string,
@@ -1922,6 +1945,7 @@ serve(async (req) => {
         ): Promise<Record<string, unknown>> => {
             const answer = await answerVariant(poiId, poiData, item);
             const story = await creatorStoryFor(poiData, item);
+            noteServed(poiId, poiData, item.withVoice, answer, story);
             return story === undefined ? answer : { ...answer, creator_story: story };
         };
 
@@ -2029,6 +2053,7 @@ serve(async (req) => {
                 },
             );
 
+            recordServed();
             return new Response(
                 JSON.stringify({ success: true, batch_results: results }),
                 { headers: createSecureHeaders(corsHeaders) },
@@ -2092,6 +2117,7 @@ serve(async (req) => {
                 },
             );
 
+            recordServed();
             return new Response(
                 JSON.stringify({ success: true, data: result }),
                 { headers: createSecureHeaders(corsHeaders) },

@@ -5,6 +5,7 @@ import { generateAudioWithTTS } from '../_shared/ttsGenerator.ts';
 import { validateAuthHeader, isOwnMachineKey } from '../_shared/auth-middleware.ts';
 import { createSecureHeaders } from '../_shared/security-headers.ts';
 import { readPlaceStanding } from '../_shared/place-standing.ts';
+import { afterAnswer, creatorTextServed, recordServedNarrations } from '../_shared/served-narrations.ts';
 import {
   validateRequestBody,
   createValidationErrorResponse,
@@ -1044,6 +1045,12 @@ serve(async (req) => {
           paying: () => {},
         },
       });
+      // #1531, BR-AUDIO-033 items 12 and 13: the creator's text this stop served with a voice to an app account,
+      // recorded after the answer. `play_poi_narration` records nothing here: the app asks generate-description.
+      const served = !fromOperator && answer.status === 200 ? creatorTextServed(stop.ref, routeId!, answer.body.data) : null;
+      if (served) {
+        afterAnswer(recordServedNarrations(supabaseAdmin, authResult.userId!, [served], 'Generate-Translated-Audio'));
+      }
       return new Response(
         JSON.stringify(answer.body),
         { status: answer.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }

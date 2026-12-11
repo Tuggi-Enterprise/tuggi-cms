@@ -599,3 +599,86 @@ Deno.test('#1527: with the places\' switch off the stop mode does not read the p
   assertEquals(data.reason, 'play_poi_narration');
   assert(!scenario.calls.includes('rpc:place_free_short_standing'));
 });
+
+// ── #1531, BR-AUDIO-033 item 13: the stop mode records the creator text it served, with its route ──────────
+
+let servedCalls: Record<string, unknown>[] = [];
+function recordsServed(answer: { data: unknown; error: { code?: string } | null } = { data: { items: 1, recorded: 1 }, error: null }) {
+  servedCalls = [];
+  scenario.rpcs.record_served_narrations = (args) => {
+    servedCalls.push(args!);
+    return answer;
+  };
+}
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const creatorText = (ref: string, variant: string) => ({ point_ref: ref, source: 'creator_text', variant, route_id: ROUTE_ID });
+
+Deno.test('BR-AUDIO-033 item 13 (#1531): a stop served whole records the stop ref as creator text of the route, annotation or POI stop', async () => {
+  for (const stop of [{ kind: 'annotation', ref: A1 }, { kind: 'poi', ref: P1 }]) {
+    arrange({ rows: { [stop.ref]: readyRow(stop.ref) } });
+    recordsServed();
+    suppliers();
+    const { data } = await (await handler(stopRequest(stop))).json();
+    await settle();
+    assertEquals(data.variant, 'full');
+    assertEquals(servedCalls, [{ p_user_id: PERMANENT.id, p_items: [creatorText(stop.ref, 'full')] }]);
+    assert(scenario.rpcAuth.includes('record_served_narrations:admin'), scenario.rpcAuth.join(' '));
+  }
+});
+
+Deno.test('BR-AUDIO-033 item 13 (#1531): the creator short served records the short variant', async () => {
+  arrange({ rows: { [A2]: readyRow(A2, { short_description: SHORT_TEXT, short_audio_url: 'http://a/short.mp3' }) } });
+  recordsServed();
+  suppliers();
+  await (await handler(stopRequest({ kind: 'annotation', ref: A2 }))).json();
+  await settle();
+  assertEquals(servedCalls, [{ p_user_id: PERMANENT.id, p_items: [creatorText(A2, 'short')] }]);
+});
+
+Deno.test('#1531: play_poi_narration and a closed stop record nothing here; the app asks generate-description', async () => {
+  arrange();
+  recordsServed();
+  suppliers();
+  assertEquals((await (await handler(stopRequest({ kind: 'poi', ref: P0 }))).json()).data.reason, 'play_poi_narration');
+  arrange({ poi: { approved: false, is_active: true, partner_client_id: null }, rows: { [P1]: readyRow(P1) } });
+  scenario.rpcs.record_served_narrations = (args) => (servedCalls.push(args!), { data: null, error: null });
+  assertEquals((await (await handler(stopRequest({ kind: 'poi', ref: P1 }))).json()).data.variant, null);
+  await settle();
+  assertEquals(servedCalls, []);
+});
+
+Deno.test('#1531: a CMS request in stop mode records nothing', async () => {
+  arrange({ state: 'unlimited', rows: { [A1]: readyRow(A1) } });
+  scenario.tables.cms_users = { role: 'editor' };
+  recordsServed();
+  suppliers();
+  const response = await handler(stopRequest({ kind: 'annotation', ref: A1 }));
+  await settle();
+  assertEquals(response.status, 200);
+  assertEquals(servedCalls, []);
+});
+
+Deno.test('#1531: a record that fails answers the same stop, and its log names no account, no stop and no route', async () => {
+  arrange({ rows: { [A1]: readyRow(A1) } });
+  recordsServed();
+  suppliers();
+  const expected = await (await handler(stopRequest({ kind: 'annotation', ref: A1 }))).json();
+  await settle();
+  arrange({ rows: { [A1]: readyRow(A1) } });
+  recordsServed({ data: null, error: { code: 'PGRST202' } });
+  suppliers();
+  const lines: string[] = [];
+  const saved = { log: console.log, warn: console.warn, error: console.error };
+  const keep = (...args: unknown[]) => void lines.push(args.map(String).join(' '));
+  Object.assign(console, { log: keep, warn: keep, error: keep });
+  let response: Response;
+  try {
+    response = await handler(stopRequest({ kind: 'annotation', ref: A1 }));
+    await settle();
+  } finally {
+    Object.assign(console, saved);
+  }
+  assertEquals([response.status, await response.json()], [200, expected]);
+  const line = lines.find((l) => l.includes('served narrations'));
+  assertEquals(line, '[Generate-Translated-Audio] served narrations not recorded (sqlstate: PGRST202, items: 1)');
+});

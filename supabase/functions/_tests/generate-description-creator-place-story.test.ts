@@ -298,3 +298,49 @@ Deno.test('#1528: from the sheet, or from the published app, the answer is the o
   assertEquals('creator_story' in data, false);
   assert(!scenario.calls.includes('from:custom_route_revisions'), 'the route was looked for');
 });
+
+// ── #1531, BR-AUDIO-033 items 1 and 13: at a creator place, only his story is a served narration ────────────
+
+let servedCalls: Record<string, unknown>[] = [];
+function recordsServed() {
+  servedCalls = [];
+  scenario.rpcs.record_served_narrations = (args) => {
+    servedCalls.push(args!);
+    return { data: { items: 1, recorded: 1 }, error: null };
+  };
+}
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const creatorText = (variant: string) => ({ point_ref: ANNOTATION, source: 'creator_text', variant, route_id: ROUTE });
+
+Deno.test('BR-AUDIO-033 items 1 and 13 (#1531): whoever pays at a creator place records the story whole with its route, never the name', async () => {
+  arrange({ state: 'metered', creatorSwitch: true });
+  recordsServed();
+  const { data } = await (await handler(request(PAID_BODY))).json();
+  await settle();
+  assertEquals([data.variant, data.audio_url], ['full', 'https://a/name.mp3'], 'the name answers as the long');
+  assertEquals(servedCalls, [{ p_user_id: PERMANENT.id, p_items: [creatorText('full')] }]);
+});
+
+Deno.test('BR-AUDIO-033 item 13 (#1531): the free account records the creator short, in the batch too, one call per answer', async () => {
+  arrange({ state: 'free', creatorSwitch: true });
+  recordsServed();
+  await (await handler(request(FREE_BODY))).json();
+  await settle();
+  assertEquals(servedCalls, [{ p_user_id: PERMANENT.id, p_items: [creatorText('short')] }]);
+  recordsServed();
+  const { poi_id: _id, ...shared } = FREE_BODY;
+  await (await handler(request({ ...shared, requests: [{ poi_id: PLACE_ID, trigger_point_id: 't1' }] }))).json();
+  await settle();
+  assertEquals(servedCalls, [{ p_user_id: PERMANENT.id, p_items: [creatorText('short')] }]);
+});
+
+Deno.test('BR-AUDIO-033 item 1 (#1531): the invite and the null story record nothing', async () => {
+  arrange({ state: 'free', creatorSwitch: true, submittedAt: BEFORE_LICENCE });
+  recordsServed();
+  await (await handler(request(FREE_BODY))).json();
+  arrange({ state: 'metered', creatorSwitch: true, routes: [] });
+  scenario.rpcs.record_served_narrations = (args) => (servedCalls.push(args!), { data: null, error: null });
+  await (await handler(request(PAID_BODY))).json();
+  await settle();
+  assertEquals(servedCalls, []);
+});
