@@ -67,6 +67,7 @@ import {
   Database,
   Gift,
   Hourglass,
+  ToggleRight,
   Inbox,
   MessageSquarePlus,
   Handshake,
@@ -284,6 +285,8 @@ function catalogue(): { basic: NavEntry[]; modules: NavEntry[] } {
               // The moderation of display name, @ and bio (#1144, BR-USUARIO-051 item 5): reports and filter lists.
               item('/admin/public-names', 'public_names', ShieldAlert),
               item('/admin/audit-logs', 'audit_logs', Activity),
+              // What the free account hears, by kind of content, and the sample of a creator's route (#1530).
+              item('/admin/content-switches', 'content_switches', ToggleRight),
               // Os números das horas concedidas (#855): escrita só por `drive.set_reward_setting`.
               item('/admin/reward-settings', 'reward_settings', Hourglass),
             ],

@@ -208,6 +208,8 @@ test('o catálogo do admin é exatamente este — apagar um destino tem de doer'
     '/admin/app-campaigns',
     '/admin/audit-logs',
     '/admin/clients',
+    // The switches of the single model and the sample of a creator's route (#1530).
+    '/admin/content-switches',
     // The contribution ranking (#1347), next to Routes.
     '/admin/contribution-ranking',
     '/admin/coupons',

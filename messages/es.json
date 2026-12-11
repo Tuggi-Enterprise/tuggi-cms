@@ -98,6 +98,7 @@
     "section_diagnostics": "Diagnóstico",
     "coupons": "Cupones",
     "audit_logs": "Registros de Auditoría",
+    "content_switches": "Interruptores",
     "reward_settings": "Horas concedidas",
     "user_base": "Base de Usuarios",
     "finance": "Finanzas",
@@ -6429,5 +6430,56 @@
         "unknown": "Un campo no pasó la validación. Revisa los campos e inténtalo de nuevo."
       }
     }
+  },
+  "ContentSwitches": {
+    "title": "Interruptores del modelo único",
+    "subtitle": "Activan o desactivan lo que escucha el plan gratis. El cambio vale al instante, sin versión nueva de la app.",
+    "reload": "Recargar",
+    "loading": "Cargando…",
+    "retry": "Intentar de nuevo",
+    "sections": {
+      "audience": {
+        "title": "Lo que escucha el plan gratis"
+      },
+      "sample": {
+        "title": "Ruta del creador"
+      }
+    },
+    "items": {
+      "free_short_audio": {
+        "label": "El gratis escucha la versión corta",
+        "effect": "Las cuentas gratis encienden la guía y escuchan la versión corta de los puntos de Tuggi. Desactivada, no escuchan narración."
+      },
+      "free_short_creator": {
+        "label": "El gratis escucha la corta del creador",
+        "effect": "Las cuentas gratis escuchan la versión corta del contenido de creadores. Desactivada, no escuchan nada de ese tipo, salvo la muestra de la ruta."
+      },
+      "free_short_place": {
+        "label": "Historia de establecimiento sin plan",
+        "effect": "El establecimiento que dejó de pagar mantiene la versión corta de su última historia aprobada, para todos. Desactivada, nadie la escucha."
+      },
+      "creator_route_full_stops": {
+        "label": "Paradas completas en la ruta de un creador",
+        "effect": "Cuántas paradas de la ruta de un creador escucha completas una cuenta gratis antes de pasar a la versión corta."
+      }
+    },
+    "needs_audio": "Sin efecto: \"El gratis escucha la versión corta\" está desactivada.",
+    "state": {
+      "on": "Activada",
+      "off": "Desactivada",
+      "missing": "No encontrada en la base"
+    },
+    "last_change": "Último cambio: {name}, {date}",
+    "never_changed": "Sin cambios desde su creación",
+    "unknown_person": "cuenta eliminada",
+    "saved_on": "Activada. Vale desde ahora.",
+    "saved_off": "Desactivada.",
+    "write_error": "No se pudo guardar. Inténtalo de nuevo.",
+    "write_error_code": "No se pudo guardar (código {code}). Inténtalo de nuevo.",
+    "read_error": "No se pudieron leer los interruptores.",
+    "read_error_code": "No se pudieron leer los interruptores (código {code}).",
+    "no_permission": "Solo los administradores pueden cambiar los interruptores.",
+    "back": "Volver al dashboard",
+    "footer_note": "Vale para la app desde el build del lanzamiento. La app antigua no cambia."
   }
 }

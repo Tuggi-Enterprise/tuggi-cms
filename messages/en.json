@@ -98,6 +98,7 @@
     "section_diagnostics": "Diagnostics",
     "coupons": "Coupons",
     "audit_logs": "Audit Logs",
+    "content_switches": "Switches",
     "reward_settings": "Reward hours",
     "user_base": "User Base",
     "finance": "Finance",
@@ -6446,5 +6447,56 @@
         "unknown": "A field did not pass validation. Check the fields and try again."
       }
     }
+  },
+  "ContentSwitches": {
+    "title": "Single-model switches",
+    "subtitle": "Turn on or off what the free tier hears. A change takes effect right away, no new app version needed.",
+    "reload": "Reload",
+    "loading": "Loading…",
+    "retry": "Try again",
+    "sections": {
+      "audience": {
+        "title": "What the free tier hears"
+      },
+      "sample": {
+        "title": "Creator route"
+      }
+    },
+    "items": {
+      "free_short_audio": {
+        "label": "Free hears the short version",
+        "effect": "Free accounts can turn the guide on and hear the short version of Tuggi points. Off, free accounts hear no narration."
+      },
+      "free_short_creator": {
+        "label": "Free hears the creator's short version",
+        "effect": "Free accounts hear the short version of creator content. Off, they hear none of it, except the route sample."
+      },
+      "free_short_place": {
+        "label": "Venue story after the plan ends",
+        "effect": "A venue that stopped paying keeps the short version of its last approved story, for everyone. Off, nobody hears it."
+      },
+      "creator_route_full_stops": {
+        "label": "Full stops in a creator route",
+        "effect": "How many stops of a creator's route a free account hears in full before switching to the short version."
+      }
+    },
+    "needs_audio": "No effect: \"Free hears the short version\" is off.",
+    "state": {
+      "on": "On",
+      "off": "Off",
+      "missing": "Not found in the database"
+    },
+    "last_change": "Last changed by {name}, {date}",
+    "never_changed": "Never changed since it was created",
+    "unknown_person": "removed account",
+    "saved_on": "On. It applies from now on.",
+    "saved_off": "Off.",
+    "write_error": "Could not save. Try again.",
+    "write_error_code": "Could not save (code {code}). Try again.",
+    "read_error": "Could not read the switches.",
+    "read_error_code": "Could not read the switches (code {code}).",
+    "no_permission": "Only admins can change switches.",
+    "back": "Back to the dashboard",
+    "footer_note": "Applies to the app from the launch build on. The old app does not change."
   }
 }

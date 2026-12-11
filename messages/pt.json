@@ -98,6 +98,7 @@
     "section_diagnostics": "Diagnóstico",
     "coupons": "Cupons",
     "audit_logs": "Registros de Auditoria",
+    "content_switches": "Chaves",
     "reward_settings": "Horas concedidas",
     "user_base": "Base de Usuários",
     "finance": "Financeiro",
@@ -8540,5 +8541,56 @@
         "unknown": "Um campo não passou na validação. Confira os campos e tente de novo."
       }
     }
+  },
+  "ContentSwitches": {
+    "title": "Chaves do modelo único",
+    "subtitle": "Ligam e desligam o que o grátis ouve. A mudança vale na hora, sem versão nova do app.",
+    "reload": "Recarregar",
+    "loading": "Carregando…",
+    "retry": "Tentar de novo",
+    "sections": {
+      "audience": {
+        "title": "O que o grátis ouve"
+      },
+      "sample": {
+        "title": "Roteiro do criador"
+      }
+    },
+    "items": {
+      "free_short_audio": {
+        "label": "Grátis ouve a versão curta",
+        "effect": "O grátis liga o guia e ouve a versão curta dos pontos da Tuggi. Desligada, o grátis não ouve narração."
+      },
+      "free_short_creator": {
+        "label": "Grátis ouve a curta do criador",
+        "effect": "O grátis ouve a versão curta do conteúdo de criador. Desligada, não ouve nada desse tipo, salvo a amostra do roteiro."
+      },
+      "free_short_place": {
+        "label": "História de estabelecimento sem plano",
+        "effect": "O estabelecimento que parou de pagar mantém a versão curta da última história aprovada, para todos. Desligada, ninguém ouve essa história."
+      },
+      "creator_route_full_stops": {
+        "label": "Paradas inteiras no roteiro de criador",
+        "effect": "Quantas paradas do roteiro de um criador o grátis ouve inteiras, antes de passar à versão curta."
+      }
+    },
+    "needs_audio": "Sem efeito: a chave \"Grátis ouve a versão curta\" está desligada.",
+    "state": {
+      "on": "Ligada",
+      "off": "Desligada",
+      "missing": "Não encontrada no banco"
+    },
+    "last_change": "Última mudança: {name}, {date}",
+    "never_changed": "Nunca mudou desde a criação",
+    "unknown_person": "conta removida",
+    "saved_on": "Ligada. Vale a partir de agora.",
+    "saved_off": "Desligada.",
+    "write_error": "Não deu para salvar. Tente de novo.",
+    "write_error_code": "Não deu para salvar (código {code}). Tente de novo.",
+    "read_error": "Não foi possível ler as chaves.",
+    "read_error_code": "Não foi possível ler as chaves (código {code}).",
+    "no_permission": "Só administradores mudam as chaves.",
+    "back": "Voltar ao dashboard",
+    "footer_note": "Vale para o app a partir do build do lançamento. O app antigo não muda."
   }
 }
