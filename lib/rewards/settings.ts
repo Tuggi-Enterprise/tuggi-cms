@@ -47,6 +47,8 @@ const SERVER_ONLY_UNITS: Record<string, RewardUnit> = {
   'podium.min_trips': 'count',
   // #1377, BR-CONTEUDO-010: get_reward_settings never serves the anti-abuse limit to the app.
   'content.generation_daily_abuse_limit': 'count',
+  // #1522, BR-ROTA-009 item 7.g.iii: the sample of a creator's route; since 20261210223000 the app gets no content.* key.
+  'content.creator_route_full_stops': 'count',
 }
 
 /**
@@ -148,6 +150,7 @@ export function ruleOf(key: string): string | null {
   if (key.startsWith('wallet.')) return 'BR-MONETIZACAO-089'
   // `partner_brand.days` (item 7) and, since #1482, `partner_brand.pilot_months` (item 9.g.iii).
   if (key.startsWith('partner_brand.')) return 'BR-B2B-070'
+  if (key === 'content.creator_route_full_stops') return 'BR-ROTA-009'
   // Both validities are BR-MONETIZACAO-086 (items 2.c and 2.d), not the program's rule.
   if (key === 'welcome.validity_days' || key === 'planned_trip.validity_days') return 'BR-MONETIZACAO-086'
   return PROGRAM_RULE[programOf(key)]
@@ -185,6 +188,8 @@ const NAMED: Record<string, string> = {
   'partner_brand.days': 'Marca do parceiro no app: dias desde a atribuição',
   // #1482: the pilot of a partner without a place, written by the database at the approval.
   'partner_brand.pilot_months': 'Piloto do parceiro sem local: meses desde a aprovação',
+  // #1522: provisional label, until the copy writes it.
+  'content.creator_route_full_stops': 'Roteiro de criador: paradas completas para a conta grátis',
 }
 
 /**

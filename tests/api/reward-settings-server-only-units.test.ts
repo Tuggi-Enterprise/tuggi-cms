@@ -7,7 +7,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mergeRewardReads } from '@/lib/rewards/settings'
+import { mergeRewardReads, ruleOf } from '@/lib/rewards/settings'
 
 test('BR-CONTEUDO-010: the generation limit shows with its unit, count, though get_reward_settings leaves it out', () => {
   const merged = mergeRewardReads(
@@ -18,4 +18,16 @@ test('BR-CONTEUDO-010: the generation limit shows with its unit, count, though g
   assert.ok(limit, 'the key is on the page')
   assert.equal(limit.value, 1000)
   assert.equal(limit.unit, 'count')
+})
+
+test('BR-ROTA-009 item 7.g.iii (#1522): N of the creator route sample shows with its unit and its rule, though the app no longer gets it', () => {
+  const merged = mergeRewardReads(
+    { updated_at: '2026-12-10T00:00:00Z', settings: {} },
+    { 'content.creator_route_full_stops': 2 }
+  )
+  const sample = merged.settings.find((s) => s.key === 'content.creator_route_full_stops')
+  assert.ok(sample, 'the key is on the page')
+  assert.equal(sample.value, 2)
+  assert.equal(sample.unit, 'count')
+  assert.equal(ruleOf('content.creator_route_full_stops'), 'BR-ROTA-009')
 })
