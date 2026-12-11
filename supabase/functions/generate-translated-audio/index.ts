@@ -39,7 +39,7 @@ import {
   stopAudioPath,
   type StopRef,
   stopRefOf,
-} from './creator-stop-short.ts';
+} from '../_shared/creator-stop-short.ts';
 import { rebuildReadModel } from '../_shared/read-model.ts';
 import { takeGenerationSlot } from '../_shared/generation-slot.ts';
 import {

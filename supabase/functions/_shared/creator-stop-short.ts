@@ -17,11 +17,11 @@
  * `master_audio/` or `short_audio/`: the orphan sweep (`core.find_orphan_audio_paths`) removes what those keep and this
  * table does not name. The text of a user route never goes to the log (security-reviewer, #945).
  */
-import { generateAudioWithTTS } from '../_shared/ttsGenerator.ts';
-import { translatePoiNameWithUsage } from '../_shared/translationUtility.ts';
-import { ComposeFailure } from '../_shared/masterPackGenerator.ts';
-import { GenerationFailure, GenerationFailureCode } from '../_shared/generation-failures.ts';
-import { stopNarration, type StopText } from '../_shared/route-moderation.ts';
+import { generateAudioWithTTS } from './ttsGenerator.ts';
+import { translatePoiNameWithUsage } from './translationUtility.ts';
+import { ComposeFailure } from './masterPackGenerator.ts';
+import { GenerationFailure, GenerationFailureCode } from './generation-failures.ts';
+import { stopNarration, type StopText } from './route-moderation.ts';
 import {
   composeShortNarration,
   mp3DurationSeconds,
@@ -32,7 +32,7 @@ import {
   shortMaxChars,
   speaksPastCeiling,
   storableAudioUrl,
-} from '../_shared/short-narration.ts';
+} from './short-narration.ts';
 
 export type StopRef = Pick<StopText, 'kind' | 'ref'>;
 

@@ -90,8 +90,8 @@ the production gate (BR-CONTEUDO-003) uses.
 `{ routeId, stop: { kind: 'poi' | 'annotation', ref }, accepts_variant: true, targetLanguage, voiceGender,
 device_language? }` answers `{ success: true, data: { variant: 'full' | 'short' | null, description, audio_url,
 reason? } }`, the shape of `generate-description`. The decision is `stopVariantOf` (`_shared/short-narration.ts`), the
-creator's short is `creator-stop-short.ts`. Without `accepts_variant` the `stop` is ignored and the request is the route
-mode of before. Contract: `docs/contracts/edge-functions.md` (workspace), section "Variante por tipo de conteúdo".
+creator's short is `_shared/creator-stop-short.ts` (shared with `generate-description` since #1528).
+Without `accepts_variant` the `stop` is ignored and the request is the route mode of before. Contract: `docs/contracts/edge-functions.md` (workspace), section "Variante por tipo de conteúdo".
 
 ## Batch mode: first screening of user routes (#945, BR-ROTA-006)
 

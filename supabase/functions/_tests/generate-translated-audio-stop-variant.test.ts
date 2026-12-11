@@ -23,7 +23,7 @@ import {
   stopAudioPath,
   stopRefOf,
   stopShortAudioPath,
-} from '../generate-translated-audio/creator-stop-short.ts';
+} from '../_shared/creator-stop-short.ts';
 
 // ── Pure decisions ──────────────────────────────────────────────────────────────────────────────
 
