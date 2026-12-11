@@ -64,6 +64,8 @@ interface World {
   longHashAfterWrite?: string;
   /** #1523: the name audio of the POI is already in the bucket (link ii of BR-MONETIZACAO-092 9.f). */
   nameAudio?: boolean;
+  /** #1529: the `nickname` of the creator's account, or the error of its read. */
+  creatorNickname?: string | null | 'error';
 }
 
 let slotCalls = 0;
@@ -91,6 +93,7 @@ function arrange(world: World = {}) {
     },
   };
   const longs = world.longs ?? [];
+  if (world.creatorNickname === 'error') scenario.tableErrors = { profiles: () => ({ code: '42501' }) };
   scenario.tables = {
     attractions: (chain: string[]) =>
       chain.includes('maybeSingle')
@@ -98,6 +101,7 @@ function arrange(world: World = {}) {
         : (world.poi ?? { id: POI_ID, name: 'Farol de Arraial', city: 'Arraial do Cabo', state: 'RJ', country: 'Brazil', entity_kind: 'poi' }),
     attraction_sponsorships: () => (world.sponsorship ? [world.sponsorship] : []),
     travel_diary_annotations: () => (world.annotationAt ? { created_at: world.annotationAt } : null),
+    profiles: () => (typeof world.creatorNickname === 'string' && world.creatorNickname !== 'error' ? { nickname: world.creatorNickname } : null),
     attraction_grounding_misses: (chain: string[]) => chain.includes('maybeSingle') && world.miss ? { missed_at: world.miss } : null,
     attraction_grounding_facts: (chain: string[]) => chain.includes('maybeSingle') ? (world.facts ?? null) : null,
     attraction_free_descriptions: (chain: string[]) => {
@@ -975,15 +979,17 @@ Deno.test('BR-MONETIZACAO-092 9.f link ii: the name audio already in the bucket 
   assertEquals([slotCalls, paidCalls()], [0, 0]);
 });
 
-Deno.test('BR-MONETIZACAO-092 9.f, BR-ROTA-009 7.g.i: the creator\'s short that is refused plays his name with the invite', async () => {
+Deno.test('BR-MONETIZACAO-092 9.f, BR-ROTA-009 7.g.i: the creator\'s short that is refused plays his name with the invite and his @', async () => {
   arrange({
     config: { free_short_audio: true, poi_audience: false, free_short_creator: true },
-    poi: CREATOR_POI,
+    poi: { ...CREATOR_POI, discovered_by_user_id: 'u-creator' },
     annotationAt: '2026-12-09T10:00:00Z',
     longs: [LONG_PT],
+    creatorNickname: 'ana.viaja',
   });
   suppliers({ shortText: ['Uma mula subiu a lâmpada.', 'Em 1836 a mula subiu.'] });
-  await expectName(await handler(request(FREE_BODY)), 'short_unavailable');
+  const data = await expectName(await handler(request(FREE_BODY)), 'short_unavailable');
+  assertEquals(data.creator_handle, 'ana.viaja');
   assertEquals(slotCalls, 1, 'one slot for the item, the short and then the name');
 });
 
@@ -1050,4 +1056,45 @@ Deno.test('BR-CONTEUDO-010: the guard of one item takes one slot, and a refused 
   assertEquals(claims, 1);
   assert(second instanceof Error);
   assertEquals(onceGuard(undefined), undefined);
+});
+
+// ── The @ of the creator on his short (#1529, BR-USUARIO-050) ──────────────────────────────────────
+
+Deno.test('#1529 BR-USUARIO-050: the creator\'s short carries his public @, and only it', async () => {
+  arrange({
+    config: { free_short_audio: true, poi_audience: false, free_short_creator: true },
+    poi: { ...CREATOR_POI, discovered_by_user_id: 'u-creator' },
+    annotationAt: '2026-12-09T10:00:00Z',
+    longs: [LONG_PT],
+    creatorNickname: 'ana.viaja',
+  });
+  suppliers();
+  const { data } = await (await handler(request(FREE_BODY))).json();
+  assertEquals([data.variant, data.creator_handle], ['short', 'ana.viaja']);
+  assert(scenario.calls.includes('from:profiles'));
+});
+
+Deno.test('#1529: a short of the Tuggi carries no @, and no profile is read', async () => {
+  arrange({ longs: [LONG_PT] });
+  suppliers();
+  const { data } = await (await handler(request(FREE_BODY))).json();
+  assertEquals([data.variant, data.creator_handle], ['short', null]);
+  assertEquals(scenario.calls.includes('from:profiles'), false);
+});
+
+Deno.test('#1529: without the account (the credit leaves with it) or on a read that fails, no @, and the short still plays', async () => {
+  for (const nickname of [null, 'error'] as const) {
+    arrange({
+      config: { free_short_audio: true, poi_audience: false, free_short_creator: true },
+      poi: { ...CREATOR_POI, discovered_by_user_id: 'u-creator' },
+      annotationAt: '2026-12-09T10:00:00Z',
+      longs: [LONG_PT],
+      creatorNickname: nickname,
+    });
+    suppliers();
+    const response = await handler(request(FREE_BODY));
+    assertEquals(response.status, 200);
+    const { data } = await response.json();
+    assertEquals([data.variant, data.creator_handle], ['short', null]);
+  }
 });

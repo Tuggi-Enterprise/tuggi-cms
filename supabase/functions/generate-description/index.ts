@@ -152,7 +152,7 @@ const shortDeps: ShortDeps = { admin: supabaseAdmin, geminiKey: GEMINI_API_KEY, 
  * resort of the date of a creator's POI (`creatorContentSentAt`).
  */
 const ATTRACTION_COLUMNS =
-    "id, name, city, state, country, osm_tags, website, reference_links, entity_kind, type, partner_client_id, source_annotation_id, created_at, event_details!event_details_attraction_id_fkey(starts_at, ends_at, event_category, venue_attraction_id), place_details(place_type)";
+    "id, name, city, state, country, osm_tags, website, reference_links, entity_kind, type, partner_client_id, source_annotation_id, discovered_by_user_id, created_at, event_details!event_details_attraction_id_fkey(starts_at, ends_at, event_category, venue_attraction_id), place_details(place_type)";
 
 /**
  * BR-MONETIZACAO-093 (#1378), read only for the free account and only with `content.poi_audience` on: the audience of
@@ -179,6 +179,25 @@ async function audienceOf(poiId: string): Promise<{ audience: string; freeHears:
     }
     const freeHears = (sponsorships as { free_hears?: string }[] | null)?.[0]?.free_hears ?? null;
     return { audience, freeHears };
+}
+
+/**
+ * #1529, BR-USUARIO-050: the public @ of the creator whose content a POI born of his annotation is, for the invite "the
+ * whole version by @creator". It is the account of the credit "Descoberto por" (`discovered_by_user_id`, the same the
+ * route reads for `discovered_by_nickname`), and only its `nickname`: the name stays private. Without the account (the
+ * credit leaves with it, BR-ROTA-009 item 4) or on a read that fails, `null`, and the app shows the invite without a
+ * name. Never blocks the audio.
+ */
+async function creatorHandleOf(poi: { id?: unknown; discovered_by_user_id?: unknown }): Promise<string | null> {
+    if (typeof poi.discovered_by_user_id !== "string" || !poi.discovered_by_user_id) return null;
+    const { data, error } = await supabaseAdmin.schema("drive").from("profiles")
+        .select("nickname").eq("id", poi.discovered_by_user_id).maybeSingle();
+    if (error) {
+        console.error(`[Gen-Desc::${poi.id}] creator handle read failed (${error.code ?? "unknown"}): answered without it`);
+        return null;
+    }
+    const nickname = (data as { nickname?: unknown } | null)?.nickname;
+    return typeof nickname === "string" && nickname.trim() ? nickname.trim() : null;
 }
 
 /**
@@ -1727,12 +1746,17 @@ serve(async (req) => {
                 const withVoice = item.withVoice && origin !== "sheet";
                 // BR-MONETIZACAO-092 9.f: one slot for the item, whichever link of the chain produces.
                 const itemGuard = onceGuard(guard);
+                // #1529: the short and the name of creator content carry his @ for the invite; the others, null.
+                const withHandle = async (answer: Record<string, unknown>) => ({
+                    ...answer,
+                    creator_handle: kind === "creator" ? await creatorHandleOf(poiData) : null,
+                });
                 // BR-MONETIZACAO-092 9.f link ii: the name with the invite, where every link before it gives nothing.
                 const nameWithInvite = async (reason: NameReason) => {
                     console.log(`[Gen-Desc::${poiId}] ${kind} POI for the free account: the name with the invite (${reason}, BR-MONETIZACAO-092 9.f)`);
-                    return { ...await serveOrProduceName(shortDeps, {
+                    return await withHandle({ ...await serveOrProduceName(shortDeps, {
                         poiId, language: item.language, gender: item.gender, withVoice, poi: poiData, reason, guard: itemGuard,
-                    }) };
+                    }) });
                 };
                 if (decision.variant === NAME_VARIANT) return await nameWithInvite(decision.reason);
                 if (decision.variant === null) {
@@ -1758,10 +1782,10 @@ serve(async (req) => {
                 // BR-MONETIZACAO-092 9.f link i is this short for a point of the Tuggi (and the creator's own short
                 // for his content); when it cannot come, link ii (BR-ROTA-009 7.g.i: never silence for that).
                 try {
-                    return { ...await serveOrProduceShort(shortDeps, {
+                    return await withHandle({ ...await serveOrProduceShort(shortDeps, {
                         poiId, language: item.language, gender: item.gender, withVoice, origin, poi: poiData,
                         force: false, movementKind, guard: itemGuard, fromLongOnly: kind === "creator",
-                    }) };
+                    }) });
                 } catch (e) {
                     const failure = asGenerationFailure(e);
                     if (!shortFailureFallsToName(failure)) throw e;
