@@ -69,9 +69,13 @@ const LIST_MAX_PAGES = 20;
 
 export type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 
+/** A key secret that does not read as a PKCS#8 PEM: the code is the whole answer, never a piece of the value. */
+export type PlayKeyError = 'play_key_pkcs1' | 'play_key_unreadable';
+export type PlayAccount = ServiceAccount | { error: PlayKeyError };
+
 export interface PlayConfig {
   bucket: string;
-  account: ServiceAccount;
+  account: PlayAccount;
 }
 
 /**
@@ -86,13 +90,71 @@ export function playConfig(get: (name: string) => string | undefined): PlayConfi
 
 /**
  * The Play service account of the CMS, or null when either secret is missing. The one reader of the pair: the
- * reports job and `store-catalog` both go through it. A key pasted with literal `\n` is
- * turned back into lines.
+ * reports job and `store-catalog` both go through it. The key is read by `playPrivateKey`, so any of the usual ways
+ * of pasting it works; the e-mail secret wins, and the `client_email` of a pasted JSON only fills it when empty.
+ * A key that does not read answers `{ error }` with a code, so the caller names it before any call to Google.
  */
-export function playServiceAccount(get: (name: string) => string | undefined): ServiceAccount | null {
-  const clientEmail = (get(PLAY_ENV.email) ?? '').trim();
-  const privateKey = (get(PLAY_ENV.key) ?? '').replace(/\\n/g, '\n').trim();
-  return clientEmail && privateKey ? { clientEmail, privateKey } : null;
+export function playServiceAccount(get: (name: string) => string | undefined): PlayAccount | null {
+  const raw = get(PLAY_ENV.key) ?? '';
+  if (!raw.trim()) return null;
+  const key = playPrivateKey(raw);
+  if ('error' in key) return key;
+  const clientEmail = (get(PLAY_ENV.email) ?? '').trim() || key.clientEmail;
+  return clientEmail ? { clientEmail, privateKey: key.privateKey } : null;
+}
+
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/** The bytes of standard base64 (whitespace ignored), or null when it is not base64. */
+function base64Bytes(text: string): Uint8Array | null {
+  const body = text.replace(/\s+/g, '');
+  if (!body || body.length % 4 !== 0 || !BASE64.test(body)) return null;
+  const bin = atob(body);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** Without one pair of outer double or single quotes. */
+const unquote = (s: string) => (/^(["']).*\1$/s.test(s) ? s.slice(1, -1).trim() : s);
+
+/**
+ * The private key of the Play secret as a PKCS#8 PEM with real line breaks, which `pemToDer` of `ga4-data.ts`
+ * reads. Accepted, because they are the common ways of pasting it: the PEM itself; the PEM with literal `\n`, with
+ * the backslash doubled, or with CRLF; the PEM between quotes; the whole service account JSON (its `private_key`,
+ * and its `client_email` for the caller); that JSON in base64. A PKCS#1 key (`BEGIN RSA PRIVATE KEY`) is refused
+ * as `play_key_pkcs1`: WebCrypto imports only PKCS#8. Anything else is `play_key_unreadable`. The answer never
+ * carries the value or a part of it.
+ */
+export function playPrivateKey(raw: string): { privateKey: string; clientEmail: string } | { error: PlayKeyError } {
+  let value = unquote(raw.trim());
+  let clientEmail = '';
+  if (!value.startsWith('{') && !value.includes('-----BEGIN')) {
+    const bytes = base64Bytes(value);
+    const decoded = bytes ? new TextDecoder().decode(bytes).trim() : '';
+    if (decoded.startsWith('{')) value = decoded;
+  }
+  if (value.startsWith('{')) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      return { error: 'play_key_unreadable' };
+    }
+    const { private_key, client_email } = (parsed ?? {}) as Record<string, unknown>;
+    if (typeof private_key !== 'string') return { error: 'play_key_unreadable' };
+    value = unquote(private_key.trim());
+    if (typeof client_email === 'string') clientEmail = client_email.trim();
+  }
+  // Base64 has no backslash, so a run of backslashes before `n` or `r` is always an escaped line break.
+  value = value.replace(/\\+r/g, '').replace(/\\+n/g, '\n').replace(/\r\n?/g, '\n');
+  if (value.includes('-----BEGIN RSA PRIVATE KEY-----')) return { error: 'play_key_pkcs1' };
+  const pem = value.match(/-----BEGIN PRIVATE KEY-----([\s\S]*?)-----END PRIVATE KEY-----/);
+  const der = pem ? base64Bytes(pem[1]) : null;
+  // A DER key opens with a SEQUENCE (0x30); anything else would only fail later inside WebCrypto.
+  if (!der || der[0] !== 0x30) return { error: 'play_key_unreadable' };
+  const body = pem![1].replace(/\s+/g, '').replace(/(.{64})/g, '$1\n').replace(/\n$/, '');
+  return { privateKey: `-----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY-----`, clientEmail };
 }
 
 export type PlayFile = 'traffic_source' | 'country' | 'installs';
@@ -362,8 +424,11 @@ async function download(deps: PlayDeps, token: () => Promise<string>, name: stri
 }
 
 export async function collectPlayReports(deps: PlayDeps): Promise<PlayResult> {
+  const { account } = deps.config;
+  // A key secret that does not read is named by its code before any call, never by the value.
+  if ('error' in account) throw new Error(account.error);
   const draw = googleAccessToken(
-    deps.config.account,
+    account,
     STORAGE_READ_SCOPE,
     'play',
     deps.fetch,

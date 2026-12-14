@@ -5,7 +5,7 @@
  * The bucket has October and November 2026; the run on 2026-12-02 finds no December file yet.
  */
 import { assert, assertEquals } from './assert.ts';
-import { GOOGLE_TOKEN_URL } from '../_shared/ga4-data.ts';
+import { GOOGLE_TOKEN_URL, serviceAccountAssertion, type ServiceAccount } from '../_shared/ga4-data.ts';
 import {
   collectPlayReports,
   decodeReport,
@@ -19,6 +19,7 @@ import {
   type PlayInstallsRow,
   type PlayListingRow,
   playObject,
+  playServiceAccount,
   playSource,
   type PlayTermRow,
   STORAGE_API,
@@ -34,18 +35,20 @@ const TOKEN = 'ya29.test-storage-token';
 const bytes = (name: string) => Deno.readFileSync(new URL(`./fixtures/play/${name}`, import.meta.url));
 const text = (object: string) => decodeReport(bytes(object.split('/').at(-1)!));
 
-async function config(): Promise<PlayConfig> {
+/** A fresh RSA key, PKCS#8, as the PEM Google hands out in the service account JSON (64 characters a line). */
+async function pkcs8Pem(): Promise<string> {
   const pair = await crypto.subtle.generateKey(
     { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
     true,
     ['sign', 'verify'],
   );
   const der = new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey));
-  const b64 = btoa(String.fromCharCode(...der)).replace(/(.{64})/g, '$1\n');
-  return {
-    bucket: BUCKET,
-    account: { clientEmail: EMAIL, privateKey: `-----BEGIN PRIVATE KEY-----\n${b64}\n-----END PRIVATE KEY-----` },
-  };
+  const b64 = btoa(String.fromCharCode(...der)).replace(/(.{64})/g, '$1\n').replace(/\n$/, '');
+  return `-----BEGIN PRIVATE KEY-----\n${b64}\n-----END PRIVATE KEY-----`;
+}
+
+async function config(): Promise<PlayConfig & { account: ServiceAccount }> {
+  return { bucket: BUCKET, account: { clientEmail: EMAIL, privateKey: await pkcs8Pem() } };
 }
 
 /** What the bucket holds: the six fixture files, by object name. */
@@ -202,18 +205,16 @@ Deno.test('#1169: a file without a required column is refused with the columns i
   assertEquals(refused, 'play_report_columns traffic_source (found: Date, Package name, Source, Visitors)');
 });
 
-Deno.test('#1169: the secrets are the Play account of the CMS and the bucket name; any missing is not configured', () => {
+Deno.test('#1169: the secrets are the Play account of the CMS and the bucket name; any missing is not configured', async () => {
+  const pem = await pkcs8Pem();
   const env: Record<string, string> = {
     PLAY_REPORTS_BUCKET: ` gs://${BUCKET}/stats/ `,
     GOOGLE_SERVICE_ACCOUNT_EMAIL: EMAIL,
-    GOOGLE_SERVICE_ACCOUNT_KEY: '-----BEGIN PRIVATE KEY-----\\nAAAA\\n-----END PRIVATE KEY-----',
+    GOOGLE_SERVICE_ACCOUNT_KEY: pem.replace(/\n/g, '\\n'),
     GA4_SERVICE_ACCOUNT_JSON: '{"client_email":"other@x.iam.gserviceaccount.com"}',
   };
   const cfg = playConfig((n) => env[n]);
-  assertEquals(cfg, {
-    bucket: BUCKET,
-    account: { clientEmail: EMAIL, privateKey: '-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----' },
-  });
+  assertEquals(cfg, { bucket: BUCKET, account: { clientEmail: EMAIL, privateKey: pem } });
   for (const missing of ['PLAY_REPORTS_BUCKET', 'GOOGLE_SERVICE_ACCOUNT_EMAIL', 'GOOGLE_SERVICE_ACCOUNT_KEY']) {
     assertEquals(playConfig((n) => (n === missing ? undefined : env[n])), null, missing);
   }
@@ -471,4 +472,78 @@ Deno.test('#1169: a key that does not import is named, never forwarded', async (
   };
   const report = await runSocialCollect(deps(s, { config: cfg, fetch: rig().fetch }));
   assertEquals([report.play, run('play')?.detail], ['failed', 'play_token_failed']);
+});
+
+// The key secret, in every way it is commonly pasted. Each case signs an assertion with what was read, so the key
+// is proven to import, not only to look right.
+async function keyCases() {
+  const pem = await pkcs8Pem();
+  const json = JSON.stringify({ type: 'service_account', client_email: 'json@tuggi.iam.gserviceaccount.com', private_key: `${pem}\n` });
+  return {
+    pem,
+    cases: {
+      'plain PEM': pem,
+      'PEM with literal \\n': pem.replace(/\n/g, '\\n'),
+      'PEM with doubled \\\\n': pem.replace(/\n/g, '\\\\n'),
+      'PEM between double quotes': `"${pem.replace(/\n/g, '\\n')}\\n"`,
+      'PEM between single quotes': `'${pem}'`,
+      'PEM with CRLF': pem.replace(/\n/g, '\r\n'),
+      'whole service account JSON': json,
+      'service account JSON in base64': btoa(json),
+    } as Record<string, string>,
+  };
+}
+
+Deno.test('the Play key secret reads as PKCS#8 from every common paste, and the key signs', async () => {
+  const { pem, cases } = await keyCases();
+  for (const [name, key] of Object.entries(cases)) {
+    const account = playServiceAccount((n) => ({ GOOGLE_SERVICE_ACCOUNT_EMAIL: EMAIL, GOOGLE_SERVICE_ACCOUNT_KEY: key })[n]);
+    assert(account && !('error' in account), `${name}: ${JSON.stringify(account && 'error' in account ? account : null)}`);
+    assertEquals(account.privateKey, pem, name);
+    assertEquals(account.clientEmail, EMAIL, `${name}: the e-mail secret wins`);
+    assert(typeof (await serviceAccountAssertion(account, 0, STORAGE_READ_SCOPE)) === 'string', name);
+  }
+});
+
+Deno.test('the client_email of a pasted service account JSON fills an empty e-mail secret, and only then', async () => {
+  const { cases } = await keyCases();
+  for (const name of ['whole service account JSON', 'service account JSON in base64']) {
+    const account = playServiceAccount((n) => (n === 'GOOGLE_SERVICE_ACCOUNT_KEY' ? cases[name] : '  '));
+    assert(account && !('error' in account), name);
+    assertEquals(account.clientEmail, 'json@tuggi.iam.gserviceaccount.com', name);
+  }
+  // A plain PEM has no e-mail of its own: without the secret the pair is missing.
+  assertEquals(playServiceAccount((n) => (n === 'GOOGLE_SERVICE_ACCOUNT_KEY' ? cases['plain PEM'] : undefined)), null);
+  assertEquals(playServiceAccount((n) => (n === 'GOOGLE_SERVICE_ACCOUNT_EMAIL' ? EMAIL : undefined)), null);
+});
+
+Deno.test('a PKCS#1 key is refused as play_key_pkcs1 and anything else as play_key_unreadable, with no piece of the value', async () => {
+  const { pem } = await keyCases();
+  const body = pem.split('\n')[1];
+  const read = (key: string) => playServiceAccount((n) => ({ GOOGLE_SERVICE_ACCOUNT_EMAIL: EMAIL, GOOGLE_SERVICE_ACCOUNT_KEY: key })[n]);
+  const pkcs1 = pem.replace(/BEGIN PRIVATE KEY/, 'BEGIN RSA PRIVATE KEY').replace(/END PRIVATE KEY/, 'END RSA PRIVATE KEY');
+  assertEquals(read(pkcs1), { error: 'play_key_pkcs1' });
+  assertEquals(read(JSON.stringify({ private_key: pkcs1 })), { error: 'play_key_pkcs1' });
+  const garbage: Record<string, string> = {
+    'not a key': 'not-a-key-secret-value',
+    'PEM with a broken body': pem.replace(body, `${body.slice(0, 20)}%%${body.slice(22)}`),
+    'PEM with no end': pem.split('-----END')[0],
+    'base64 that is not a key': `-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----`,
+    'encrypted PKCS#8': pem.replace(/PRIVATE KEY/g, 'ENCRYPTED PRIVATE KEY'),
+    'JSON without private_key': '{"client_email":"json@tuggi.iam.gserviceaccount.com"}',
+    'broken JSON': `{"private_key": "${body}`,
+  };
+  for (const [name, key] of Object.entries(garbage)) {
+    const answer = read(key);
+    assertEquals(answer, { error: 'play_key_unreadable' }, name);
+    assert(!JSON.stringify(answer).includes(body.slice(0, 12)) && !JSON.stringify(answer).includes('not-a-key'), name);
+  }
+});
+
+Deno.test('the play job records a key that does not read by its code, with no call to Google', async () => {
+  const { s, run } = store();
+  const r = rig();
+  const cfg: PlayConfig = { bucket: BUCKET, account: { error: 'play_key_pkcs1' } };
+  const report = await runSocialCollect(deps(s, { config: cfg, fetch: r.fetch }));
+  assertEquals([report.play, run('play')?.status, run('play')?.detail, r.calls.length], ['failed', 'error', 'play_key_pkcs1', 0]);
 });

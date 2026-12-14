@@ -31,6 +31,17 @@ import type { CatalogProduct, ProductResult, StoreResult } from '../_shared/stor
 
 const handler = await loadHandler('store-catalog');
 
+/** A fresh RSA key as a PKCS#8 PEM, the shape of the `private_key` of a service account JSON. */
+async function pkcs8Pem(): Promise<string> {
+  const pair = await crypto.subtle.generateKey(
+    { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+    true,
+    ['sign', 'verify'],
+  );
+  const der = new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey));
+  return `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...der))}\n-----END PRIVATE KEY-----`;
+}
+
 const REGION_VERSION = '2025/03';
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -207,15 +218,62 @@ Deno.test('an existing buy option keeps its id, other options go back unchanged,
   assertEquals(activations(play.calls).length, 0);
 });
 
-Deno.test('an option that is not ACTIVE and has nothing else to change is activated without a PATCH', async () => {
+const setState = (play: ReturnType<typeof fakePlay>, state: string) =>
+  ((play.products.get(PASS.productId) as { purchaseOptions: Array<{ state: string }> }).purchaseOptions[0].state = state);
+
+Deno.test('an INACTIVE product is off sale on purpose: apply never reactivates it, and the plan says inactive', async () => {
   const play = fakePlay();
   await run('apply', play, [PASS]);
-  (play.products.get(PASS.productId) as { purchaseOptions: Array<{ state: string }> }).purchaseOptions[0].state = 'INACTIVE';
+  setState(play, 'INACTIVE');
+  play.calls.length = 0;
+
+  // Nothing else to change: unchanged, no write at all.
+  const [same] = await run('apply', play, [PASS]);
+  assertEquals(same, {
+    productId: PASS.productId,
+    ok: true,
+    action: 'unchanged',
+    changes: [],
+    detail: { purchaseOptionId: 'buy', regions: 4, priceBR: '14.90', state: 'INACTIVE', inactive: true },
+  });
+  assertEquals(writes(play.calls), []);
+
+  // A new price is written, and the option stays INACTIVE.
+  const [priced] = await run('apply', play, [{ ...PASS, prices: { ...PASS.prices, BRL: '19.90' } }]);
+  assertEquals(priced, {
+    productId: PASS.productId,
+    ok: true,
+    action: 'update',
+    changes: ['price'],
+    detail: { purchaseOptionId: 'buy', state: 'INACTIVE', inactive: true },
+  });
+  assertEquals([patches(play.calls).length, activations(play.calls).length], [1, 0]);
+});
+
+Deno.test('a buy option still in DRAFT (a create cut before its activation) is activated without a PATCH', async () => {
+  const play = fakePlay();
+  await run('apply', play, [PASS]);
+  setState(play, 'DRAFT');
   play.calls.length = 0;
   const [r] = await run('apply', play, [PASS]);
   assert(r.ok && r.action === 'update', JSON.stringify(r));
   assertEquals([r.changes, r.detail.state], [['activation'], 'ACTIVE']);
   assertEquals([patches(play.calls).length, activations(play.calls).length], [0, 1]);
+});
+
+Deno.test('an existing product without a buy option gets one, created and activated', async () => {
+  const play = fakePlay({
+    [PASS.productId]: { productId: PASS.productId, purchaseOptions: [{ purchaseOptionId: 'rent-1', state: 'INACTIVE', rentOption: {} }] },
+  });
+  const [r] = await run('apply', play, [PASS]);
+  assertEquals(r, {
+    productId: PASS.productId,
+    ok: true,
+    action: 'update',
+    changes: ['price', 'listing', 'activation'],
+    detail: { purchaseOptionId: 'buy', state: 'ACTIVE' },
+  });
+  assertEquals(activations(play.calls).length, 1);
 });
 
 Deno.test('dry reads and diffs but never writes', async () => {
@@ -438,16 +496,10 @@ Deno.test('the body is refused at the first wrong field: store, product id, kind
 });
 
 Deno.test('the token is drawn with the androidpublisher scope only, from the Play service account pair', async () => {
-  const pair = await crypto.subtle.generateKey(
-    { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
-    true,
-    ['sign', 'verify'],
-  );
-  const der = new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey));
-  const pem = `-----BEGIN PRIVATE KEY-----\\n${btoa(String.fromCharCode(...der))}\\n-----END PRIVATE KEY-----`;
+  const pem = (await pkcs8Pem()).replace(/\n/g, '\\n');
   const env: Record<string, string> = { GOOGLE_SERVICE_ACCOUNT_EMAIL: 'play@example.test', GOOGLE_SERVICE_ACCOUNT_KEY: pem };
   const account = playServiceAccount((n) => env[n]);
-  assert(account && account.privateKey.includes('\n-----END'), 'literal \\n becomes a line break');
+  assert(account && !('error' in account) && account.privateKey.includes('\n-----END'), 'literal \\n becomes a line break');
   assertEquals(playServiceAccount((n) => (n === 'GOOGLE_SERVICE_ACCOUNT_KEY' ? pem : undefined)), null);
 
   let assertion = '';
@@ -490,13 +542,24 @@ Deno.test('the function: 401 without a caller, 403 for a non admin, 400 for an u
   const missing = await handler(request(body));
   assertEquals([missing.status, await missing.json()], [503, { error: 'store_not_configured', store: 'google' }]);
   assertEquals(fetchCalls.filter((u) => u.includes('googleapis.com')), []);
+
+  // A key secret that does not read is named by its code, never by the value, still without a call to Google.
+  Deno.env.set('GOOGLE_SERVICE_ACCOUNT_EMAIL', 'play@example.test');
+  for (const [key, code] of [['not-a-key-secret-value', 'play_key_unreadable'], [(await pkcs8Pem()).replace(/PRIVATE KEY/g, 'RSA PRIVATE KEY'), 'play_key_pkcs1']]) {
+    Deno.env.set('GOOGLE_SERVICE_ACCOUNT_KEY', key);
+    const bad = await handler(request(body));
+    assertEquals([bad.status, await bad.json()], [503, { error: code, store: 'google' }]);
+  }
+  Deno.env.delete('GOOGLE_SERVICE_ACCOUNT_EMAIL');
+  Deno.env.delete('GOOGLE_SERVICE_ACCOUNT_KEY');
+  assertEquals(fetchCalls.filter((u) => u.includes('googleapis.com')), []);
   scenario.user = null;
   scenario.tables = {};
 });
 
 Deno.test('the function: BR-MONETIZACAO-095 item 2, the grant map is read through drive.get_product_grant and a refused product never reaches Google', async () => {
   Deno.env.set('GOOGLE_SERVICE_ACCOUNT_EMAIL', 'play@example.test');
-  Deno.env.set('GOOGLE_SERVICE_ACCOUNT_KEY', 'not-a-key');
+  Deno.env.set('GOOGLE_SERVICE_ACCOUNT_KEY', await pkcs8Pem());
   scenario.user = PERMANENT;
   scenario.tables = { cms_users: { role: 'admin' } };
   const asked: unknown[] = [];

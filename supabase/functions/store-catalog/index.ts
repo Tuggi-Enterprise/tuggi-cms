@@ -13,7 +13,8 @@
  *          changes: [price|listing|activation], detail, error }] }] }
  *        `dry` reads and diffs, never writes; `apply` writes only `create` and `update`.
  *   -> 400 bad body { error: 'invalid_body', field } (an unknown store too), 401 no valid caller, 403 a CMS user who
- *      is not admin, 405 any other method, 503 a store's secrets are missing or the grant map could not be read
+ *      is not admin, 405 any other method, 503 a store's secrets are missing (`store_not_configured`), its key does
+ *      not read (`play_key_pkcs1`, `play_key_unreadable`) or the grant map could not be read
  *
  * Gate: `requireAdmin` (our machine keys, or an active admin of `core.cms_users`). No delete. Before `dry` and `apply`
  * every product is checked against `drive.product_grant_map` through its one door, `drive.get_product_grant`
@@ -27,7 +28,7 @@
  * which is not a JWT; `requireAdmin` checks the caller itself).
  */
 import { requireAdmin } from '../_shared/auth-middleware.ts';
-import { googleAccessToken } from '../_shared/ga4-data.ts';
+import { googleAccessToken, GoogleApiError } from '../_shared/ga4-data.ts';
 import { playServiceAccount } from '../_shared/play-reports.ts';
 import { createAdminClient } from '../_shared/supabase-client.ts';
 import { catalogStatus, grantRefusals, type GrantRow, parseCatalogRequest, runCatalog } from '../_shared/store-catalog/catalog.ts';
@@ -39,12 +40,22 @@ const json = (body: unknown, status: number) =>
 
 const fetchFn = (url: string, init: RequestInit) => fetch(url, init);
 
-/** One factory per store; null when the store's secrets are missing. */
-const ADAPTERS: Record<StoreId, () => StoreAdapter | null> = {
+/**
+ * One factory per store; an error code when the store cannot be reached: `store_not_configured` (a secret is
+ * missing) or the code of a key secret that does not read (`play_key_pkcs1`, `play_key_unreadable`).
+ */
+const ADAPTERS: Record<StoreId, () => StoreAdapter | string> = {
   google: () => {
     const account = playServiceAccount((name) => Deno.env.get(name));
-    if (!account) return null;
-    return googlePlayAdapter(playPublisher(googleAccessToken(account, PLAY_PUBLISHER_SCOPE, 'play_publisher', fetchFn), fetchFn));
+    if (!account) return 'store_not_configured';
+    if ('error' in account) return account.error;
+    const draw = googleAccessToken(account, PLAY_PUBLISHER_SCOPE, 'play_publisher', fetchFn);
+    // A key that does not import throws WebCrypto's own error: it is named here, never forwarded.
+    const token = () =>
+      draw().catch((e) => {
+        throw e instanceof GoogleApiError ? e : new Error('play_token_failed');
+      });
+    return googlePlayAdapter(playPublisher(token, fetchFn));
   },
 };
 
@@ -68,9 +79,9 @@ Deno.serve(async (req) => {
   const adapters: StoreAdapter[] = [];
   for (const store of request.stores) {
     const adapter = ADAPTERS[store]();
-    if (!adapter) {
-      console.error(`[store-catalog] ${store} secrets missing`);
-      return json({ error: 'store_not_configured', store }, 503);
+    if (typeof adapter === 'string') {
+      console.error(`[store-catalog] ${store} ${adapter}`);
+      return json({ error: adapter, store }, 503);
     }
     adapters.push(adapter);
   }

@@ -28,6 +28,9 @@
 // Desired against current: the price wanted in every region is the one the conversion answers now, with BR, US and
 // the euro regions pinned to the catalog. A rerun with the same catalog and the same conversion is `unchanged` and
 // writes nothing. Nothing is deleted: a purchase option other than the buy option written here goes back as it was.
+// Taking a product off sale is leaving it INACTIVE (design doc, "Sem delete"), so a run only activates a buy option it
+// creates: a new product, a new buy option, or one still in DRAFT (a create cut before its activation). An INACTIVE
+// option keeps its state through any price or listing update, and the plan says `inactive` in its detail.
 // No log line, error or answer carries the key, the e-mail or the token: Google's words go through `googleErrorDetail`.
 
 import { GoogleApiError, googleApiError, googleErrorDetail } from '../ga4-data.ts';
@@ -197,6 +200,8 @@ export interface GooglePlan extends ProductPlan {
   regionsVersion: string;
   /** The buy option state before the write; null for a product or an option Play does not have yet. */
   currentState: string | null;
+  /** True only for a buy option this run creates (new, or DRAFT): an INACTIVE one is off sale on purpose. */
+  activate: boolean;
   body: Record<string, unknown>;
 }
 
@@ -270,13 +275,15 @@ async function planProduct(api: PlayPublisher, product: CatalogProduct): Promise
     .filter((o) => o.purchaseOptionId !== purchaseOptionId)
     .map(({ state: _state, ...rest }) => rest);
 
+  const activate = !buy || buy.state === 'DRAFT';
+  const inactive = !activate && buy?.state !== 'ACTIVE';
   const changes: Change[] = [];
   if (current) {
     const samePrice = regionsKey(buy?.regionalPricingAndAvailabilityConfigs) === regionsKey(regions) &&
       newRegionsKey(buy?.newRegionsConfig) === newRegionsKey(newRegionsConfig);
     if (!samePrice) changes.push('price');
     if (listingKey(current.listings) !== listingKey(listings)) changes.push('listing');
-    if (buy?.state !== 'ACTIVE') changes.push('activation');
+    if (activate) changes.push('activation');
   }
 
   return {
@@ -288,10 +295,12 @@ async function planProduct(api: PlayPublisher, product: CatalogProduct): Promise
       regions: regions.length,
       priceBR: moneyText(regions.find((r) => r.regionCode === 'BR')?.price),
       ...(buy?.state ? { state: buy.state } : {}),
+      ...(inactive ? { inactive: true } : {}),
     },
     purchaseOptionId,
     regionsVersion,
     currentState: buy?.state ?? null,
+    activate,
     body: {
       packageName: PLAY_PACKAGE,
       productId: product.productId,
@@ -313,8 +322,8 @@ const stateOf = (p: OneTimeProduct | null, id: string) => p?.purchaseOptions?.fi
 
 /**
  * Writes a `create` or `update` plan: the PATCH only when the product is new or its price or listing changed, the
- * activation only when the buy option is not ACTIVE, then reads it back. The state answered is the one Play holds
- * after the write, not the PATCH reply.
+ * activation only for a buy option this run creates (`plan.activate`) that is not ACTIVE yet, then reads it back. The
+ * state answered is the one Play holds after the write, not the PATCH reply; an INACTIVE option is answered INACTIVE.
  */
 async function applyPlan(api: PlayPublisher, plan: GooglePlan): Promise<ProductResult> {
   const { productId, purchaseOptionId, action, changes } = plan;
@@ -327,15 +336,17 @@ async function applyPlan(api: PlayPublisher, plan: GooglePlan): Promise<ProductR
     });
     state = stateOf((await api('PATCH', `${productPath(productId)}?${qs}`, 'patch', plan.body)) as OneTimeProduct, purchaseOptionId);
   }
-  if (state !== 'ACTIVE') {
+  if (plan.activate && state !== 'ACTIVE') {
     await api('POST', `${productPath(productId)}/purchaseOptions:batchUpdateStates`, 'activate', {
       requests: [{ activatePurchaseOptionRequest: { packageName: PLAY_PACKAGE, productId, purchaseOptionId } }],
     });
   }
   const after = stateOf(await readProduct(api, productId), purchaseOptionId);
-  return after === 'ACTIVE'
-    ? { productId, ok: true, action, changes, detail: { purchaseOptionId, state: after } }
-    : { productId, ok: false, action, changes, error: `play_not_active ${after ?? 'missing'}` };
+  if (plan.activate ? after !== 'ACTIVE' : !after) {
+    return { productId, ok: false, action, changes, error: `play_not_active ${after ?? 'missing'}` };
+  }
+  const inactive = after !== 'ACTIVE';
+  return { productId, ok: true, action, changes, detail: { purchaseOptionId, state: after, ...(inactive ? { inactive } : {}) } };
 }
 
 /** The Google Play adapter over one publisher client. */
