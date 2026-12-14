@@ -200,6 +200,12 @@ test('BR-EVENTO-002 item 2: a translation of an uncomposed source answers false'
   assert.equal(mod.isComposedWithVenue(translated, CHURCH), false)
 })
 
+test('#1577 BR-EVENTO-002: a story composed host first (no composition version) answers false', () => {
+  const hostFirst = { kind: 'master_2step', venue_attraction_id: CHURCH, venue_composed: true, venue_facts_language: 'pt-br' }
+  assert.equal(mod.isComposedWithVenue(hostFirst, CHURCH), false)
+  assert.equal(mod.selectTranslationSource([{ language: 'pt-br', description: 'x', generation_meta: hostFirst }], 'en-us', CHURCH), null)
+})
+
 test('BR-EVENTO-002 item 2: composed with ANOTHER host answers false', () => {
   const meta = mod.venueCompositionMeta(OTHER_VENUE, 'pt-br', true)
   assert.equal(mod.isComposedWithVenue(meta, CHURCH), false)
@@ -216,7 +222,13 @@ test('BR-EVENTO-002 item 2: an absent or unreadable trail fails closed', () => {
 const composedPtBr = {
   language: 'pt-br',
   description: 'Igreja Matriz da Nossa Senhora da Assunção. …e de 13 a 17 acontece aqui a Festa da Padroeira.',
-  generation_meta: { kind: 'master_2step', venue_attraction_id: CHURCH, venue_composed: true },
+  // #1577: composed the current way (event first), so the mark carries the composition version.
+  generation_meta: {
+    kind: 'master_2step',
+    venue_attraction_id: CHURCH,
+    venue_composed: true,
+    venue_composition: 'event-first-1577',
+  },
 }
 const preLinkPtBr = {
   language: 'pt-br',

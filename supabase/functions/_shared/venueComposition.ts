@@ -1,11 +1,13 @@
 // _shared/venueComposition.ts
 //
 // BR-EVENTO-002 — inside the event window, whoever reaches the HOST POI hears the
-// event narration generated WITH the host's facts ("Igreja Matriz da Nossa Senhora
-// da Assunção, ... and from the 13th to the 17th the Festa da Padroeira happens
-// here"). Item 2 of the rule is the load-bearing one: **the composed narration
-// contains the POI** — that is the only reason substituting the base narration does
-// not lose the POI. Item 3 is the fence around this module: the host POI is READ
+// event narration generated WITH the host's facts. Since the amendment of 2026-12-14
+// (#1577) it opens with the event and closes with one sentence about the host ("Festa
+// da Padroeira, from the 13th to the 17th, ... and it all happens here, at the Igreja
+// Matriz da Nossa Senhora da Assunção"), and it is the event's only text: the event
+// card shows it too. Item 2 of the rule is the load-bearing one: **the composed
+// narration contains the POI**, in that closing sentence — that is the only reason
+// substituting the base narration does not lose the POI. Item 3 is the fence around this module: the host POI is READ
 // here and never written, because dated content lives in the event.
 //
 // This module owns the three decisions that guarantee item 2 and are otherwise
@@ -31,7 +33,7 @@ export interface VenueDescriptionRow {
 }
 
 export interface VenueContext {
-    /** The name the narration must literally open with, in the listener's language. */
+    /** The host name the closing sentence says, in the listener's language (#1577). */
     name: string;
     /** The host's existing narration, used as context. Null when the host has none. */
     facts: string | null;
@@ -72,11 +74,11 @@ export function linkedVenueId(
 
 /**
  * BR-CONTEUDO-001 — "narration, NAME and description of the POI follow the user's
- * language". The host name is not decoration here: `masterPackGenerator` turns it
- * into a HARD RULE ("the narration's literal first words are <name>"), so reading
- * only the canonical `core.attractions.name` would force a Latin-script name as the
- * opening words of a narration the same prompt requires to be entirely in kanji —
- * and then hand that to a ja-JP TTS voice. The catalog already holds the translated
+ * language". The host name is not decoration here: `masterPackGenerator` makes the
+ * narration close by saying it (BR-EVENTO-002 item 2, #1577), so reading only the
+ * canonical `core.attractions.name` would force a Latin-script name into a narration
+ * the same prompt requires to be entirely in kanji — and then hand that to a ja-JP
+ * TTS voice. The catalog already holds the translated
  * name in `attraction_descriptions.name`, and it comes from the very same query as
  * the facts, so preferring it costs nothing.
  *
@@ -136,6 +138,21 @@ export function resolveVenueContext(
 export const VENUE_META_KEY = "venue_attraction_id";
 
 /**
+ * #1577, BR-EVENTO-002 as amended on 2026-12-14: which composition the stored text
+ * follows. Before it the narration opened at the host and pivoted to the event; from
+ * it on, it opens with the event and closes with one sentence about the host, and it
+ * names no performer, music genre or attraction the event's source does not give
+ * (item 5). A row without this exact value was composed the old way and is redone
+ * ONCE, on its next opening: the value is written on the way out. Change the shape of
+ * the composed narration again, change this value.
+ *
+ * A row written by hand (a migration correcting one event) is accepted when it carries
+ * this value and the host id, like any row this module marks.
+ */
+export const VENUE_COMPOSITION_KEY = "venue_composition";
+export const VENUE_COMPOSITION_VERSION = "event-first-1577";
+
+/**
  * @param venueId       the host this description was composed against.
  * @param factsLanguage language of the host facts used, null when the host had none.
  * @param composed      false only when the host row itself could not be read (a
@@ -152,6 +169,7 @@ export function venueCompositionMeta(
         [VENUE_META_KEY]: venueId,
         venue_facts_language: factsLanguage,
         venue_composed: composed,
+        [VENUE_COMPOSITION_KEY]: VENUE_COMPOSITION_VERSION,
     };
 }
 
@@ -178,7 +196,29 @@ export function isComposedWithVenue(
     venueId: string,
 ): boolean {
     if (!generationMeta || typeof generationMeta !== "object") return false;
-    return (generationMeta as Record<string, unknown>)[VENUE_META_KEY] === venueId;
+    const meta = generationMeta as Record<string, unknown>;
+    // #1577: the host alone is not enough; the text must follow the current composition.
+    return meta[VENUE_META_KEY] === venueId &&
+        meta[VENUE_COMPOSITION_KEY] === VENUE_COMPOSITION_VERSION;
+}
+
+/**
+ * The venue mark a pass that keeps the stored text (voice only) must carry forward.
+ * Without it the rewritten trail looks uncomposed, and the next opening regenerates a
+ * text that was right, including one corrected by hand (#1577). Empty when the stored
+ * text was not composed with this host the current way: then there is nothing to keep.
+ */
+export function carriedVenueMark(
+    generationMeta: unknown,
+    venueId: string | null,
+): Record<string, unknown> {
+    if (!venueId || !isComposedWithVenue(generationMeta, venueId)) return {};
+    const meta = generationMeta as Record<string, unknown>;
+    return venueCompositionMeta(
+        venueId,
+        typeof meta.venue_facts_language === "string" ? meta.venue_facts_language : null,
+        meta.venue_composed !== false,
+    );
 }
 
 /** A stored description of the entity being generated, as a translation source. */

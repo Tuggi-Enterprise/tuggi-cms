@@ -85,6 +85,7 @@ import {
 import {
     AUTHOR_TEXT_KIND,
     isAuthorOriginal,
+    carriedVenueMark,
     isComposedWithVenue,
     linkedVenueId,
     resolveVenueContext,
@@ -740,7 +741,8 @@ async function processPOIItem(
                 // empacotar, e inventar um para satisfazer este gate seria mentir na trilha. Com a
                 // exigência aqui, os 19 locais do backfill caíam para a geração fresca e batiam na
                 // guarda `PARTNER_WITHOUT_INPUT`: texto trocado, áudio nenhum, local mudo.
-                if (!imported && !force && !isStale && !hasAudio) {
+                // #1577: a linked event composed the old way is regenerated, not voiced as it is.
+                if (!imported && !force && !isStale && !hasAudio && composedWithVenue) {
                     console.log(`${LOG_PREFIX} Cache Hit (Description only, audio_url missing). Proceeding to TTS synthesis.`);
                     // E o texto vai JUNTO, que é o que o comentário sempre prometeu — ver
                     // `cachedForAudioOnly` no topo. Sem isto o passo 3 regera do zero.
@@ -857,7 +859,13 @@ async function processPOIItem(
             // #1088: the voice of a translation of an imported event keeps the hash its text was translated from.
             generationMeta = imported
                 ? { kind: "tts_only", grounded: null, source_description_hash: imported.description_hash }
-                : { kind: "tts_only", grounded: null, ...(storedFromAuthor ? { source_kind: AUTHOR_TEXT_KIND } : {}) };
+                : {
+                    kind: "tts_only",
+                    grounded: null,
+                    ...(storedFromAuthor ? { source_kind: AUTHOR_TEXT_KIND } : {}),
+                    // #1577: voicing keeps the venue mark of the text it voices, or the next opening redoes it.
+                    ...carriedVenueMark(rowBeforeLock?.generation_meta, venueId),
+                };
             // #1340: the stored text is the row `rowBeforeLock` kept; voicing a partner's name row keeps it one.
             if (isNameOnlyRow(rowBeforeLock?.generation_meta)) {
                 nameOnlySource ??= rowBeforeLock!.generation_meta as { origin?: unknown };

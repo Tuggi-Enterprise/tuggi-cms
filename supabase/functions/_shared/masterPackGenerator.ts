@@ -479,6 +479,23 @@ export const FULL_AUDIO_SECONDS = 25;
 /** Recorded in `generation_meta.prompt_version` by every row the compose of the long writes (#1404). */
 export const FULL_PROMPT_VERSION = 'full-1404';
 
+/**
+ * #1577: the prompt_version of an event's long, with or without a host. The event prompt changed (the program rule,
+ * BR-EVENTO-002 item 5, and the event-first order of a linked event); the POI and place prompts did not.
+ */
+export const EVENT_PROMPT_VERSION = 'full-1577';
+
+/**
+ * BR-EVENTO-002 item 5 (#1577), in the writing of any event. The facts of the host never count as the program: a
+ * church's history says nothing about who plays at the party in its square.
+ */
+export const EVENT_PROGRAM_RULE =
+    `PROGRAM RULE (events): name a performer, artist, band, music genre, dance or attraction ONLY if <verified_facts> states it for THIS event, and name only what is stated. If the facts give no program, say nothing about who performs or what is played — never fill the gap with what events like this usually have. Facts about the venue are never the event's program.`;
+
+/** The same rule at the search, where the facts are gathered (#1577). */
+export const EVENT_PROGRAM_SEARCH_RULE =
+    `- PROGRAM: gather performers, artists, music genres or attractions ONLY as the sources state them for THIS edition. If the sources give no program, write no bullet about who performs or what is played, and never guess it from what events like this usually have.`;
+
 interface EntityFrame {
     isEvent: boolean;
     isPlace: boolean;
@@ -644,7 +661,7 @@ export const retrieveGroundingFacts = async (
         // investigado por corrupção. Afirmação sobre pessoa viva num produto de turismo.
         `- OUT OF SCOPE, always: party politics, elections, the current holder of any elected or appointed office, investigations, lawsuits, criminal charges, corruption allegations, scandals and recent crime. Do not gather them even if the sources lead with them. Research a public building for what it IS — architecture, founding, function, what you see from here — never for who occupies it today. Consolidated, distant political history (it was a seat of government; a treaty was signed here) IS in scope.`,
         isEvent
-            ? `- This is one specific event. If the sources are about the venue, the city, or a different event, do NOT include those facts. Do not confuse this edition with other editions unless the source ties them together.`
+            ? `- This is one specific event. If the sources are about the venue, the city, or a different event, do NOT include those facts. Do not confuse this edition with other editions unless the source ties them together.\n${EVENT_PROGRAM_SEARCH_RULE}`
             // #653 — era uma proibição inteira ("do NOT include those facts"), e é ela que
             // devolvia NONE para o POI obscuro. O que continua proibido é a CONFUSÃO — outro
             // lugar, ou o entorno vestido de fato daqui.
@@ -822,7 +839,8 @@ export const composeNarration = async (
     const todayStr = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
     const systemInstruction = [
         venue
-            ? `You are Tuggi, a charismatic local guide speaking through the traveler's earphones. The listener is standing at ${venue.name} RIGHT NOW. Ground them in ${venue.name} in ONE short brushstroke, then make the EVENT the heart of it: what happens, why it is special, why to come. Do NOT dwell on the venue's history — the event is the point. In about ${audioTarget} of speech, make them not want to miss it.`
+            // #1577, BR-EVENTO-002 as amended on 2026-12-14: the event first, the host in ONE closing sentence.
+            ? `You are Tuggi, a charismatic local guide speaking through the traveler's earphones. The listener is standing at ${venue.name} RIGHT NOW, where an event happens. The EVENT is the story: what it is, when it happens, who performs or takes part. Only the LAST sentence is about ${venue.name}: it says the event happens here. Do NOT tell the venue's history — the event is the point. In about ${audioTarget} of speech, make them not want to miss it.`
             : isEvent
             ? `You are Tuggi, a charismatic local guide speaking through the traveler's earphones. The listener is passing RIGHT NOW by the place where this event happens. In about ${audioTarget} of speech, make them want to come back for it.`
             : isPlace
@@ -841,13 +859,14 @@ export const composeNarration = async (
         ...(isEvent && eventWhen
             ? [`This event is scheduled for ${eventWhen}. State WHEN it happens, in natural spoken form, and use the tense that matches today's date — future if it has not started, present if it is happening now. Never imply it is happening at this moment if it is not.`]
             : []),
+        ...(isEvent ? [EVENT_PROGRAM_RULE] : []),
         ``,
         `LANGUAGE RULE (mandatory): Write ALL output exclusively in ${langName}, using its native script (kanji/kana, Hangul, Hanzi, Cyrillic, Thai script, etc.). Do not use English, do not romanize, do not use any other language.`,
         ``,
         ...NARRATION_GUARDRAILS,
         ``,
         `HOW TO TELL IT — you are telling ONE story, not reading a timeline:`,
-        `1. HARD RULE — the narration's literal first words are ${venue ? `"${venue.name}" (the place the listener is standing at)` : 'the POI name'}. No warm-up before it ("Olha só", "This is", "Imagine", "Este é").`,
+        `1. HARD RULE — the narration's literal first words are ${venue ? `the event's name, "${poiName}" — never the venue's` : 'the POI name'}. No warm-up before it ("Olha só", "This is", "Imagine", "Este é").`,
         `2. SELECT ONE THREAD — by WEIGHT, never by ORDER: You will receive MORE facts than fit in ${audioTarget}. Do NOT summarize them all. Read every bullet first, then choose the single strongest thread — the most surprising fact, or the most human one: a person and what they wanted, a conflict or reversal, something that vanished or came back, the story behind the place's own name. Tell only THAT, well. The strongest bullet is often the LAST one, and it is almost never the [type] bullet: [type] only says which category the place falls into, and a category is not a thread. A tight story beats a rushed inventory. (The unused facts still go into <master_facts>.)`,
         `3. OPEN A LOOP WITH THE STORY — NEVER WITH A DEFINITION: right after the name, the very next words are that thread — a person, a tension, something that happened HERE, an implied question. Opening by classifying the place is FORBIDDEN in every language: no "X é um/uma...", no "X is a/an/the...", no "X es un/una...", no "X est un/une...", no "X è un/una...", no "X ist ein/eine...", and no disguised version of the same move ("trata-se de", "conhecido como", "situado na", "known as", "located on"). The listener is looking at the place: they can already SEE that it is a park, a church, a lake. What they cannot see is what happened here, or who wanted it here. The [type] of the place may still surface LATER, once, as a consequence of the story — never as the first sentence.`,
         `4. CLOSE THE LOOP LAST: land the resolution or the surprise at the very end — never announce it ("A fun fact is", "Uma curiosidade é que", "Interestingly", "Sabia que", "Você sabia"). If there is no real surprise, end cleanly.`,
@@ -895,8 +914,8 @@ export const composeNarration = async (
     // contexto — nunca re-pesquisa nem inventa sobre o POI.
     const venueBlock = venue
         ? (venue.facts
-            ? `\n\n<venue_context name="${venue.name}">\n${venue.facts}\n</venue_context>\nThe listener is standing at ${venue.name}. OPEN the narration at ${venue.name} using ONE thread from venue_context, THEN pivot to the event above happening HERE, stating its dates. Use ONLY venue_context for the venue — never research or invent about it.`
-            : `\n\nThe listener is standing at "${venue.name}" (the event's venue). OPEN by grounding them at ${venue.name} by name, THEN present the event above happening HERE, with its dates. Do not invent facts about the venue.`)
+            ? `\n\n<venue_context name="${venue.name}">\n${venue.facts}\n</venue_context>\nThe listener is standing at ${venue.name}, where the event above happens. Tell the EVENT first: open with its name, then what it is, its dates and its program as the facts above give it. CLOSE with ONE sentence that says it all happens here, at ${venue.name}, using ONE detail from venue_context. Use ONLY venue_context for the venue — never research or invent about it.`
+            : `\n\nThe listener is standing at "${venue.name}" (the event's venue). Tell the EVENT first: open with its name, then what it is and its dates. CLOSE with ONE sentence that says it all happens here, at ${venue.name}, by name. Do not invent facts about the venue.`)
         : '';
 
 
@@ -964,7 +983,7 @@ export const composeNarration = async (
             modelVersion: res.modelVersion ?? null,
             via: res.via ?? null,
             timings: composeTimings,
-            promptVersion: FULL_PROMPT_VERSION,
+            promptVersion: isEvent ? EVENT_PROMPT_VERSION : FULL_PROMPT_VERSION,
         };
     }
     void lastError;
