@@ -287,11 +287,12 @@ export interface ClientDirectoryRow {
    */
   gateMissing: GateItem[]
   /**
-   * The partner generated the audio of the story in the portal (BR-B2B-051; BR-B2B-044 item 8, #1567):
-   * the free tier's sign of being close to subscribing, so the operator knows whom to offer the
-   * Experiência. Only a portal submission carries one; it reaches its client's row by fold.
+   * A photo / the story the partner saved on `/status` without publishing
+   * (`place_change_requests.status = 'held'`, #998). The free tier's sign of being close to
+   * subscribing (#1000). Only a portal submission carries one; it reaches its client's row by fold.
    */
-  hasStoryAudio: boolean
+  hasHeldPhoto: boolean
+  hasHeldStory: boolean
 }
 
 export interface ClientDirectory {
@@ -372,11 +373,11 @@ async function loadDirectoryPayload(): Promise<DirectoryPayload> {
 }
 
 export async function loadClientDirectory(operator: SupabaseClient): Promise<ClientDirectory> {
-  const [payload, placeRows, portalSubmissions, storyAudio, marks] = await Promise.all([
+  const [payload, placeRows, portalSubmissions, held, marks] = await Promise.all([
     loadDirectoryPayload(),
     loadAllPartnerPlaces(operator),
     loadPortalSubmissions(),
-    loadStoryAudioSubmissions(),
+    loadHeldChanges(),
     loadAppPartnerMarks(),
   ])
 
@@ -514,7 +515,8 @@ export async function loadClientDirectory(operator: SupabaseClient): Promise<Cli
       triage: { approvedAt: client?.approvedAt ?? null, places: outcomes },
       discardReason: row.status === 'discarded' ? row.discard_reason : null,
       gateMissing: gateOf(client?.id ?? null),
-      hasStoryAudio: false,
+      hasHeldPhoto: false,
+      hasHeldStory: false,
     }
   })
 
@@ -577,7 +579,8 @@ export async function loadClientDirectory(operator: SupabaseClient): Promise<Cli
         portalAcceptance: portalFacts.acceptances.get(row.id) ?? null,
         liveAt: portalFacts.liveAt.get(row.id) ?? null,
         gateMissing: gateOf(clientId),
-        hasStoryAudio: storyAudio.has(row.id),
+        hasHeldPhoto: held.get(row.id)?.photo ?? false,
+        hasHeldStory: held.get(row.id)?.story ?? false,
       },
     })
   }
@@ -638,7 +641,8 @@ export async function loadClientDirectory(operator: SupabaseClient): Promise<Cli
       discardReason: null,
       gateMissing: clientGate,
       ...(appPartner ? { partnerKind: 'referral_only' as const } : {}),
-      hasStoryAudio: false,
+      hasHeldPhoto: false,
+      hasHeldStory: false,
     })
   }
 
@@ -713,32 +717,34 @@ async function loadPortalSubmissions(): Promise<PortalSubmissionRow[]> {
   return (data as PortalSubmissionRow[]).filter((row) => isPortalBoardStatus(row.status))
 }
 
-const GENERATIONS_PAGE = 1000
+/** What a portal submission holds unpublished, per kind (#1000). */
+export interface HeldChanges {
+  photo: boolean
+  story: boolean
+}
 
 /**
- * Submissions with a generated story audio (`place_generations.kind = 'story_audio'`, done = `audio_path`
- * set; BR-B2B-051, BR-B2B-044 item 8, #1567). Read by page, filtered by kind and never by a list of ids:
- * a submission has up to 3 of them, so the set can pass the 1000 rows PostgREST returns by default.
- * `service_role`, because the table is granted to nobody else. A failed read only loses the badge, logged.
+ * Every held change, per submission: ONE read, filtered by status and never by a list of ids, so
+ * it pays no URL ceiling and costs as many rows as there are held changes. `service_role`, because
+ * the table is granted to nobody else. A failed read only loses the badges, logged.
  */
-async function loadStoryAudioSubmissions(): Promise<Set<string>> {
-  const found = new Set<string>()
-  for (let from = 0; ; from += GENERATIONS_PAGE) {
-    const { data, error } = await service()
-      .from('place_generations')
-      .select('submission_id')
-      .eq('kind', 'story_audio')
-      .not('audio_path', 'is', null)
-      .order('id')
-      .range(from, from + GENERATIONS_PAGE - 1)
-    if (error) {
-      console.error('[partnerships] story audio read failed:', error.code ?? 'no_code')
-      return new Set()
-    }
-    const rows = (data ?? []) as { submission_id: string }[]
-    for (const row of rows) found.add(row.submission_id)
-    if (rows.length < GENERATIONS_PAGE) return found
+async function loadHeldChanges(): Promise<Map<string, HeldChanges>> {
+  const held = new Map<string, HeldChanges>()
+  const { data, error } = await service()
+    .from('place_change_requests')
+    .select('submission_id, kind')
+    .eq('status', 'held')
+  if (error) {
+    console.error('[partnerships] held changes read failed:', error.code ?? 'no_code')
+    return held
   }
+  for (const row of (data ?? []) as { submission_id: string; kind: string }[]) {
+    const entry = held.get(row.submission_id) ?? { photo: false, story: false }
+    if (row.kind === 'photo') entry.photo = true
+    if (row.kind === 'text') entry.story = true
+    held.set(row.submission_id, entry)
+  }
+  return held
 }
 
 interface PortalFacts {

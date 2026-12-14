@@ -5173,7 +5173,8 @@
         "guide": "Guia"
       },
       "heldBadges": {
-        "storyAudio": "Áudio da história gerado"
+        "photo": "Foto salva",
+        "story": "História salva"
       }
     },
     "editor": {

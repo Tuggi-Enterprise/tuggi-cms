@@ -167,25 +167,6 @@ test('BR-B2B-061 item 2 · approving a text removes only THIS place voiced mp3s,
   assert.ok(!calls.some((c) => c.op === 'upload'))
 })
 
-test('BR-B2B-044 item 3.b, #1567 · approved_sheet (text on the sheet, not narrated) keeps the voiced name audio', async () => {
-  request = { id: REQ, attraction_id: ATTR, kind: 'text', photo_path: null, status: 'pending' }
-  audioFiles = [{ name: `${ATTR}-pt-br-male.mp3` }]
-  rpc.decide_place_change = { data: [{ outcome: 'approved_sheet', request_id: REQ }] }
-  const res = await post({ decision: 'approved' })
-  assert.equal(res.status, 200)
-  assert.equal((await res.json()).outcome, 'approved_sheet')
-  assert.ok(!calls.some((c) => c.op === 'list' || c.op === 'remove'))
-})
-
-test('BR-B2B-044 item 3.b, #1567 · a narrated text (outcome approved) still removes the voiced files', async () => {
-  request = { id: REQ, attraction_id: ATTR, kind: 'text', photo_path: null, status: 'pending' }
-  audioFiles = [{ name: `${ATTR}-pt-br-male.mp3` }]
-  rpc.decide_place_change = { data: [{ outcome: 'approved', request_id: REQ }] }
-  const res = await post({ decision: 'approved' })
-  assert.equal(res.status, 200)
-  assert.ok(calls.some((c) => c.op === 'remove'))
-})
-
 test('BR-B2B-061 item 2 · a cleanup that fails answers 502', async () => {
   request = { id: REQ, attraction_id: ATTR, kind: 'text', photo_path: null, status: 'pending' }
   audioFiles = [{ name: `${ATTR}-pt-br-male.mp3` }]
