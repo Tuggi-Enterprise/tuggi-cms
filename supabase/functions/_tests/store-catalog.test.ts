@@ -83,7 +83,7 @@ function fakePlay(seed: Record<string, Record<string, unknown>> = {}, refuse?: s
     if (path.startsWith('/oneTimeProducts?')) {
       return Promise.resolve(json({ oneTimeProducts: [...products.values()] }));
     }
-    const m = path.match(/^\/oneTimeProducts\/([^/?]+)(\/purchaseOptions:batchUpdateStates)?/);
+    const m = path.match(/^\/oneTimeProducts\/([^/?]+)(\/purchaseOptions:batchUpdateStates)?/i);
     assert(m, `unexpected ${method} ${path}`);
     const id = decodeURIComponent(m[1]);
     if (method === 'GET') {

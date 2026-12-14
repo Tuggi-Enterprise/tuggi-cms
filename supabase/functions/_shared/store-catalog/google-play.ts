@@ -334,7 +334,7 @@ async function applyPlan(api: PlayPublisher, plan: GooglePlan): Promise<ProductR
       updateMask: 'listings,purchaseOptions',
       'regionsVersion.version': plan.regionsVersion,
     });
-    state = stateOf((await api('PATCH', `${productPath(productId)}?${qs}`, 'patch', plan.body)) as OneTimeProduct, purchaseOptionId);
+    state = stateOf((await api('PATCH', `/onetimeproducts/${encodeURIComponent(productId)}?${qs}`, 'patch', plan.body)) as OneTimeProduct, purchaseOptionId);
   }
   if (plan.activate && state !== 'ACTIVE') {
     await api('POST', `${productPath(productId)}/purchaseOptions:batchUpdateStates`, 'activate', {
