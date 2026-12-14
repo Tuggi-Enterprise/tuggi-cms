@@ -23,7 +23,8 @@
 // error message and no report carries it, the key id or the issuer id.
 //
 // #1168: `apple-store-funnel.ts` reads three more reports of the same ONGOING request with the same key,
-// through the token, request, instance and segment helpers exported here.
+// through the token, request, instance and segment helpers exported here. `store-catalog/app-store.ts` writes
+// the In-App Purchases through the same token and `asc`.
 
 /** Tuggi on the App Store (`App Apple Identifier`). */
 export const APPLE_APP_ID = '6744379818';
@@ -128,7 +129,8 @@ export async function asc(
   try {
     res = await fetchFn(`${ASC_HOST}${path}`, {
       method: init.method ?? 'GET',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      // JSON asked by name: some lists (price points) also answer CSV.
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       signal: AbortSignal.timeout(30_000),
     });

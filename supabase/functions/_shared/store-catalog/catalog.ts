@@ -15,13 +15,18 @@ import {
   type Currency,
   type Listing,
   type ProductResult,
+  type ProductReview,
   STORE_IDS,
   type StoreAdapter,
   type StoreId,
   type StoreResult,
 } from './types.ts';
 
-/** Products per call at most: each one costs up to five calls per store, inside the time budget of one invocation. */
+/**
+ * Products per call at most. Play spends up to five calls per product; the App Store about seven to read one and some
+ * twenty to create one (`app-store.ts`), so App Store creates go a few products per call, inside the time budget of
+ * one invocation.
+ */
 export const MAX_PRODUCTS = 50;
 const DURATION_DAYS_MAX = 366;
 
@@ -31,6 +36,9 @@ const LANGUAGE_CODE = /^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|\d{3}))?$/;
 const PRICE = /^\d{1,7}(\.\d{1,2})?$/;
 /** A sanity cap of the neutral catalog; each adapter checks the limits of its store. */
 const TEXT_MAX = 4000;
+/** A review screenshot, decoded. Under the request body a function takes, and far above a phone screenshot. */
+export const SCREENSHOT_MAX_BYTES = 5 * 1024 * 1024;
+const SCREENSHOT_FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(png|jpe?g)$/i;
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -38,7 +46,7 @@ type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 export function parseCatalogRequest(body: unknown): Parsed<CatalogRequest> {
   const fail = (error: string) => ({ ok: false as const, error });
   if (!body || typeof body !== 'object') return fail('body');
-  const { mode, stores, products } = body as Record<string, unknown>;
+  const { mode, stores, products, review } = body as Record<string, unknown>;
   if (mode !== 'list' && mode !== 'dry' && mode !== 'apply') return fail('mode');
 
   if (!Array.isArray(stores) || stores.length === 0) return fail('stores');
@@ -52,10 +60,12 @@ export function parseCatalogRequest(body: unknown): Parsed<CatalogRequest> {
 
   if (!Array.isArray(products) || products.length === 0) return fail('products');
   if (products.length > MAX_PRODUCTS) return fail(`products (at most ${MAX_PRODUCTS})`);
+  const shared = parseReview(review, 'review');
+  if (!shared.ok) return shared;
   const out: CatalogProduct[] = [];
   const seen = new Set<string>();
   for (const [i, raw] of products.entries()) {
-    const product = parseProduct(raw, `products[${i}]`);
+    const product = parseProduct(raw, `products[${i}]`, shared.value);
     if (!product.ok) return product;
     if (seen.has(product.value.productId)) return fail(`products[${i}].productId (repeated)`);
     seen.add(product.value.productId);
@@ -64,7 +74,40 @@ export function parseCatalogRequest(body: unknown): Parsed<CatalogRequest> {
   return { ok: true, value: { mode, stores: storeIds, products: out } };
 }
 
-function parseProduct(raw: unknown, at: string): Parsed<CatalogProduct> {
+/**
+ * `review` of the request or of one product: `{ note?, screenshot?: { fileName, contentBase64 } }`, the screenshot a
+ * PNG or JPEG by its first bytes. Absent is an empty review.
+ */
+function parseReview(raw: unknown, at: string): Parsed<ProductReview> {
+  const fail = (error: string) => ({ ok: false as const, error });
+  if (raw === undefined || raw === null) return { ok: true, value: {} };
+  if (typeof raw !== 'object' || Array.isArray(raw)) return fail(at);
+  const { note, screenshot } = raw as Record<string, unknown>;
+  const out: ProductReview = {};
+  if (note !== undefined) {
+    if (typeof note !== 'string' || !note.trim() || note.length > TEXT_MAX) return fail(`${at}.note`);
+    out.note = note.trim();
+  }
+  if (screenshot !== undefined) {
+    if (!screenshot || typeof screenshot !== 'object') return fail(`${at}.screenshot`);
+    const { fileName, contentBase64 } = screenshot as Record<string, unknown>;
+    if (typeof fileName !== 'string' || !SCREENSHOT_FILE_NAME.test(fileName)) return fail(`${at}.screenshot.fileName`);
+    let bytes: Uint8Array<ArrayBuffer>;
+    try {
+      if (typeof contentBase64 !== 'string' || !contentBase64) throw new Error();
+      bytes = Uint8Array.from(atob(contentBase64), (c) => c.charCodeAt(0));
+    } catch {
+      return fail(`${at}.screenshot.contentBase64`);
+    }
+    const png = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+    const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    if ((!png && !jpeg) || bytes.length > SCREENSHOT_MAX_BYTES) return fail(`${at}.screenshot.contentBase64`);
+    out.screenshot = { fileName, bytes };
+  }
+  return { ok: true, value: out };
+}
+
+function parseProduct(raw: unknown, at: string, sharedReview: ProductReview = {}): Parsed<CatalogProduct> {
   const fail = (error: string) => ({ ok: false as const, error });
   if (!raw || typeof raw !== 'object') return fail(at);
   const p = raw as Record<string, unknown>;
@@ -99,7 +142,20 @@ function parseProduct(raw: unknown, at: string): Parsed<CatalogProduct> {
     if (typeof v !== 'string' || !PRICE.test(v) || Number(v) <= 0) return fail(`${at}.prices.${c}`);
     prices[c] = v;
   }
-  return { ok: true, value: { productId: p.productId, kind: 'day_pass', durationDays: days, listings, prices } };
+  const own = parseReview(p.review, `${at}.review`);
+  if (!own.ok) return own;
+  const review: ProductReview = { ...sharedReview, ...own.value };
+  return {
+    ok: true,
+    value: {
+      productId: p.productId,
+      kind: 'day_pass',
+      durationDays: days,
+      listings,
+      prices,
+      ...(review.note || review.screenshot ? { review } : {}),
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

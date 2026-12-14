@@ -6,7 +6,7 @@
 // Design: `docs/arquitetura/catalogo-de-produtos-nas-lojas.md` (workspace root).
 
 /** The stores an adapter exists for. A new store is one entry here and one adapter wired in `store-catalog/index.ts`. */
-export const STORE_IDS = ['google'] as const;
+export const STORE_IDS = ['google', 'apple'] as const;
 export type StoreId = (typeof STORE_IDS)[number];
 
 export type CatalogMode = 'list' | 'dry' | 'apply';
@@ -23,6 +23,22 @@ export interface Listing {
   description: string;
 }
 
+/** A screenshot for the store's review, decoded and checked (PNG or JPEG) by `parseCatalogRequest`. */
+export interface ReviewScreenshot {
+  fileName: string;
+  bytes: Uint8Array<ArrayBuffer>;
+}
+
+/**
+ * What a store's review needs besides the listing. Only the App Store reads it (review note and review screenshot of an
+ * In-App Purchase); Play ignores it. Both fields are optional: a product without a screenshot is still created and
+ * priced, and the store holds it until one arrives.
+ */
+export interface ProductReview {
+  note?: string;
+  screenshot?: ReviewScreenshot;
+}
+
 export interface CatalogProduct {
   productId: string;
   kind: ProductKind;
@@ -30,14 +46,19 @@ export interface CatalogProduct {
   listings: Listing[];
   /** Decimal text, tax exclusive (`"9.90"`). The price is the store's (BR-MONETIZACAO-006): it lives in the body. */
   prices: Record<Currency, string>;
+  /** The product's own `review`, or the request's when the product has none. */
+  review?: ProductReview;
 }
 
 export type CatalogRequest =
   | { mode: 'list'; stores: StoreId[] }
   | { mode: 'dry' | 'apply'; stores: StoreId[]; products: CatalogProduct[] };
 
-/** What differs between the catalog and the store. */
-export type Change = 'price' | 'listing' | 'activation';
+/**
+ * What differs between the catalog and the store. Play: price, listing, activation. App Store: price, listing,
+ * availability (a product with no territory set yet), review (the review note) and screenshot (one uploaded).
+ */
+export type Change = 'price' | 'listing' | 'activation' | 'availability' | 'review' | 'screenshot';
 export type PlanAction = 'create' | 'update' | 'unchanged';
 
 /** The diff of one product in one store. An adapter extends it with what its `apply` needs to write. */
