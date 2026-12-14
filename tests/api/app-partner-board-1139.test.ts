@@ -56,8 +56,7 @@ function row(overrides: Partial<ClientDirectoryRow> = {}): ClientDirectoryRow {
     discardReason: null,
     gateMissing: [],
     partnerKind: 'referral_only',
-    hasHeldPhoto: false,
-    hasHeldStory: false,
+    hasStoryAudio: false,
     ...overrides,
   }
 }
@@ -142,6 +141,8 @@ function fakeTable(name: string) {
   const q = {
     select: () => q,
     eq: (column: string, value: unknown) => (filters.push([column, value]), q),
+    not: () => q,
+    range: () => q,
     in: (column: string, value: unknown) => (filters.push([column, value]), q),
     order: () => q,
     limit: () => q,

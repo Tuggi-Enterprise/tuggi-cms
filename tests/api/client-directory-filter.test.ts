@@ -59,8 +59,7 @@ function row(overrides: Partial<ClientDirectoryRow>): ClientDirectoryRow {
     triage: { approvedAt: null, places: [] },
     discardReason: null,
     gateMissing: [],
-    hasHeldPhoto: false,
-    hasHeldStory: false,
+    hasStoryAudio: false,
     ...overrides,
   }
 }

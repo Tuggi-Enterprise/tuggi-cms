@@ -63,8 +63,7 @@ export function queueRow(overrides: Partial<ClientDirectoryRow> = {}): ClientDir
     triage: { approvedAt: null, places: [] },
     discardReason: null,
     gateMissing: [],
-    hasHeldPhoto: false,
-    hasHeldStory: false,
+    hasStoryAudio: false,
     ...overrides,
   }
 }

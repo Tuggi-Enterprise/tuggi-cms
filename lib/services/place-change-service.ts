@@ -12,7 +12,8 @@
  *  · text: decide (the database rewrites the base row and deletes the translations in one
  *    transaction) → remove the voiced mp3s of this place, only when the decision changed something
  *    (`outcome !== 'unchanged'`): a repeated call must not erase audio voiced from the new text. A
- *    failed cleanup answers 502 and is not retried by this route.
+ *    failed cleanup answers 502 and is not retried by this route. Outcome `approved_sheet` (#1567,
+ *    BR-B2B-044 item 3.b: a text without the narration) is not narrated, so the voiced files stay.
  * Then the app's read model is rebuilt for the place, best effort (the cron is the fallback).
  * Nothing from a row goes to the log: ids and codes only.
  */
@@ -102,6 +103,9 @@ export async function rebuildReadModel(db: SupabaseClient, attractionId: string)
   }
 }
 
+/** `partner.decide_place_change` outcome of an approved text that is read on the sheet and not narrated. */
+const SHEET_ONLY_OUTCOME = 'approved_sheet'
+
 /** Approve or refuse one change. `cmsUserId` is `core.cms_users.id` of who decided. */
 export async function decidePlaceChange(
   requestId: string,
@@ -145,7 +149,14 @@ export async function decidePlaceChange(
   const outcome = Array.isArray(data) && data[0] && typeof data[0].outcome === 'string' ? data[0].outcome : 'unknown'
   if (body.decision === 'rejected') return { ok: true, data: { outcome } }
 
-  if (r.kind === 'text' && outcome !== 'unchanged' && !(await removeVoicedAudio(db, r.attraction_id))) {
+  // `approved_sheet` (#1567, BR-B2B-044 item 3.b): the text goes to the sheet only, never narrated, so
+  // the voiced name stays; erasing it would leave the app mute on the name until it is regenerated.
+  if (
+    r.kind === 'text' &&
+    outcome !== 'unchanged' &&
+    outcome !== SHEET_ONLY_OUTCOME &&
+    !(await removeVoicedAudio(db, r.attraction_id))
+  ) {
     console.error('[place-changes] audio cleanup failed:', r.id)
     return fail(502, 'audio_cleanup_failed')
   }

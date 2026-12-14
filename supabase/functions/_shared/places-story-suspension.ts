@@ -1,8 +1,10 @@
 // _shared/places-story-suspension.ts — the paid content follows the payment (#889, #1055).
 //
-// BR-B2B-019: when the paid plan of a place ends, the story AND the photos come off at the end of
-// the period already paid and the app says only the name (items 1, 3 and 7); story and photos are
-// kept, and they come back by themselves when the partner pays again (item 6). It holds for the
+// BR-B2B-019 (#1567): when the paid plan of a place ends, only the NARRATION comes off, at the end
+// of the period already paid. The text and the photos stay on the sheet of the app: since #1567 they
+// go through the CMS review in any plan (BR-B2B-044 items 2 and 3.b), so the partner's approved text
+// is read on the sheet and the app narrates only the name until the partner pays again (item 6).
+// What the suspension archives and clears is the narrated row. It holds for the
 // Experiência plan of the portal and for the pre-portal plan alike (BR-B2B-060, BR-B2B-044). The
 // operator's exception (`partner_description_exception_*`) wins over all of it.
 //
@@ -11,9 +13,9 @@
 //  · `partner.place_paid_content_places()` → every place whose paid right is `paid` or `ended`
 //    (`partner.place_paid_content_state`: portal entitlement with its grace, running pre-portal fee,
 //    or the month already paid of an ended one) and whether its archive is open;
-//  · `partner.place_suspend_paid_content(attraction)` → keeps every description row, `image_url`
-//    and every `core.attraction_image` row in `core.attraction_content_archive`, then leaves the
-//    base row with the name only, no other language, no photo;
+//  · `partner.place_suspend_paid_content(attraction)` → keeps the narrated description rows in
+//    `core.attraction_content_archive`, then leaves the base row with the name only, no other
+//    language. Since #1567 the photos and the approved sheet text are not touched;
 //  · `partner.place_restore_paid_content(attraction)` → puts the kept content back (a text written
 //    in between wins) and closes the archive; it also restores the places #889 suspended before the
 //    archive existed. No day count, no exception check and no row write lives here.
