@@ -80,9 +80,19 @@ export interface PlayConfig {
  */
 export function playConfig(get: (name: string) => string | undefined): PlayConfig | null {
   const bucket = (get(PLAY_ENV.bucket) ?? '').trim().replace(/^gs:\/\//, '').split('/')[0];
+  const account = playServiceAccount(get);
+  return bucket && account ? { bucket, account } : null;
+}
+
+/**
+ * The Play service account of the CMS, or null when either secret is missing. The one reader of the pair: the
+ * reports job and `play-one-time-products` both go through it. A key pasted with literal `\n` is
+ * turned back into lines.
+ */
+export function playServiceAccount(get: (name: string) => string | undefined): ServiceAccount | null {
   const clientEmail = (get(PLAY_ENV.email) ?? '').trim();
   const privateKey = (get(PLAY_ENV.key) ?? '').replace(/\\n/g, '\n').trim();
-  return bucket && clientEmail && privateKey ? { bucket, account: { clientEmail, privateKey } } : null;
+  return clientEmail && privateKey ? { clientEmail, privateKey } : null;
 }
 
 export type PlayFile = 'traffic_source' | 'country' | 'installs';
