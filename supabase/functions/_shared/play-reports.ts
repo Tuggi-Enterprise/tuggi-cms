@@ -86,7 +86,7 @@ export function playConfig(get: (name: string) => string | undefined): PlayConfi
 
 /**
  * The Play service account of the CMS, or null when either secret is missing. The one reader of the pair: the
- * reports job and `play-one-time-products` both go through it. A key pasted with literal `\n` is
+ * reports job and `store-catalog` both go through it. A key pasted with literal `\n` is
  * turned back into lines.
  */
 export function playServiceAccount(get: (name: string) => string | undefined): ServiceAccount | null {
