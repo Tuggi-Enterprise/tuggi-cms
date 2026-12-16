@@ -213,7 +213,8 @@
         "photo": "Criei o perfil, mas a foto não baixou. Tente de novo em alguns minutos.",
         "rate_limit": "Limite de buscas por hora atingido. Tente de novo mais tarde.",
         "generic": "Não deu para concluir. Tente de novo.",
-        "account_unconfirmed": "Essa conta ainda não tem e-mail confirmado. Peça ao criador que confirme o e-mail no app e tente de novo."
+        "account_unconfirmed": "Essa conta ainda não tem e-mail confirmado. Peça ao criador que confirme o e-mail no app e tente de novo.",
+        "not_link_only": "O banco recusou a aprovação: o roteiro de ativação precisa estar como \"só com link\". Troque a visibilidade no editor do Portal e aprove de novo."
       }
     },
     "Login": {
