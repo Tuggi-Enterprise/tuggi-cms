@@ -14,6 +14,9 @@
  *
  * What comes back is only what the import needs: the `@` of the owner, the caption, the kind of media, the seconds
  * of the video when the provider knows them, and where to read the video or the images. Nothing is stored here.
+ *
+ * #1594: `fetchProfile` reads the public profile behind a post (or a profile link) for the creator activation of the
+ * CMS (`creator-profile`), through the Apify reserve only.
  */
 
 export type SocialPlatform = 'instagram' | 'tiktok';
@@ -366,7 +369,13 @@ export function postFromApifyTikTok(item: Record<string, unknown>, costUsd: numb
   };
 }
 
-export function apifyFetcher(deps: { fetch: Fetch; token: string }): SocialFetcher {
+/** The first dataset item of one finished run of an Apify actor, and what the run cost (`null` when unsaid). */
+async function runApifyActor(
+  deps: { fetch: Fetch; token: string },
+  actor: string,
+  input: Record<string, unknown>,
+): Promise<{ item: Record<string, unknown>; costUsd: number | null }> {
+  if (!deps.token) throw new SocialFetchError('scraper', 'apify token missing');
   const auth = { Authorization: `Bearer ${deps.token}` };
   const call = async (url: string, init: RequestInit = {}): Promise<Record<string, unknown> | unknown[]> => {
     let res: Response;
@@ -386,30 +395,181 @@ export function apifyFetcher(deps: { fetch: Fetch; token: string }): SocialFetch
       throw new SocialFetchError('scraper', 'apify not json');
     }
   };
+  const started = await call(
+    `${APIFY_API}/actors/${actor.replace('/', '~')}/runs?waitForFinish=${APIFY_WAIT_S}&maxItems=1`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) },
+  ) as Record<string, unknown>;
+  let run = (started.data ?? {}) as Record<string, unknown>;
+  if (run.status === 'READY' || run.status === 'RUNNING') {
+    const again = await call(`${APIFY_API}/actor-runs/${encodeURIComponent(text(run.id))}?waitForFinish=${APIFY_WAIT_S}`) as Record<string, unknown>;
+    run = (again.data ?? {}) as Record<string, unknown>;
+  }
+  if (run.status !== 'SUCCEEDED') throw new SocialFetchError('scraper', `apify run ${text(run.status) || 'unknown'}`);
+  const costUsd = typeof run.usageTotalUsd === 'number' ? run.usageTotalUsd : null;
+  const items = await call(`${APIFY_API}/datasets/${encodeURIComponent(text(run.defaultDatasetId))}/items?clean=true&limit=1`);
+  const item = Array.isArray(items) ? items[0] : null;
+  if (!item || typeof item !== 'object') throw new SocialFetchError('post_unavailable', 'apify no item');
+  return { item: item as Record<string, unknown>, costUsd };
+}
+
+export function apifyFetcher(deps: { fetch: Fetch; token: string }): SocialFetcher {
   return {
     provider: 'apify',
     async fetchPost(url, platform) {
-      if (!deps.token) throw new SocialFetchError('scraper', 'apify token missing');
       const actor = platform === 'instagram' ? APIFY_INSTAGRAM_ACTOR : APIFY_TIKTOK_ACTOR;
-      const started = await call(
-        `${APIFY_API}/actors/${actor.replace('/', '~')}/runs?waitForFinish=${APIFY_WAIT_S}&maxItems=1`,
-        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(apifyInput(url, platform)) },
-      ) as Record<string, unknown>;
-      let run = (started.data ?? {}) as Record<string, unknown>;
-      if (run.status === 'READY' || run.status === 'RUNNING') {
-        const again = await call(`${APIFY_API}/actor-runs/${encodeURIComponent(text(run.id))}?waitForFinish=${APIFY_WAIT_S}`) as Record<string, unknown>;
-        run = (again.data ?? {}) as Record<string, unknown>;
-      }
-      if (run.status !== 'SUCCEEDED') throw new SocialFetchError('scraper', `apify run ${text(run.status) || 'unknown'}`);
-      const cost = typeof run.usageTotalUsd === 'number' ? run.usageTotalUsd : null;
-      const items = await call(`${APIFY_API}/datasets/${encodeURIComponent(text(run.defaultDatasetId))}/items?clean=true&limit=1`);
-      const item = Array.isArray(items) ? items[0] : null;
-      if (!item || typeof item !== 'object') throw new SocialFetchError('post_unavailable', 'apify no item');
-      return platform === 'instagram'
-        ? postFromApifyInstagram(item as Record<string, unknown>, cost)
-        : postFromApifyTikTok(item as Record<string, unknown>, cost, deps.token);
+      const { item, costUsd } = await runApifyActor(deps, actor, apifyInput(url, platform));
+      return platform === 'instagram' ? postFromApifyInstagram(item, costUsd) : postFromApifyTikTok(item, costUsd, deps.token);
     },
   };
+}
+
+// ── the profile of a creator (#1594) ───────────────────────────────────────────────────────────
+
+/**
+ * #1594 (epic #1592): the public profile behind a post, for the creator activation of the CMS (`creator-profile`).
+ * What comes back is what the network shows to anyone; the CMS keeps only the @ and the photo (no name without
+ * `public_contact_consent`, #1592). Nothing is stored or logged here.
+ */
+export interface SocialProfile {
+  platform: SocialPlatform;
+  /** Without `@`, lower case. */
+  handle: string;
+  /** The display name; `''` when the network shows none. */
+  fullName: string;
+  bio: string;
+  /** The photo as the network serves it now. The link is signed and expires: the caller downloads it at once. */
+  photoUrl: string | null;
+}
+
+/** `not_found`: private, deleted or unknown. `no_owner`: the post does not say whose it is. `scraper`: the provider failed. */
+export type ProfileFetchCode = 'not_found' | 'no_owner' | 'scraper';
+
+export class ProfileFetchError extends Error {
+  constructor(readonly code: ProfileFetchCode, readonly detail: string) {
+    super(`${code}: ${detail}`);
+    this.name = 'ProfileFetchError';
+  }
+}
+
+/** Where the profile is read from: a post (its owner) or the profile link itself. */
+export type ProfileSource =
+  | { kind: 'post'; platform: SocialPlatform; url: string }
+  | { kind: 'profile'; platform: SocialPlatform; handle: string };
+
+/** Paths of instagram.com that are not an account. */
+const INSTAGRAM_NOT_ACCOUNTS = new Set(['p', 'reel', 'reels', 'tv', 'explore', 'accounts', 'stories', 'direct', 'about', 'legal']);
+
+/**
+ * A link to a profile, `instagram.com/<handle>/` or `tiktok.com/@<handle>`, as a source; `null` for anything else
+ * (a post goes through `classifySourceUrl` of `route-import.ts`). The query and the fragment are ignored.
+ */
+export function profileLinkOf(raw: string): ProfileSource | null {
+  // deno-lint-ignore no-control-regex
+  if (raw.length > 2048 || /[\\\s\x00-\x1f\x7f]/.test(raw)) return null;
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  if (u.username || u.password || u.port) return null;
+  const host = u.hostname.toLowerCase();
+  if (host === 'instagram.com' || host === 'www.instagram.com') {
+    const m = /^\/([A-Za-z0-9._]{1,30})\/?$/.exec(u.pathname);
+    const handle = m ? lowerHandle(m[1]) : null;
+    return handle && !INSTAGRAM_NOT_ACCOUNTS.has(handle) ? { kind: 'profile', platform: 'instagram', handle } : null;
+  }
+  if (host === 'tiktok.com' || host === 'www.tiktok.com' || host === 'm.tiktok.com') {
+    const m = /^\/@([A-Za-z0-9._]{1,30})\/?$/.exec(u.pathname);
+    const handle = m ? lowerHandle(m[1]) : null;
+    return handle ? { kind: 'profile', platform: 'tiktok', handle } : null;
+  }
+  return null;
+}
+
+const httpsOrNull = (value: unknown): string | null => {
+  const t = text(value);
+  return t.startsWith('https://') ? t : null;
+};
+
+/** The input of `apify/instagram-scraper` for the details of one account (store page of the actor, read 2026-12-16). */
+export function apifyInstagramProfileInput(handle: string): Record<string, unknown> {
+  return { directUrls: [`https://www.instagram.com/${handle}/`], resultsType: 'details', resultsLimit: 1, addParentData: false };
+}
+
+/** The input of `clockworks/tiktok-scraper` that reads the author of a post or a profile, with no file downloaded. */
+export function apifyTikTokProfileInput(source: ProfileSource): Record<string, unknown> {
+  const noFiles = {
+    resultsPerPage: 1,
+    shouldDownloadVideos: false,
+    shouldDownloadSlideshowImages: false,
+    shouldDownloadCovers: false,
+    shouldDownloadSubtitles: false,
+  };
+  return source.kind === 'post' ? { postURLs: [source.url], ...noFiles } : { profiles: [source.handle], ...noFiles };
+}
+
+/** One dataset item of `apify/instagram-scraper` with `resultsType: 'details'` as a profile. */
+export function profileFromApifyInstagram(item: Record<string, unknown>): SocialProfile {
+  if (typeof item.error === 'string') throw new ProfileFetchError('not_found', 'apify instagram details');
+  const handle = lowerHandle(item.username);
+  if (!handle) throw new ProfileFetchError('not_found', 'apify instagram username');
+  if (item.private === true) throw new ProfileFetchError('not_found', 'apify instagram private');
+  return {
+    platform: 'instagram',
+    handle,
+    fullName: text(item.fullName).trim(),
+    bio: text(item.biography).trim(),
+    photoUrl: httpsOrNull(item.profilePicUrlHD) ?? httpsOrNull(item.profilePicUrl),
+  };
+}
+
+/** The `authorMeta` of one dataset item of `clockworks/tiktok-scraper` as a profile. */
+export function profileFromApifyTikTok(item: Record<string, unknown>): SocialProfile {
+  if (typeof item.error === 'string' || item.errorCode !== undefined) throw new ProfileFetchError('not_found', 'apify tiktok item');
+  const author = (item.authorMeta ?? {}) as Record<string, unknown>;
+  const handle = lowerHandle(author.name);
+  if (!handle) throw new ProfileFetchError('no_owner', 'apify tiktok author');
+  if (author.privateAccount === true) throw new ProfileFetchError('not_found', 'apify tiktok private');
+  return {
+    platform: 'tiktok',
+    handle,
+    fullName: text(author.nickName).trim(),
+    bio: text(author.signature).trim(),
+    photoUrl: httpsOrNull(author.originalAvatarUrl) ?? httpsOrNull(author.avatar),
+  };
+}
+
+const asProfileError = (err: unknown): ProfileFetchError => {
+  if (err instanceof ProfileFetchError) return err;
+  if (err instanceof SocialFetchError) return new ProfileFetchError(err.code === 'post_unavailable' ? 'not_found' : 'scraper', err.detail);
+  return new ProfileFetchError('scraper', 'unexpected');
+};
+
+/**
+ * #1594: the public profile of the owner of a post, or of a profile link, through the Apify reserve (secret
+ * `APIFY_TOKEN`, never in a URL or a log). Instagram takes two runs, because the post names the owner and only the
+ * details of the account carry the photo; TikTok takes one, the `authorMeta` of the post or of the profile's first video.
+ */
+export async function fetchProfile(source: ProfileSource, deps: { fetch: Fetch; token: string }): Promise<SocialProfile> {
+  try {
+    if (source.platform === 'tiktok') {
+      const { item } = await runApifyActor(deps, APIFY_TIKTOK_ACTOR, apifyTikTokProfileInput(source));
+      return profileFromApifyTikTok(item);
+    }
+    let handle = source.kind === 'profile' ? source.handle : null;
+    if (source.kind === 'post') {
+      const { item } = await runApifyActor(deps, APIFY_INSTAGRAM_ACTOR, apifyInput(source.url, 'instagram'));
+      if (typeof item.error === 'string') throw new ProfileFetchError('not_found', 'apify instagram post');
+      handle = lowerHandle(item.ownerUsername);
+      if (!handle) throw new ProfileFetchError('no_owner', 'apify instagram owner');
+    }
+    const { item } = await runApifyActor(deps, APIFY_INSTAGRAM_ACTOR, apifyInstagramProfileInput(handle!));
+    return profileFromApifyInstagram(item);
+  } catch (err) {
+    throw asProfileError(err);
+  }
 }
 
 // ── choice and the duration of a video ─────────────────────────────────────────────────────────
