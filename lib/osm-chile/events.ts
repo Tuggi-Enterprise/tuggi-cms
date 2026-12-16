@@ -15,14 +15,73 @@
  */
 import { isSimilarName } from './matching'
 
-export const EVENTS_TIMEZONE = 'America/Santiago'
-export const EVENTS_COUNTRY = 'Chile'
-/** core.event_import_languages() code of the source texts. */
-export const EVENTS_LANGUAGE = 'es-es'
-/** Where the script reads the curated list; also `config.fetch.url` of the source rows it owns. */
-export const CURATED_FILE = 'output/chile-1203/santiago-eventos.json'
+/**
+ * One curated load: where its list lives, which zone and country it speaks, how its source rows
+ * are named, and the raw state of each city it may write (`normalizeState` gives the CMS spelling).
+ * Santiago (#1203) and the Lagos region (RJ) share every function below; only this record differs.
+ */
+export interface EventsRegion {
+  key: string
+  timezone: string
+  /** core.event_import_languages() code of the source texts. */
+  language: string
+  country: string
+  /** `config.fetch.url` of the source rows the load owns; the body is injected, never fetched. */
+  file: string
+  /** When set, the list is every `*-eventos.json` of this folder instead of `file` itself. */
+  inputDir?: string
+  sourcePrefix: string
+  /** Raw state of each city of the list; a city outside it is refused. */
+  cityStates: Record<string, string>
+}
+
+const SANTIAGO_STATE = 'Región Metropolitana de Santiago'
+const VALPARAISO_STATE = 'Región de Valparaíso'
+
+export const SANTIAGO_REGION: EventsRegion = {
+  key: 'santiago',
+  timezone: 'America/Santiago',
+  language: 'es-es',
+  country: 'Chile',
+  file: 'output/chile-1203/santiago-eventos.json',
+  sourcePrefix: 'Curadoria #1203',
+  cityStates: {
+    Santiago: SANTIAGO_STATE,
+    Providencia: SANTIAGO_STATE,
+    Vitacura: SANTIAGO_STATE,
+    'La Florida': SANTIAGO_STATE,
+    Huechuraba: SANTIAGO_STATE,
+    'Las Condes': SANTIAGO_STATE,
+    Independencia: SANTIAGO_STATE,
+    Valparaíso: VALPARAISO_STATE,
+    'Viña del Mar': VALPARAISO_STATE,
+  },
+}
+
+/** Official agendas of the Região dos Lagos, 16/12/2026 to 31/03/2027. Buzios and Silva Jardim have no events yet, so no source row. */
+export const LAGOS_REGION: EventsRegion = {
+  key: 'lagos',
+  timezone: 'America/Sao_Paulo',
+  language: 'pt-br',
+  country: 'Brazil',
+  file: 'output/lagos/lagos-eventos.json',
+  inputDir: 'output/lagos',
+  sourcePrefix: 'Curadoria Lagos 2026-12',
+  cityStates: Object.fromEntries([
+    'Cabo Frio', 'Arraial do Cabo', 'Armação dos Búzios', 'São Pedro da Aldeia', 'Iguaba Grande', 'Araruama',
+    'Saquarema', 'Maricá', 'Silva Jardim', 'Rio das Ostras', 'Casimiro de Abreu', 'Macaé', 'Quissamã',
+  ].map(c => [c, 'Rio de Janeiro'])),
+}
+
+export const EVENTS_REGIONS: Record<string, EventsRegion> = { santiago: SANTIAGO_REGION, lagos: LAGOS_REGION }
+
+export const EVENTS_TIMEZONE = SANTIAGO_REGION.timezone
+export const EVENTS_COUNTRY = SANTIAGO_REGION.country
+export const EVENTS_LANGUAGE = SANTIAGO_REGION.language
+/** Where the Santiago script reads the curated list; also `config.fetch.url` of the source rows it owns. */
+export const CURATED_FILE = SANTIAGO_REGION.file
 export const CURATED_ADAPTER = 'file'
-export const CURATED_SOURCE_PREFIX = 'Curadoria #1203'
+export const CURATED_SOURCE_PREFIX = SANTIAGO_REGION.sourcePrefix
 
 export interface CuratedOccurrence {
   start: string
@@ -169,17 +228,24 @@ export function eventCredit(e: CuratedEvent): string {
   return `Informações: ${e.source_name} (${hostOf(e.source_url)})`
 }
 
-/** The credit of a city's source row: every agenda of the city, the busiest first. */
+/**
+ * The credit of a city's source row: every agenda of the city, the busiest first. An agenda that
+ * answers on two official domains lists both ("Prefeitura de Maricá (a.com, b.com)").
+ */
 export function cityCredit(events: CuratedEvent[]): string {
-  const count = new Map<string, { n: number; host: string; first: number }>()
+  const count = new Map<string, { n: number; hosts: string[]; first: number }>()
   events.forEach((e, i) => {
+    const host = hostOf(e.source_url)
     const c = count.get(e.source_name)
-    if (c) c.n += 1
-    else count.set(e.source_name, { n: 1, host: hostOf(e.source_url), first: i })
+    if (!c) count.set(e.source_name, { n: 1, hosts: [host], first: i })
+    else {
+      c.n += 1
+      if (!c.hosts.includes(host)) c.hosts.push(host)
+    }
   })
   const parts = [...count.entries()]
     .sort((a, b) => b[1].n - a[1].n || a[1].first - b[1].first)
-    .map(([name, c]) => `${name} (${c.host})`)
+    .map(([name, c]) => `${name} (${c.hosts.join(', ')})`)
   return `Informações: ${parts.join('; ')}`
 }
 
@@ -234,14 +300,14 @@ export interface CuratedRecord {
  * The event as a record. An all-day event goes as dates only, so the import stores it all day from
  * 00:00 to 23:59:59 in the source zone; a timed one keeps its offset.
  */
-export function toRecord(e: CuratedEvent, todayStartMs: number): CuratedRecord {
+export function toRecord(e: CuratedEvent, todayStartMs: number, region: EventsRegion = SANTIAGO_REGION): CuratedRecord {
   const start = effectiveStart(e, todayStartMs)
   return {
     external_id: e.source_url,
     title: e.title,
     description_html: textToHtml(e.description),
-    starts_at: e.all_day ? localDayOf(start) : start,
-    ends_at: e.end ? (e.all_day ? localDayOf(e.end) : e.end) : null,
+    starts_at: e.all_day ? localDayOf(start, region.timezone) : start,
+    ends_at: e.end ? (e.all_day ? localDayOf(e.end, region.timezone) : e.end) : null,
     address: eventAddress(e),
     lat: e.lat,
     lon: e.lon,
@@ -254,11 +320,11 @@ export function toRecord(e: CuratedEvent, todayStartMs: number): CuratedRecord {
 }
 
 /** `config` of a curated source row; passes event_sources_config_check (fetch, fields.name, fields.starts_at, language). */
-export function curatedSourceConfig(city: string) {
+export function curatedSourceConfig(city: string, region: EventsRegion = SANTIAGO_REGION) {
   return {
     version: 1,
-    language: EVENTS_LANGUAGE,
-    fetch: { url: CURATED_FILE },
+    language: region.language,
+    fetch: { url: region.file },
     filter: [{ field: 'city', op: 'eq' as const, value: city }],
     fields: {
       external_id: 'external_id',
@@ -279,9 +345,9 @@ export function curatedSourceConfig(city: string) {
 }
 
 /** A row of core.event_sources the run would own; `owned` false = another source holds the city. */
-export function isCuratedSource(row: { adapter?: unknown; config?: unknown } | null): boolean {
+export function isCuratedSource(row: { adapter?: unknown; config?: unknown } | null, region: EventsRegion = SANTIAGO_REGION): boolean {
   const cfg = row?.config as { fetch?: { url?: unknown } } | null | undefined
-  return row?.adapter === CURATED_ADAPTER && cfg?.fetch?.url === CURATED_FILE
+  return row?.adapter === CURATED_ADAPTER && cfg?.fetch?.url === region.file
 }
 
 export interface HostCandidate {

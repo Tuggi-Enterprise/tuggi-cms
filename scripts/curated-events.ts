@@ -1,6 +1,8 @@
 /**
- * santiago-events.ts (#1203, item 6). The curated events of Santiago, 11/11/2026 to 31/03/2027,
- * from the official agendas of the venues (GAM, Teatro Municipal, Centro Cultural La Moneda, MNBA...).
+ * curated-events.ts. One-off curated loads of official events, by region (`lib/osm-chile/events.ts`):
+ *   santiago (default): #1203, 11/11/2026 to 31/03/2027, from the agendas of the venues (GAM, Teatro Municipal, MNBA...).
+ *   lagos: Região dos Lagos (RJ), 16/12/2026 to 31/03/2027, from the prefeituras' agendas; reads every
+ *          output/lagos/*-eventos.json.
  *
  * The write is the weekly import's, not a second one (BR-EVENTO-009): each city gets a source row of
  * core.event_sources with the `file` adapter, inactive so the Monday run never reads it, and the
@@ -15,21 +17,22 @@
  * script never links one. It lists, in the csv, the POI with the venue's name in the same city, for
  * the curator to link in the CMS (Anfitrião in the event form).
  *
- * Input: output/chile-1203/santiago-eventos.json (gitignored). Logs carry no personal data: the
+ * Input: the region's list under output/ (gitignored). Logs carry no personal data: the
  * list holds public agenda entries only.
  *
  * Usage (from tuggi-cms/):
- *   npx tsx --env-file=.env scripts/santiago-events.ts              # dry run (default)
- *   npx tsx --env-file=.env scripts/santiago-events.ts --apply      # writes
+ *   npx tsx --env-file=.env scripts/curated-events.ts [--region santiago|lagos]            # dry run (default)
+ *   npx tsx --env-file=.env scripts/curated-events.ts [--region santiago|lagos] --apply    # writes
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { isSimilarName } from '../lib/osm-chile/matching'
 import { createCoreDb, type CoreDb } from '../lib/osm-chile/catalogue'
 import { writeCsv } from '../lib/osm-chile/osm-sources'
 import { normalizeState } from '../lib/shared/location-normalize'
 import {
-  CURATED_ADAPTER, CURATED_FILE, CURATED_SOURCE_PREFIX, EVENTS_COUNTRY, EVENTS_TIMEZONE, type CuratedEvent, type HostCandidate,
-  cityCredit, curatedSourceConfig, dedupeBySourceUrl, isCuratedSource, isPast, parseCuratedEvents, suggestHost, toRecord,
+  CURATED_ADAPTER, EVENTS_REGIONS, type CuratedEvent, type EventsRegion, type HostCandidate,
+  cityCredit, curatedSourceConfig, dedupeBySourceUrl, isCuratedSource, isPast, localDayOf, parseCuratedEvents, suggestHost, toRecord,
 } from '../lib/osm-chile/events'
 import {
   IMAGE_BUCKET, IMAGE_FETCH_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, messageOf, nextLink, runEventsImport,
@@ -39,17 +42,12 @@ import { addressKey, startOfToday, type Geocoding } from '../supabase/functions/
 
 const APPLY = process.argv.includes('--apply') && !process.argv.includes('--dry-run')
 
-/** Raw OSM región of each comuna of the list; normalizeState gives the CMS spelling. A city outside it is refused. */
-const CITY_REGION_RAW: Record<string, string> = {
-  Santiago: 'Región Metropolitana de Santiago',
-  Providencia: 'Región Metropolitana de Santiago',
-  Vitacura: 'Región Metropolitana de Santiago',
-  'La Florida': 'Región Metropolitana de Santiago',
-  Huechuraba: 'Región Metropolitana de Santiago',
-  'Las Condes': 'Región Metropolitana de Santiago',
-  Independencia: 'Región Metropolitana de Santiago',
-  Valparaíso: 'Región de Valparaíso',
-  'Viña del Mar': 'Región de Valparaíso',
+function pickRegion(): EventsRegion {
+  const i = process.argv.indexOf('--region')
+  const key = i >= 0 ? process.argv[i + 1] : 'santiago'
+  const region = EVENTS_REGIONS[key ?? '']
+  if (!region) throw new Error(`unknown --region "${key}"; one of ${Object.keys(EVENTS_REGIONS).join(', ')}`)
+  return region
 }
 
 // The same three constants as events-import/index.ts: the Places key the CMS already uses, the endpoint, the timeout.
@@ -65,19 +63,28 @@ function env(name: string): string {
   return (process.env[name] ?? '').trim()
 }
 
-function readCurated(): CuratedEvent[] {
-  const file = path.resolve(process.cwd(), CURATED_FILE)
-  if (!fs.existsSync(file)) throw new Error(`${CURATED_FILE} not found: copy santiago-eventos.json there first`)
-  const { events, errors } = parseCuratedEvents(JSON.parse(fs.readFileSync(file, 'utf8')))
-  if (errors.length) {
-    errors.forEach(e => console.error(`  invalid entry ${e}`))
-    throw new Error(`${errors.length} invalid entries in ${CURATED_FILE}; fix the file, nothing was written`)
+function readCurated(region: EventsRegion): CuratedEvent[] {
+  const root = process.cwd()
+  const files = region.inputDir
+    ? fs.readdirSync(path.resolve(root, region.inputDir)).filter(f => f.endsWith('-eventos.json')).sort().map(f => path.resolve(root, region.inputDir!, f))
+    : [path.resolve(root, region.file)]
+  const events: CuratedEvent[] = []
+  const invalid: string[] = []
+  for (const file of files) {
+    if (!fs.existsSync(file)) throw new Error(`${path.relative(root, file)} not found: copy the list there first`)
+    const parsed = parseCuratedEvents(JSON.parse(fs.readFileSync(file, 'utf8')))
+    parsed.errors.forEach(e => invalid.push(`${path.basename(file)} ${e}`))
+    events.push(...parsed.events)
+  }
+  if (invalid.length) {
+    invalid.forEach(e => console.error(`  invalid entry ${e}`))
+    throw new Error(`${invalid.length} invalid entries in ${region.key}; fix the file, nothing was written`)
   }
   return events
 }
 
-async function chileSources(db: CoreDb, cities: string[]): Promise<SourceRow[]> {
-  const { data, error } = await db.from('event_sources').select(SOURCE_COLUMNS).eq('country', EVENTS_COUNTRY).in('city', cities)
+async function regionSources(db: CoreDb, region: EventsRegion, cities: string[]): Promise<SourceRow[]> {
+  const { data, error } = await db.from('event_sources').select(SOURCE_COLUMNS).eq('country', region.country).in('city', cities)
   if (error) throw new Error(`event_sources: ${error.code ?? ''} ${error.message}`)
   return (data ?? []) as SourceRow[]
 }
@@ -115,18 +122,37 @@ async function cachedAddresses(db: CoreDb, keys: string[]): Promise<Map<string, 
 }
 
 /** POIs of the cities, for the host suggestion. Keyset on id. */
-async function poisOfCities(db: CoreDb, cities: string[]): Promise<HostCandidate[]> {
+async function poisOfCities(db: CoreDb, country: string, cities: string[]): Promise<HostCandidate[]> {
   const out: HostCandidate[] = []
   let last = '00000000-0000-0000-0000-000000000000'
   for (;;) {
     const { data, error } = await db.from('attractions').select('id, name, city, approved')
-      .eq('entity_kind', 'poi').eq('country', EVENTS_COUNTRY).in('city', cities)
+      .eq('entity_kind', 'poi').eq('country', country).in('city', cities)
       .gt('id', last).order('id').limit(PAGE)
     if (error) throw new Error(`attractions: ${error.code ?? ''} ${error.message}`)
     const rows = (data ?? []) as HostCandidate[]
     out.push(...rows)
     if (rows.length < PAGE) return out
     last = rows[rows.length - 1].id
+  }
+}
+
+interface ApprovedEvent { name: string; city: string | null; day: string }
+
+/** Approved events of the cities with their local start day: what core.import_event_upsert may link a new item to (D5). */
+async function approvedEventsOfCities(db: CoreDb, region: EventsRegion, cities: string[]): Promise<ApprovedEvent[]> {
+  const out: ApprovedEvent[] = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await db.from('attractions').select('name, city, event_details!attraction_id(starts_at)')
+      .eq('entity_kind', 'event').eq('approved', true).eq('country', region.country).in('city', cities)
+      .order('id').range(from, from + PAGE - 1)
+    if (error) throw new Error(`attractions(events): ${error.code ?? ''} ${error.message}`)
+    const rows = (data ?? []) as Array<{ name: string; city: string | null; event_details: { starts_at: string | null } | Array<{ starts_at: string | null }> | null }>
+    for (const r of rows) {
+      const d = Array.isArray(r.event_details) ? r.event_details[0] : r.event_details
+      if (d?.starts_at) out.push({ name: r.name, city: r.city, day: localDayOf(d.starts_at, region.timezone) })
+    }
+    if (rows.length < PAGE) return out
   }
 }
 
@@ -215,14 +241,15 @@ function geocoding(db: CoreDb): Geocoding | undefined {
 async function main() {
   const db = createCoreDb()
   const nowMs = Date.now()
-  const todayStart = startOfToday(EVENTS_TIMEZONE, nowMs)
+  const region = pickRegion()
+  const todayStart = startOfToday(region.timezone, nowMs)
 
-  const all = readCurated()
+  const all = readCurated(region)
   const { kept, duplicates } = dedupeBySourceUrl(all)
   const past = kept.filter(e => isPast(e, todayStart))
-  const unknownCity = kept.filter(e => !isPast(e, todayStart) && !CITY_REGION_RAW[e.city])
-  const events = kept.filter(e => !isPast(e, todayStart) && CITY_REGION_RAW[e.city])
-  console.log(`\n${APPLY ? '[APPLY]' : '[DRY RUN]'} ${all.length} entries in ${CURATED_FILE}`)
+  const unknownCity = kept.filter(e => !isPast(e, todayStart) && !region.cityStates[e.city])
+  const events = kept.filter(e => !isPast(e, todayStart) && region.cityStates[e.city])
+  console.log(`\n${APPLY ? '[APPLY]' : '[DRY RUN]'} ${all.length} entries of region ${region.key}`)
   console.log(`  duplicate source_url: ${duplicates.length}${duplicates.map(d => `\n    ${d.source_url}`).join('')}`)
   console.log(`  over before today (left out): ${past.length}${past.map(e => `\n    ${e.title} (${e.end ?? e.start})`).join('')}`)
   console.log(`  city outside the list (left out): ${unknownCity.length}${unknownCity.map(e => `\n    ${e.title} (${e.city})`).join('')}`)
@@ -230,24 +257,24 @@ async function main() {
   const byCity = new Map<string, CuratedEvent[]>()
   for (const e of events) byCity.set(e.city, [...(byCity.get(e.city) ?? []), e])
   const cities = [...byCity.keys()]
-  const existing = await chileSources(db, cities)
+  const existing = await regionSources(db, region, cities)
 
   // One source row per city (event_sources_country_city_key). Ours: reuse. Someone else's: the city stays out (BR-EVENTO-009 item 7).
   const plans = cities.map(city => {
     const row = existing.find(r => r.city === city) ?? null
     const wanted = {
-      name: `${CURATED_SOURCE_PREFIX} (${city})`,
+      name: `${region.sourcePrefix} (${city})`,
       adapter: CURATED_ADAPTER,
-      base_url: CURATED_FILE,
+      base_url: region.file,
       city,
-      state: normalizeState(EVENTS_COUNTRY, CITY_REGION_RAW[city]),
-      country: EVENTS_COUNTRY,
-      timezone: EVENTS_TIMEZONE,
+      state: normalizeState(region.country, region.cityStates[city]),
+      country: region.country,
+      timezone: region.timezone,
       is_active: false,
       credit: cityCredit(byCity.get(city)!),
-      config: curatedSourceConfig(city),
+      config: curatedSourceConfig(city, region),
     }
-    const action: 'create' | 'reuse' | 'foreign' = !row ? 'create' : isCuratedSource(row) ? 'reuse' : 'foreign'
+    const action: 'create' | 'reuse' | 'foreign' = !row ? 'create' : isCuratedSource(row, region) ? 'reuse' : 'foreign'
     return { city, row, wanted, action }
   })
   console.log('\nSource rows (inactive: the Monday run never reads them):')
@@ -257,26 +284,28 @@ async function main() {
   for (const p of plans) if (p.row && p.action === 'reuse') for (const k of await knownItems(db, p.row.id)) known.set(k.external_id, k)
   const goes = events.filter(e => plans.find(p => p.city === e.city)!.action !== 'foreign')
 
-  const records = goes.map(e => toRecord(e, todayStart))
+  const records = goes.map(e => toRecord(e, todayStart, region))
   const needGeo = records.filter(r => r.lat === null && !known.has(r.external_id))
-  const cache = await cachedAddresses(db, needGeo.filter(r => r.address).map(r => addressKey(r.address!, r.city, EVENTS_COUNTRY)))
-  const pois = await poisOfCities(db, cities)
+  const cache = await cachedAddresses(db, needGeo.filter(r => r.address).map(r => addressKey(r.address!, r.city, region.country)))
+  const pois = await poisOfCities(db, region.country, cities)
+  const approved = await approvedEventsOfCities(db, region, cities)
 
   const rows = goes.map((e, i) => {
     const r = records[i]
     const k = known.get(r.external_id)
-    const state = !k ? 'new' : k.attraction_id ? 'known' : 'deleted by curation (not recreated)'
-    const geoKey = r.address ? addressKey(r.address, r.city, EVENTS_COUNTRY) : null
+    const mayLink = !k && approved.some(a => a.city === e.city && a.day === localDayOf(r.starts_at, region.timezone) && isSimilarName(e.title, a.name))
+    const state = !k ? (mayLink ? 'new (may link to an existing event)' : 'new') : k.attraction_id ? 'known' : 'deleted by curation (not recreated)'
+    const geoKey = r.address ? addressKey(r.address, r.city, region.country) : null
     const geo = r.lat !== null ? 'source' : k ? 'stored' : !geoKey ? 'no address' : cache.get(geoKey)?.lat != null ? 'cache' : 'Places query'
     const host = suggestHost(e, pois)
     return { e, r, state, geo, host }
   })
-  console.log(`\nEvents that go to the import: ${rows.length}`)
+  console.log(`\nEvents that go to the import: ${rows.length} (checked against ${approved.length} approved events of these cities for a possible link)`)
   for (const x of rows) {
     console.log(`  ${x.r.starts_at.slice(0, 16)} | ${x.e.city} | ${x.e.title.slice(0, 50)} | ${x.state} | geo: ${x.geo}${x.host ? ` | host to link: ${x.host.name}${x.host.approved ? '' : ' (not approved)'}` : ''}`)
   }
   const hosts = rows.filter(x => x.host)
-  const csv = writeCsv('events-plan.csv',
+  const csv = writeCsv(`events-plan-${region.key}.csv`,
     ['source_url', 'title', 'city', 'starts_at', 'ends_at', 'state', 'geocoding', 'host_poi_id', 'host_poi_name', 'host_approved'],
     rows.map(x => [x.e.source_url, x.e.title, x.e.city, x.r.starts_at, x.r.ends_at, x.state, x.geo, x.host?.id, x.host?.name, x.host?.approved]))
   console.log(`\n  host suggestions for the curator (BR-EVENTO-001, link in the CMS): ${hosts.length}; csv: ${csv}`)
@@ -304,7 +333,7 @@ async function main() {
   const { data: srcData, error: srcError } = await db.from('event_sources').select(SOURCE_COLUMNS).in('id', owned)
   if (srcError) throw new Error(`event_sources re-read: ${srcError.message}`)
   const sources = (srcData ?? []) as SourceRow[]
-  if (sources.length !== owned.length || sources.some(s => !isCuratedSource(s) || s.is_active)) {
+  if (sources.length !== owned.length || sources.some(s => !isCuratedSource(s, region) || s.is_active)) {
     throw new Error('the source rows did not land as written; nothing imported')
   }
 
@@ -313,7 +342,7 @@ async function main() {
   const deps = {
     store: curatedStore(db, () => sources),
     fetch: (u: string, init?: RequestInit) =>
-      u === CURATED_FILE ? Promise.resolve(new Response(body, { status: 200, headers: { 'content-type': 'application/json' } })) : fetch(u, init),
+      u === region.file ? Promise.resolve(new Response(body, { status: 200, headers: { 'content-type': 'application/json' } })) : fetch(u, init),
     log: (l: string) => console.log(l),
     geocoding: geo,
     geocodingOff: geo ? undefined : `${PLACES_KEY_ENV} missing in .env`,
