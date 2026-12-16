@@ -184,7 +184,15 @@
         "confirm_body": "O perfil e os roteiros passam a ser da conta {account}. Depois disso, esta ativação não pode mais ser removida por aqui.",
         "confirm": "Passar para a conta",
         "working": "Passando…",
-        "done": "Pronto. @{handle} agora é da conta {account}."
+        "done": "Pronto. @{handle} agora é da conta {account}.",
+        "find": "Buscar a conta",
+        "finding": "Buscando a conta…",
+        "found_title": "Conta encontrada",
+        "created_at": "Criada em {date}",
+        "no_networks": "Sem Instagram nem TikTok no perfil",
+        "mismatch": "O Instagram ou o TikTok desta conta não é @{handle}. Confira com o criador antes de passar. Se seguir, isso fica registrado.",
+        "confirm_anyway": "Passar mesmo assim",
+        "other": "Buscar outra conta"
       },
       "remove": {
         "action": "Tirar do ar",
@@ -204,7 +212,8 @@
         "account_has_creator": "Essa conta já tem perfil de criador. Escolha outra ou peça a ele que use uma conta sem perfil.",
         "photo": "Criei o perfil, mas a foto não baixou. Tente de novo em alguns minutos.",
         "rate_limit": "Limite de buscas por hora atingido. Tente de novo mais tarde.",
-        "generic": "Não deu para concluir. Tente de novo."
+        "generic": "Não deu para concluir. Tente de novo.",
+        "account_unconfirmed": "Essa conta ainda não tem e-mail confirmado. Peça ao criador que confirme o e-mail no app e tente de novo."
       }
     },
     "Login": {

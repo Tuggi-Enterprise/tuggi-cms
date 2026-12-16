@@ -27,7 +27,7 @@ export const ROWS: ActivationRow[] = [
   },
   {
     clientId: id(4), handle: 'lu.trilhas', platform: 'tiktok', photoUrl: null, state: 'transferred',
-    link: null, routeId: id(4), opens: null, coverage: { covered: 3, total: 3, missing: [] }, account: 'lu@exemplo.com', createdAt: '2026-12-10T12:00:00Z',
+    link: null, routeId: id(4), opens: null, coverage: { covered: 3, total: 3, missing: [] }, account: 'lu***@ex***.com', createdAt: '2026-12-10T12:00:00Z',
   },
   {
     clientId: id(5), handle: 'caio.rio', platform: 'instagram', photoUrl: null, state: 'removed',
@@ -35,12 +35,12 @@ export const ROWS: ActivationRow[] = [
   },
 ]
 
-export function CreatorActivationHarness({ rows = ROWS, loading = false, error = false }: { rows?: ActivationRow[]; loading?: boolean; error?: boolean }) {
+export function CreatorActivationHarness({ rows = ROWS, loading = false, error = false, canOpenPortal = true }: { rows?: ActivationRow[]; loading?: boolean; error?: boolean; canOpenPortal?: boolean }) {
   const noop = () => {}
   return (
     <NextIntlClientProvider locale="pt" timeZone="America/Sao_Paulo" messages={{ Pages: { CreatorActivation: ptMessages.Pages.CreatorActivation } }}>
       <CreatorActivationView rows={rows} loading={loading} reloading={false} error={error} notice="" focusId={null}
-        onReload={noop} onNew={noop} onTransfer={noop} onRemove={noop} />
+        canOpenPortal={canOpenPortal} onReload={noop} onNew={noop} onTransfer={noop} onRemove={noop} />
     </NextIntlClientProvider>
   )
 }

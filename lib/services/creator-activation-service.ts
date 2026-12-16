@@ -27,7 +27,9 @@ import {
   activationState,
   coverageOf,
   isActivationPlatform,
+  handleMatches,
   isProfilePhotoUrl,
+  maskEmail,
   normalizeHandle,
   pickRoute,
   sortActivations,
@@ -35,6 +37,7 @@ import {
   type ActivationPlatform,
   type ActivationRow,
   type RouteSummary,
+  type TransferCandidate,
   type TransferTarget,
 } from '@/lib/creator-activation/creator-activation'
 
@@ -141,15 +144,24 @@ export interface CreatedActivation {
 }
 
 /**
- * #1592 flow item 1: link → profile → shadow account → photo → `core.create_activation_creator_as`. The photo is
- * downloaded before the account exists, so a dead link costs nothing. If the photo upload or the database refuses,
- * what this call created is undone (the object, then the account it made a moment before), so a retry starts clean.
+ * #1592 flow item 1: link → profile → shadow account → photo → `core.create_activation_creator_as`. Before the
+ * migration of #1593 nothing starts: the column probe answers `not_migrated` before the paid Apify runs and before
+ * any account. The photo is downloaded before the account exists, so a dead link costs nothing. If the photo upload
+ * or the database refuses, what this call created is undone (the object, the profile row, then the account it made
+ * a moment before), so a retry starts clean.
  */
 export async function createActivation(request: NextRequest, link: string, admin: Admin): Promise<Outcome<CreatedActivation>> {
+  const db = getSupabaseService()
+  const probe = await db.schema('partner').from('clients').select('unclaimed').limit(1)
+  if (probe.error) {
+    if (isUndefinedColumn(probe.error.code)) return refuse(503, 'not_migrated')
+    console.error('[creator-activation] column probe failed', probe.error.code)
+    return refuse(502, 'generic')
+  }
+
   const profile = await fetchCreatorProfile(link)
   if (!profile.ok) return profile
   const { handle, platform } = profile.data
-  const db = getSupabaseService()
 
   // One activation per @: its shadow account answers to a fixed e-mail.
   const existing = await db.schema('core').rpc('get_user_by_email', { user_email: activationEmail(handle) })
@@ -185,6 +197,10 @@ export async function createActivation(request: NextRequest, link: string, admin
 
   const undo = async (photoKey: string | null) => {
     if (photoKey) await db.storage.from(PROFILE_PHOTOS_BUCKET).remove([photoKey]).catch(() => null)
+    // `drive.handle_new_user` gave the account a profile row (every origin but `places_portal`), and
+    // `drive.profiles_id_fkey` is NO ACTION: the account does not delete while that row exists.
+    const row = await db.schema('drive').from('profiles').delete().eq('id', userId)
+    if (row.error) console.error('[creator-activation] shadow profile row left behind', userId, row.error.code)
     const gone = await db.auth.admin.deleteUser(userId).catch(() => ({ error: { message: 'threw' } }))
     if (gone?.error) console.error('[creator-activation] shadow account left behind', userId)
   }
@@ -353,15 +369,23 @@ async function auditedIds(action: string): Promise<string[]> {
   return [...new Set(((data ?? []) as Array<{ entity_id: string | null }>).map((r) => r.entity_id).filter((id): id is string => !!id))]
 }
 
+/** The e-mail of the account an activation passed to, masked: the list never shows it in full. */
 async function accountEmail(userId: string): Promise<string | null> {
   const { data, error } = await getSupabaseService().auth.admin.getUserById(userId)
-  return error ? null : data?.user?.email ?? null
+  return error ? null : maskEmail(data?.user?.email)
 }
 
 // ── transfer and remove ─────────────────────────────────────────────────────────────────────
 
-/** The shadow record, refused unless it exists and is still `unclaimed`. */
-async function shadowRecord(clientId: string): Promise<Outcome<{ ownerId: string; photoKey: string | null }>> {
+interface Shadow {
+  ownerId: string
+  photoKey: string | null
+  handle: string | null
+  platform: ActivationPlatform | null
+}
+
+/** The shadow record, refused unless it exists and is still `unclaimed`, with the @ and the photo of its profile. */
+async function shadowRecord(clientId: string): Promise<Outcome<Shadow>> {
   const db = getSupabaseService()
   const { data, error } = await db.schema('partner').from('clients').select('id, owner_user_id, unclaimed').eq('id', clientId).maybeSingle()
   if (error) {
@@ -372,13 +396,22 @@ async function shadowRecord(clientId: string): Promise<Outcome<{ ownerId: string
   const row = data as { owner_user_id: string | null; unclaimed: boolean | null } | null
   if (!row || !row.owner_user_id) return refuse(404, 'not_found')
   if (row.unclaimed !== true) return refuse(409, 'not_unclaimed')
-  const profile = await db.schema('drive').from('profiles').select('photo_key').eq('id', row.owner_user_id).maybeSingle()
-  const photoKey = (profile.data as { photo_key?: string | null } | null)?.photo_key ?? null
-  return { ok: true, data: { ownerId: row.owner_user_id, photoKey } }
+  const profile = await db.schema('drive').from('profiles').select('nickname, instagram, tiktok, photo_key').eq('id', row.owner_user_id).maybeSingle()
+  const p = (profile.data ?? null) as Partial<ProfileRow> | null
+  const platform: ActivationPlatform | null = p?.instagram ? 'instagram' : p?.tiktok ? 'tiktok' : null
+  return {
+    ok: true,
+    data: {
+      ownerId: row.owner_user_id,
+      photoKey: p?.photo_key ?? null,
+      handle: normalizeHandle(p?.instagram ?? p?.tiktok ?? p?.nickname),
+      platform,
+    },
+  }
 }
 
 /** The account the admin named: by e-mail (`core.get_user_by_email`) or by the public @ of the app. */
-async function resolveTarget(target: TransferTarget): Promise<Outcome<{ userId: string; label: string }>> {
+async function resolveTarget(target: TransferTarget): Promise<Outcome<string>> {
   const db = getSupabaseService()
   if (target.kind === 'email') {
     const { data, error } = await db.schema('core').rpc('get_user_by_email', { user_email: target.email })
@@ -387,7 +420,7 @@ async function resolveTarget(target: TransferTarget): Promise<Outcome<{ userId: 
       return refuse(502, 'generic')
     }
     const row = (Array.isArray(data) ? data[0] : null) as { id?: string } | null
-    return row?.id ? { ok: true, data: { userId: row.id, label: target.email } } : refuse(404, 'account_not_found')
+    return row?.id ? { ok: true, data: row.id } : refuse(404, 'account_not_found')
   }
   const { data, error } = await db.schema('drive').from('profiles').select('id').ilike('nickname', target.handle.replace(/[\\%_]/g, '\\$&')).limit(2)
   if (error) {
@@ -395,47 +428,104 @@ async function resolveTarget(target: TransferTarget): Promise<Outcome<{ userId: 
     return refuse(502, 'generic')
   }
   const rows = (data ?? []) as Array<{ id: string }>
-  return rows.length === 1 ? { ok: true, data: { userId: rows[0].id, label: `@${target.handle}` } } : refuse(404, 'account_not_found')
+  return rows.length === 1 ? { ok: true, data: rows[0].id } : refuse(404, 'account_not_found')
 }
 
 /**
- * #1592 flow item 5: the admin names the account the creator made; profile, routes and installs pass to it in
- * `core.transfer_activation_creator_as`. The photo object is copied into the account's own folder first (the key
- * must live there) and registered by `drive.set_profile_photo_as` after the transfer, only when the account has no
- * photo of its own. A photo that does not pass never undoes the transfer.
+ * The checks both steps run on the account, the confirmation again with the id the screen sends back (the browser
+ * is not trusted to have looked): a real account (not anonymous, e-mail confirmed), not the shadow account itself,
+ * and not already the owner of a creator record (BR-ROTA-013 item 6).
  */
-export async function transferActivation(
-  request: NextRequest,
-  clientId: string,
-  target: TransferTarget,
-  admin: Admin
-): Promise<Outcome<{ account: string; photo: boolean }>> {
-  const record = await shadowRecord(clientId)
-  if (!record.ok) return record
-  const account = await resolveTarget(target)
-  if (!account.ok) return account
-  const targetId = account.data.userId
-  if (targetId === record.data.ownerId) return refuse(404, 'account_not_found')
+async function eligibleAccount(shadow: Shadow, userId: string): Promise<Outcome<{ candidate: TransferCandidate; hasPhoto: boolean }>> {
+  if (userId === shadow.ownerId) return refuse(404, 'account_not_found')
   const db = getSupabaseService()
+  const found = await db.auth.admin.getUserById(userId)
+  if (found.error || !found.data?.user) {
+    if ((found.error as { status?: number } | null)?.status === 404 || !found.error) return refuse(404, 'account_not_found')
+    console.error('[creator-activation] account read failed', (found.error as { status?: number }).status ?? '')
+    return refuse(502, 'generic')
+  }
+  const user = found.data.user
+  if (user.is_anonymous === true || !user.email_confirmed_at) return refuse(409, 'account_unconfirmed')
 
-  const owns = await db.schema('partner').from('clients').select('id').eq('owner_user_id', targetId).limit(1)
+  const owns = await db.schema('partner').from('clients').select('id').eq('owner_user_id', userId).limit(1)
   if (owns.error) {
     console.error('[creator-activation] target check failed', owns.error.code)
     return refuse(502, 'generic')
   }
   if ((owns.data ?? []).length > 0) return refuse(409, 'account_has_creator')
 
-  const targetProfile = await db.schema('drive').from('profiles').select('photo_key').eq('id', targetId).maybeSingle()
-  const targetHasPhoto = Boolean((targetProfile.data as { photo_key?: string | null } | null)?.photo_key)
+  const profile = await db.schema('drive').from('profiles').select('nickname, instagram, tiktok, photo_key').eq('id', userId).maybeSingle()
+  if (profile.error) {
+    console.error('[creator-activation] target profile read failed', profile.error.code)
+    return refuse(502, 'generic')
+  }
+  const p = (profile.data ?? null) as Partial<ProfileRow> | null
+  const instagram = p?.instagram ?? null
+  const tiktok = p?.tiktok ?? null
+  return {
+    ok: true,
+    data: {
+      candidate: {
+        userId,
+        nickname: p?.nickname ?? null,
+        email: maskEmail(user.email),
+        createdAt: user.created_at ?? null,
+        instagram,
+        tiktok,
+        handleMatches: handleMatches(shadow, { instagram, tiktok }),
+      },
+      hasPhoto: Boolean(p?.photo_key),
+    },
+  }
+}
+
+/**
+ * Step one of the transfer: the account the admin typed, found and shown (nickname, e-mail masked, creation date,
+ * the networks of its profile), with nothing moved. A wrong account is a creator's route given to a stranger, so the
+ * admin sees whose it is before confirming.
+ */
+export async function findTransferAccount(clientId: string, target: TransferTarget): Promise<Outcome<TransferCandidate>> {
+  const record = await shadowRecord(clientId)
+  if (!record.ok) return record
+  const userId = await resolveTarget(target)
+  if (!userId.ok) return userId
+  const eligible = await eligibleAccount(record.data, userId.data)
+  return eligible.ok ? { ok: true, data: eligible.data.candidate } : eligible
+}
+
+/**
+ * #1592 flow item 5, step two: the admin confirms the account found in step one, by its id; profile, routes and
+ * installs pass to it in `core.transfer_activation_creator_as`. An account whose network @ is not the activation's
+ * needs `acknowledgeMismatch` (the screen warned), and the audit row says the admin went on. The photo object is
+ * copied into the account's own folder first (the key must live there) and registered by `drive.set_profile_photo_as`
+ * after the transfer, only when the account has no photo of its own. Once the transfer holds, the original object in
+ * the shadow account's folder is deleted, copied or not. A photo that does not pass never undoes the transfer.
+ */
+export async function transferActivation(
+  request: NextRequest,
+  clientId: string,
+  userId: string,
+  acknowledgeMismatch: boolean,
+  admin: Admin
+): Promise<Outcome<{ account: string | null; photo: boolean }>> {
+  const record = await shadowRecord(clientId)
+  if (!record.ok) return record
+  const eligible = await eligibleAccount(record.data, userId)
+  if (!eligible.ok) return eligible
+  const { candidate, hasPhoto } = eligible.data
+  if (!candidate.handleMatches && !acknowledgeMismatch) return refuse(409, 'handle_mismatch')
+  const db = getSupabaseService()
+
   let copiedKey: string | null = null
-  if (record.data.photoKey && !targetHasPhoto) {
-    const key = profilePhotoPath(targetId)
+  if (record.data.photoKey && !hasPhoto) {
+    const key = profilePhotoPath(userId)
     const copied = await db.storage.from(PROFILE_PHOTOS_BUCKET).copy(record.data.photoKey, key)
     if (copied.error) console.error('[creator-activation] photo copy failed', clientId)
     else copiedKey = key
   }
 
-  const moved = await db.schema('core').rpc('transfer_activation_creator_as', { p_client_id: clientId, p_target_user_id: targetId })
+  const moved = await db.schema('core').rpc('transfer_activation_creator_as', { p_client_id: clientId, p_target_user_id: userId })
   if (moved.error) {
     if (copiedKey) await db.storage.from(PROFILE_PHOTOS_BUCKET).remove([copiedKey]).catch(() => null)
     if (isMissingFunction(moved.error.code)) return refuse(503, 'not_migrated')
@@ -445,13 +535,20 @@ export async function transferActivation(
 
   let photo = false
   if (copiedKey) {
-    const set = await db.schema('drive').rpc('set_profile_photo_as', { p_user_id: targetId, p_key: copiedKey, p_screened_at: new Date().toISOString() })
+    // `p_screened_at` is set here on purpose: the screening of #1116 is for a photo a user uploads, and this one is
+    // the public avatar of the network the curator chose when making the profile (BR-ROTA-013 item 2).
+    const set = await db.schema('drive').rpc('set_profile_photo_as', { p_user_id: userId, p_key: copiedKey, p_screened_at: new Date().toISOString() })
     if (set.error) {
       console.error('[creator-activation] photo not registered', set.error.code)
       await db.storage.from(PROFILE_PHOTOS_BUCKET).remove([copiedKey]).catch(() => null)
     } else photo = true
   }
+  if (record.data.photoKey) {
+    const gone = await db.storage.from(PROFILE_PHOTOS_BUCKET).remove([record.data.photoKey]).catch(() => ({ error: true }))
+    if (gone?.error) console.error('[creator-activation] shadow photo not deleted', clientId)
+  }
 
+  const mismatch = candidate.handleMatches ? '' : '; the account network handle differs from the activation and the admin went on'
   await logAuditEvent({
     request,
     action: AUDIT.transfer,
@@ -459,9 +556,9 @@ export async function transferActivation(
     entityId: clientId,
     userId: admin.id,
     userEmail: admin.email,
-    description: `Creator activation: record ${clientId} passed to account ${targetId}`,
+    description: `Creator activation: record ${clientId} passed to account ${userId}${mismatch}`,
   })
-  return { ok: true, data: { account: account.data.label, photo } }
+  return { ok: true, data: { account: candidate.email, photo } }
 }
 
 /**
@@ -495,11 +592,4 @@ export async function removeActivation(request: NextRequest, clientId: string, a
     description: `Creator activation: record ${clientId} taken off the air`,
   })
   return { ok: true, data: { photoDeleted } }
-}
-
-/** For the gate of the view: is this record a shadow profile? `null` when it cannot be read. */
-export async function isShadowRecord(clientId: string): Promise<boolean | null> {
-  const { data, error } = await getSupabaseService().schema('partner').from('clients').select('unclaimed').eq('id', clientId).maybeSingle()
-  if (error) return null
-  return (data as { unclaimed?: boolean } | null)?.unclaimed === true
 }

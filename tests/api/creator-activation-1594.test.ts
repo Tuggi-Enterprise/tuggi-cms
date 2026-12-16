@@ -20,7 +20,9 @@ import {
   activationLink,
   activationState,
   coverageOf,
+  handleMatches,
   isProfilePhotoUrl,
+  maskEmail,
   parseActivationLink,
   parseTransferTarget,
   pickRoute,
@@ -39,7 +41,7 @@ interface Db {
   tableError: Record<string, { code: string }>
   calls: string[]
   storage: { uploaded: string[]; removed: string[]; copied: Array<[string, string]>; uploadError: boolean }
-  auth: { existingEmails: Set<string>; created: Array<Record<string, unknown>>; deleted: string[]; emails: Record<string, string> }
+  auth: { existingEmails: Set<string>; created: Array<Record<string, unknown>>; deleted: string[]; users: Record<string, Row> }
 }
 
 let db: Db
@@ -51,7 +53,7 @@ function freshDb(): Db {
     tableError: {},
     calls: [],
     storage: { uploaded: [], removed: [], copied: [], uploadError: false },
-    auth: { existingEmails: new Set(), created: [], deleted: [], emails: {} },
+    auth: { existingEmails: new Set(), created: [], deleted: [], users: {} },
   }
 }
 
@@ -59,13 +61,19 @@ function query(schema: string, table: string) {
   const name = `${schema}.${table}`
   const filters: Array<(r: Row) => boolean> = []
   let max = Infinity
+  let removing = false
   const run = () => {
-    db.calls.push(`select ${name}`)
+    db.calls.push(`${removing ? 'delete' : 'select'} ${name}`)
     if (db.tableError[name]) return { data: null, error: db.tableError[name] }
+    if (removing) {
+      db.tables[name] = (db.tables[name] ?? []).filter((r) => !filters.every((f) => f(r)))
+      return { data: null, error: null }
+    }
     return { data: (db.tables[name] ?? []).filter((r) => filters.every((f) => f(r))).slice(0, max), error: null }
   }
   const chain: any = {
     select: () => chain,
+    delete: () => ((removing = true), chain),
     eq: (col: string, v: unknown) => (filters.push((r) => r[col] === v), chain),
     in: (col: string, vs: unknown[]) => (filters.push((r) => vs.includes(r[col])), chain),
     ilike: (col: string, pattern: string) => {
@@ -116,13 +124,20 @@ const service = () => ({
         db.calls.push('auth.createUser')
         if (db.auth.existingEmails.has(String(attrs.email))) return { data: { user: null }, error: { message: 'A user with this email address has already been registered', status: 422, code: 'email_exists' } }
         db.auth.created.push(attrs)
+        // `drive.handle_new_user` gives every account but a `places_portal` one a profile row
+        db.tables['drive.profiles'] = [...(db.tables['drive.profiles'] ?? []), { id: SHADOW, nickname: null }]
         return { data: { user: { id: SHADOW } }, error: null }
       },
       deleteUser: async (id: string) => {
+        // `drive.profiles_id_fkey` is NO ACTION: the account does not delete while its profile row exists
+        if ((db.tables['drive.profiles'] ?? []).some((r) => r.id === id)) return { data: null, error: { message: 'Database error deleting user', status: 500 } }
         db.auth.deleted.push(id)
         return { data: {}, error: null }
       },
-      getUserById: async (id: string) => ({ data: { user: { id, email: db.auth.emails[id] ?? null } }, error: null }),
+      getUserById: async (id: string) => {
+        const user = db.auth.users[id]
+        return user ? { data: { user: { id, ...user } }, error: null } : { data: { user: null }, error: { message: 'User not found', status: 404 } }
+      },
     },
   },
 })
@@ -160,6 +175,7 @@ const PHOTO_KEY = `${SHADOW}/11111111-2222-4333-8444-555555555555.jpg`
 let service$: typeof import('@/lib/services/creator-activation-service')
 let routes: {
   list: typeof import('@/app/api/admin/creator-activations/route')
+  transfer: typeof import('@/app/api/admin/creator-activations/[clientId]/transfer/route')
   view: typeof import('@/app/api/admin/partnerships/portal-view/partner/[clientId]/route')
 }
 
@@ -187,6 +203,7 @@ before(async () => {
   service$ = await import('@/lib/services/creator-activation-service')
   routes = {
     list: await import('@/app/api/admin/creator-activations/route'),
+    transfer: await import('@/app/api/admin/creator-activations/[clientId]/transfer/route'),
     view: await import('@/app/api/admin/partnerships/portal-view/partner/[clientId]/route'),
   }
 })
@@ -219,6 +236,17 @@ test('#1594: the shadow account is one per @, and the transfer target is an e-ma
   assert.equal(parseActivationLink('instagram.com/p/x'), null)
   assert.equal(screenError('handle_in_use'), 'handle_in_use')
   assert.equal(screenError('not_migrated'), 'generic', 'an error the copy has no line for shows the generic one')
+})
+
+test('#1594: an e-mail shows masked, and the account @ matches the activation on the same network', () => {
+  assert.equal(maskEmail('fulano@gmail.com'), 'fu***@gm***.com')
+  assert.equal(maskEmail('a@uol.com.br'), 'a***@uo***.com.br')
+  assert.equal(maskEmail('no-at-sign'), null)
+  assert.equal(maskEmail(null), null)
+  assert.ok(handleMatches({ handle: 'ana.viaja', platform: 'instagram' }, { instagram: '@Ana.Viaja', tiktok: null }))
+  assert.equal(handleMatches({ handle: 'ana.viaja', platform: 'instagram' }, { instagram: null, tiktok: 'ana.viaja' }), false, 'the other network is no match')
+  assert.equal(handleMatches({ handle: 'ana.viaja', platform: 'tiktok' }, { instagram: null, tiktok: null }), false, 'an empty field is no match')
+  assert.ok(handleMatches({ handle: 'ana.viaja', platform: null }, { instagram: null, tiktok: 'ana.viaja' }))
 })
 
 test('#1594: the photo is fetched only from the CDNs of Instagram and TikTok', () => {
@@ -311,19 +339,32 @@ test('#1594: an @ that a creator with an account already uses is refused, so no 
   assert.equal(db.auth.created.length, 0)
 })
 
-test('#1594: when the database refuses, the object and the account this call made are undone', async () => {
+test('#1594: when the database refuses, the object, the profile row and the account this call made are undone', async () => {
   db.rpc['core.create_activation_creator_as'] = () => ({ data: null, error: { code: 'P0001' } })
   const out = await service$.createActivation(req(), 'https://www.instagram.com/reel/DCx1594abc/', admin)
   assert.equal(out.ok, false)
   assert.deepEqual(db.storage.removed, db.storage.uploaded)
-  assert.deepEqual(db.auth.deleted, [SHADOW])
+  assert.ok(db.calls.includes('delete drive.profiles'))
+  assert.deepEqual(db.tables['drive.profiles'], [], 'the profile row the trigger made is gone')
+  assert.deepEqual(db.auth.deleted, [SHADOW], 'with the row gone, the foreign key lets the account go')
   assert.equal(audits.length, 0)
 })
 
-test('#1594: before the migration the create says not_migrated and leaves nothing behind', async () => {
+test('#1594: before the migration the create says not_migrated before the Apify runs and before any account', async () => {
+  db.tableError['partner.clients'] = { code: '42703' }
   const out = await service$.createActivation(req(), 'https://www.instagram.com/reel/DCx1594abc/', admin)
   assert.deepEqual(out, { ok: false, status: 503, error: 'not_migrated' })
+  assert.ok(!fetched.some((u) => u.endsWith('/functions/v1/creator-profile')), 'no paid run')
+  assert.equal(db.auth.created.length, 0)
+  assert.equal(db.storage.uploaded.length, 0)
+})
+
+test('#1594: column there but function missing: not_migrated, and the account it made leaves nothing behind', async () => {
+  const out = await service$.createActivation(req(), 'https://www.instagram.com/reel/DCx1594abc/', admin)
+  assert.deepEqual(out, { ok: false, status: 503, error: 'not_migrated' })
+  assert.deepEqual(db.tables['drive.profiles'], [])
   assert.deepEqual(db.auth.deleted, [SHADOW])
+  assert.deepEqual(db.storage.removed, db.storage.uploaded)
 })
 
 test('#1594: a photo address outside the CDNs is never fetched; the profile is made without a photo', async () => {
@@ -391,11 +432,11 @@ test('#1594: a transferred activation is found by its audit row and shows the ac
   db.tables['partner.clients'] = [{ id: CLIENT, status: 'approved', owner_user_id: TARGET, unclaimed: false, created_at: '2026-12-16' }]
   db.tables['core.audit_logs'] = [{ action: 'TRANSFER_CREATOR_ACTIVATION', entity: 'CLIENT', entity_id: CLIENT }]
   db.tables['drive.profiles'] = [{ id: TARGET, nickname: 'ana.viaja', instagram: 'ana.viaja', tiktok: null, photo_key: null }]
-  db.auth.emails[TARGET] = 'ana@mail.com'
+  db.auth.users[TARGET] = { email: 'ana@mail.com', email_confirmed_at: '2026-12-01T00:00:00Z' }
   const out = await service$.listActivations()
   assert.ok(out.ok)
   assert.equal(out.data[0].state, 'transferred')
-  assert.equal(out.data[0].account, 'ana@mail.com')
+  assert.equal(out.data[0].account, 'an***@ma***.com', 'the list shows the account masked, never in full')
 })
 
 test('#1594: before the column exists the list says not_migrated', async () => {
@@ -405,48 +446,128 @@ test('#1594: before the column exists the list says not_migrated', async () => {
 
 // ── transfer and remove ───────────────────────────────────────────────────────────────────────
 
-const shadowRecord = () => {
+const shadowRecord = (target: Row = { instagram: 'ana.viaja', photo_key: null }) => {
   db.tables['partner.clients'] = [{ id: CLIENT, status: 'approved', owner_user_id: SHADOW, unclaimed: true }]
   db.tables['drive.profiles'] = [
-    { id: SHADOW, nickname: 'ana.viaja', photo_key: PHOTO_KEY },
-    { id: TARGET, nickname: 'ana_real', photo_key: null },
+    { id: SHADOW, nickname: 'ana.viaja', instagram: 'ana.viaja', tiktok: null, photo_key: PHOTO_KEY },
+    { id: TARGET, nickname: 'ana_real', instagram: null, tiktok: null, ...target },
   ]
+  db.auth.users[TARGET] = { email: 'ana@mail.com', email_confirmed_at: '2026-12-01T00:00:00Z', is_anonymous: false, created_at: '2026-12-01T10:00:00Z' }
+  db.rpc['core.get_user_by_email'] = (args) => ({ data: args.user_email === 'ana@mail.com' ? [{ id: TARGET }] : [], error: null })
 }
 
-test('#1594: transfer by e-mail copies the photo into the account folder, calls the database, then registers the photo', async () => {
-  shadowRecord()
-  db.rpc['core.get_user_by_email'] = () => ({ data: [{ id: TARGET }], error: null })
-  let moved: Row = {}
+const transferred = () => {
+  let moved: Row | null = null
   db.rpc['core.transfer_activation_creator_as'] = (a) => ((moved = a), { data: null, error: null })
+  return () => moved
+}
+
+test('#1594 BR-ROTA-013 item 6: step one finds the account and shows whose it is, with nothing moved', async () => {
+  shadowRecord()
+  const moved = transferred()
+  const out = await service$.findTransferAccount(CLIENT, { kind: 'email', email: 'ana@mail.com' })
+  assert.deepEqual(out, {
+    ok: true,
+    data: { userId: TARGET, nickname: 'ana_real', email: 'an***@ma***.com', createdAt: '2026-12-01T10:00:00Z', instagram: 'ana.viaja', tiktok: null, handleMatches: true },
+  })
+  assert.equal(moved(), null)
+  assert.equal(db.storage.copied.length, 0)
+  assert.equal(audits.length, 0)
+})
+
+test('#1594: an anonymous account, or one with the e-mail not confirmed, is refused in both steps', async () => {
+  for (const user of [{ is_anonymous: true, email_confirmed_at: null, email: null }, { is_anonymous: false, email_confirmed_at: null, email: 'ana@mail.com' }]) {
+    shadowRecord()
+    db.auth.users[TARGET] = user
+    const moved = transferred()
+    assert.deepEqual(await service$.findTransferAccount(CLIENT, { kind: 'handle', handle: 'ana_real' }), { ok: false, status: 409, error: 'account_unconfirmed' })
+    assert.deepEqual(await service$.transferActivation(req(), CLIENT, TARGET, true, admin), { ok: false, status: 409, error: 'account_unconfirmed' })
+    assert.equal(moved(), null)
+  }
+})
+
+test('#1594: confirm by id copies the photo, transfers, registers the photo and deletes the original object', async () => {
+  shadowRecord()
+  const moved = transferred()
   let photo: Row = {}
   db.rpc['drive.set_profile_photo_as'] = (a) => ((photo = a), { data: { photo_key: a.p_key }, error: null })
-  const out = await service$.transferActivation(req(), CLIENT, { kind: 'email', email: 'ana@mail.com' }, admin)
-  assert.deepEqual(out, { ok: true, data: { account: 'ana@mail.com', photo: true } })
-  assert.deepEqual(moved, { p_client_id: CLIENT, p_target_user_id: TARGET })
+  const out = await service$.transferActivation(req(), CLIENT, TARGET, false, admin)
+  assert.deepEqual(out, { ok: true, data: { account: 'an***@ma***.com', photo: true } })
+  assert.deepEqual(moved(), { p_client_id: CLIENT, p_target_user_id: TARGET })
   assert.equal(db.storage.copied[0][0], `profile-photos/${PHOTO_KEY}`)
   assert.match(db.storage.copied[0][1], new RegExp(`^profile-photos/${TARGET}/[0-9a-f-]{36}\\.jpg$`))
   assert.equal(`profile-photos/${photo.p_key}`, db.storage.copied[0][1])
   assert.ok(db.calls.indexOf('rpc drive.set_profile_photo_as') > db.calls.indexOf('rpc core.transfer_activation_creator_as'))
+  assert.deepEqual(db.storage.removed, [`profile-photos/${PHOTO_KEY}`], 'the object in the shadow folder goes')
   assert.equal(audits[0].action, 'TRANSFER_CREATOR_ACTIVATION')
+  assert.ok(!String(audits[0].description).includes('differs'))
+})
+
+test('#1594: when the account has its own photo, nothing is copied and the original object is still deleted', async () => {
+  shadowRecord({ instagram: 'ana.viaja', photo_key: `${TARGET}/own.jpg` })
+  transferred()
+  const out = await service$.transferActivation(req(), CLIENT, TARGET, false, admin)
+  assert.deepEqual(out, { ok: true, data: { account: 'an***@ma***.com', photo: false } })
+  assert.equal(db.storage.copied.length, 0)
+  assert.deepEqual(db.storage.removed, [`profile-photos/${PHOTO_KEY}`])
+})
+
+test('#1594: a copy the database would not register is removed with the original', async () => {
+  shadowRecord()
+  transferred()
+  db.rpc['drive.set_profile_photo_as'] = () => ({ data: null, error: { code: 'P0001' } })
+  const out = await service$.transferActivation(req(), CLIENT, TARGET, false, admin)
+  assert.ok(out.ok && out.data.photo === false)
+  assert.deepEqual(db.storage.removed.sort(), [db.storage.copied[0][1], `profile-photos/${PHOTO_KEY}`].sort())
+})
+
+test('#1594: an account whose @ is not the activation\'s needs the admin to go on, and the audit says so', async () => {
+  shadowRecord({ instagram: 'outra.pessoa', photo_key: null })
+  const moved = transferred()
+  const found = await service$.findTransferAccount(CLIENT, { kind: 'email', email: 'ana@mail.com' })
+  assert.ok(found.ok && found.data.handleMatches === false)
+  assert.deepEqual(await service$.transferActivation(req(), CLIENT, TARGET, false, admin), { ok: false, status: 409, error: 'handle_mismatch' })
+  assert.equal(moved(), null)
+  const out = await service$.transferActivation(req(), CLIENT, TARGET, true, admin)
+  assert.ok(out.ok)
+  assert.match(String(audits[0].description), /differs from the activation and the admin went on/)
 })
 
 test('#1594: transfer refuses an account that already owns a creator record, and a record no longer unclaimed', async () => {
   shadowRecord()
   db.tables['partner.clients'].push({ id: 'other', status: 'approved', owner_user_id: TARGET, unclaimed: false })
-  const owns = await service$.transferActivation(req(), CLIENT, { kind: 'handle', handle: 'ana_real' }, admin)
-  assert.deepEqual(owns, { ok: false, status: 409, error: 'account_has_creator' })
-  assert.ok(!db.calls.includes('rpc core.transfer_activation_creator_as'))
+  const moved = transferred()
+  assert.deepEqual(await service$.findTransferAccount(CLIENT, { kind: 'handle', handle: 'ana_real' }), { ok: false, status: 409, error: 'account_has_creator' })
+  assert.deepEqual(await service$.transferActivation(req(), CLIENT, TARGET, true, admin), { ok: false, status: 409, error: 'account_has_creator' })
+  assert.equal(moved(), null)
 
   db.tables['partner.clients'] = [{ id: CLIENT, status: 'approved', owner_user_id: TARGET, unclaimed: false }]
-  const done = await service$.transferActivation(req(), CLIENT, { kind: 'handle', handle: 'ana_real' }, admin)
-  assert.deepEqual(done, { ok: false, status: 409, error: 'not_unclaimed' })
+  assert.deepEqual(await service$.transferActivation(req(), CLIENT, TARGET, true, admin), { ok: false, status: 409, error: 'not_unclaimed' })
 })
 
-test('#1594: transfer to an account nobody has is account_not_found, with nothing moved', async () => {
+test('#1594: an account nobody has, or the shadow account itself, is account_not_found, with nothing moved', async () => {
   shadowRecord()
-  const out = await service$.transferActivation(req(), CLIENT, { kind: 'handle', handle: 'ninguem' }, admin)
-  assert.deepEqual(out, { ok: false, status: 404, error: 'account_not_found' })
+  assert.deepEqual(await service$.findTransferAccount(CLIENT, { kind: 'handle', handle: 'ninguem' }), { ok: false, status: 404, error: 'account_not_found' })
+  assert.deepEqual(await service$.transferActivation(req(), CLIENT, '9c9c9c9c-1594-4159-8159-9c9c9c9c9c9c', true, admin), { ok: false, status: 404, error: 'account_not_found' })
+  assert.deepEqual(await service$.transferActivation(req(), CLIENT, SHADOW, true, admin), { ok: false, status: 404, error: 'account_not_found' })
   assert.equal(db.storage.copied.length, 0)
+})
+
+test('#1594: the transfer route finds with { account } and moves only with { userId }', async () => {
+  shadowRecord()
+  const moved = transferred()
+  const ctx = { params: Promise.resolve({ clientId: CLIENT }) }
+  const url = `http://cms.test/api/admin/creator-activations/${CLIENT}/transfer`
+  const post = (body: unknown) => req(url, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
+  const find = await routes.transfer.POST(post({ account: 'ana@mail.com' }), ctx)
+  assert.equal(find.status, 200)
+  assert.equal((await find.json()).candidate.userId, TARGET)
+  assert.equal(moved(), null)
+  const bad = await routes.transfer.POST(post({ userId: 'not-a-uuid' }), { params: Promise.resolve({ clientId: CLIENT }) })
+  assert.equal(bad.status, 400)
+  const done = await routes.transfer.POST(post({ userId: TARGET }), { params: Promise.resolve({ clientId: CLIENT }) })
+  assert.equal(done.status, 200)
+  assert.deepEqual(moved(), { p_client_id: CLIENT, p_target_user_id: TARGET })
 })
 
 test('#1592 decision 4: remove calls the database and deletes the photo object', async () => {
@@ -480,20 +601,15 @@ test('#1594: an editor without the module gets 403 from the list; with it, the l
   assert.deepEqual(await allowed.json(), { activations: [] })
 })
 
-test('#1594: the view "as" opens to a module editor only for a shadow profile; any other record stays the admin alone', async () => {
-  const ctx = { params: Promise.resolve({ clientId: CLIENT }) }
+test('#1594 BR-ROTA-013 item 3: the view "as" stays the admin\'s alone, even for a shadow profile and an editor with the module', async () => {
+  const url = `http://cms.test/api/admin/partnerships/portal-view/partner/${CLIENT}`
+  db.tables['partner.clients'] = [{ id: CLIENT, status: 'approved', client_type: 'creator', owner_user_id: SHADOW, unclaimed: true }]
   cmsUser = { role: 'editor', enabled_modules: ['creator_activation'] }
-  db.tables['partner.clients'] = [{ id: CLIENT, status: 'approved', client_type: 'creator', owner_user_id: SHADOW, unclaimed: false }]
-  const other = await routes.view.GET(req(`http://cms.test/api/admin/partnerships/portal-view/partner/${CLIENT}`), ctx)
-  assert.equal(other.status, 404)
-
-  db.tables['partner.clients'][0].unclaimed = true
-  const shadow = await routes.view.GET(req(`http://cms.test/api/admin/partnerships/portal-view/partner/${CLIENT}`), { params: Promise.resolve({ clientId: CLIENT }) })
-  assert.equal(shadow.status, 303)
-
-  cmsUser = { role: 'editor', enabled_modules: [] }
-  const noModule = await routes.view.GET(req(`http://cms.test/api/admin/partnerships/portal-view/partner/${CLIENT}`), { params: Promise.resolve({ clientId: CLIENT }) })
-  assert.equal(noModule.status, 403)
+  const editor = await routes.view.GET(req(url), { params: Promise.resolve({ clientId: CLIENT }) })
+  assert.equal(editor.status, 403)
+  cmsUser = { role: 'admin', enabled_modules: [] }
+  const adminOpens = await routes.view.GET(req(url), { params: Promise.resolve({ clientId: CLIENT }) })
+  assert.equal(adminOpens.status, 303)
 })
 
 test('BR-ROTA-003 item 5 (#1594): no text of the tab says the route is private', () => {

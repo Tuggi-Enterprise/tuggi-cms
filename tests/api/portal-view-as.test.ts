@@ -59,8 +59,6 @@ function gateClient() {
       data: scenario.caller && scenario.caller.is_active ? { id: 'cms-1', email: 'admin@tuggi.app', ...scenario.caller } : null,
       error: null,
     }),
-    // `requireModule` (#1594): the caller has no module granted
-    single: async () => ({ data: scenario.caller ? { ...scenario.caller, enabled_modules: [] } : null, error: null }),
   }
   return {
     auth: { getUser: async () => ({ data: { user: { id: ADMIN_ID, email: 'admin@tuggi.app' } }, error: null }) },
@@ -498,8 +496,7 @@ test('#1424: 404 for a record that is not approved, not a person, or has no acco
   assert.equal(scenario.audits.length, 0)
 })
 
-// #1594: an editor with the module `creator_activation` also opens it, only for a shadow profile (creator-activation-1594.test.ts).
-test('#1424: only an admin opens the view of a person, unless an editor holds the creator activation module', async () => {
+test('#1424: only an admin opens the view of a person', async () => {
   for (const caller of [{ role: 'editor', is_active: true }, { role: 'client', is_active: true }, { role: 'admin', is_active: false }, null]) {
     scenario.caller = caller
     const res = await issuePerson()

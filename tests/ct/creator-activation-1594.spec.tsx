@@ -34,6 +34,15 @@ test('#1594: one row of each state, the link only on the air, and the total leav
   }
 })
 
+test('#1594 BR-ROTA-013 item 3: an editor with the module sees no link to the Portal; transfer and remove stay', async ({ mount, page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const c = await mount(<CreatorActivationHarness canOpenPortal={false} />)
+  await expect(c.getByRole('link', { name: /Abrir no Portal como @/ })).toHaveCount(0)
+  await expect(c.getByRole('button', { name: 'Passar para a conta dele' })).toHaveCount(2)
+  await expect(c.getByRole('button', { name: 'Tirar do ar' })).toHaveCount(3)
+  await expect(c.getByText('lu***@ex***.com')).toBeVisible()
+})
+
 test('#1594: empty, loading and read error each have their panel', async ({ mount, page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const empty = await mount(<CreatorActivationHarness rows={[]} />)

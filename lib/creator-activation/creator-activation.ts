@@ -59,6 +59,48 @@ export function parseTransferTarget(value: unknown): TransferTarget | null {
 }
 
 /**
+ * An e-mail the list and the transfer show without giving it away: two letters of the name and of the domain, the
+ * rest of the domain kept (`fulano@gmail.com` → `fu***@gm***.com`). The admin recognises it with the creator; the
+ * screen never carries the address in full.
+ */
+export function maskEmail(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const at = value.lastIndexOf('@')
+  if (at < 1 || at === value.length - 1) return null
+  const local = value.slice(0, at)
+  const domain = value.slice(at + 1)
+  const dot = domain.indexOf('.')
+  const label = dot > 0 ? domain.slice(0, dot) : domain
+  const rest = dot > 0 ? domain.slice(dot) : ''
+  return `${local.slice(0, 2)}***@${label.slice(0, 2)}***${rest}`
+}
+
+/** The account found for the transfer, shown to the admin before anything moves (two steps, #1594). */
+export interface TransferCandidate {
+  userId: string
+  nickname: string | null
+  email: string | null
+  createdAt: string | null
+  instagram: string | null
+  tiktok: string | null
+  /** `false` when the account's network @ is not the activation's: the screen warns, the audit records it. */
+  handleMatches: boolean
+}
+
+/**
+ * Does the target account carry the activation's @ on the same network? An activation with no known network
+ * accepts either field. A field the account left empty is no match.
+ */
+export function handleMatches(
+  activation: { handle: string | null; platform: ActivationPlatform | null },
+  target: { instagram: string | null; tiktok: string | null }
+): boolean {
+  if (!activation.handle) return false
+  const fields = activation.platform === 'instagram' ? [target.instagram] : activation.platform === 'tiktok' ? [target.tiktok] : [target.instagram, target.tiktok]
+  return fields.some((f) => normalizeHandle(f) === activation.handle)
+}
+
+/**
  * Hosts the photo of a profile is downloaded from: the CDNs of Instagram and TikTok, what the Apify actors return.
  * The CMS server fetches the address the scraper answered, so anything else is refused (no request to an internal
  * or arbitrary host).
@@ -158,7 +200,7 @@ export interface ActivationRow {
   routeId: string | null
   opens: number | null
   coverage: Coverage | null
-  /** The e-mail of the account it passed to, only when `transferred`. */
+  /** The e-mail of the account it passed to, masked (`maskEmail`), only when `transferred`. */
   account: string | null
   createdAt: string | null
 }
@@ -177,6 +219,8 @@ export type ActivationError =
   | 'handle_in_use'
   | 'account_not_found'
   | 'account_has_creator'
+  | 'account_unconfirmed'
+  | 'handle_mismatch'
   | 'not_unclaimed'
   | 'not_found'
   | 'rate_limit'
@@ -193,6 +237,7 @@ export const SCREEN_ERRORS: readonly ActivationError[] = [
   'handle_in_use',
   'account_not_found',
   'account_has_creator',
+  'account_unconfirmed',
   'rate_limit',
 ]
 

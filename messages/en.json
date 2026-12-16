@@ -184,7 +184,15 @@
         "confirm_body": "The profile and the routes become the account {account}'s. After that, this activation can no longer be removed here.",
         "confirm": "Pass to the account",
         "working": "Passing…",
-        "done": "Done. @{handle} now belongs to {account}."
+        "done": "Done. @{handle} now belongs to {account}.",
+        "find": "Find the account",
+        "finding": "Finding the account…",
+        "found_title": "Account found",
+        "created_at": "Created on {date}",
+        "no_networks": "No Instagram or TikTok on the profile",
+        "mismatch": "The Instagram or TikTok of this account is not @{handle}. Check with the creator before passing it. If you go on, this is recorded.",
+        "confirm_anyway": "Pass it anyway",
+        "other": "Find another account"
       },
       "remove": {
         "action": "Take off the air",
@@ -204,7 +212,8 @@
         "account_has_creator": "This account already has a creator profile. Pick another or ask them to use an account without one.",
         "photo": "The profile was created, but the photo did not download. Try again in a few minutes.",
         "rate_limit": "Hourly search limit reached. Try again later.",
-        "generic": "Could not finish. Try again."
+        "generic": "Could not finish. Try again.",
+        "account_unconfirmed": "This account has not confirmed its e-mail yet. Ask the creator to confirm it in the app and try again."
       }
     },
     "Login": {

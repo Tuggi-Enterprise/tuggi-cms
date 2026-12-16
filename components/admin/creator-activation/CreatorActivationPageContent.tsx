@@ -7,11 +7,13 @@
  * Full-width list (padrao-paginas-cms 1.1): the bar with the total (removed ones left out), one primary action, and a
  * dense table, newest first. Create, pass to the creator's account and take off the air open a `DialogShell` that
  * never closes on an error. The next step of a new profile is the Portal "as" the creator (the view of #1430/#1484),
- * where the route import and the editor build the `link_only` route. No screen says "private" (BR-ROTA-003 item 5).
+ * where the route import and the editor build the `link_only` route. Only the admin opens it (BR-ROTA-013 item 3: the
+ * admin builds the route; the database write of the view asks for the admin role too), so an editor with the module
+ * creates, transfers and removes but does not see the link. No screen says "private" (BR-ROTA-003 item 5).
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useTranslations } from 'next-intl'
+import { useFormatter, useTranslations } from 'next-intl'
 import { Link } from '@/navigation'
 import { Check, ChevronDown, Copy, ExternalLink, Loader2, Plus, RefreshCw, Trash2, User, UserCheck, UserPlus } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -42,7 +44,7 @@ import {
 } from '@/components/ui/page-shell'
 import { useCmsUser } from '@/lib/hooks/useCmsUser'
 import { MODULES } from '@/lib/modules'
-import { screenError, type ActivationError, type ActivationRow, type ActivationState } from '@/lib/creator-activation/creator-activation'
+import { screenError, type ActivationError, type ActivationRow, type ActivationState, type TransferCandidate } from '@/lib/creator-activation/creator-activation'
 
 const API = '/api/admin/creator-activations'
 const LINK_BUTTON = 'inline-flex min-h-[24px] items-center gap-1 text-sm font-medium text-primary-800 underline underline-offset-4 dark:text-tuggi-blue'
@@ -79,7 +81,7 @@ const errorOf = (status: number, body: Record<string, unknown> | null): Activati
 
 export function CreatorActivationPageContent() {
   const t = useTranslations('Pages.CreatorActivation')
-  const { hasModule, isLoading: userLoading } = useCmsUser()
+  const { hasModule, isAdmin, isLoading: userLoading } = useCmsUser()
   const allowed = hasModule(MODULES.CREATOR_ACTIVATION)
   const [rows, setRows] = useState<ActivationRow[]>([])
   const [loading, setLoading] = useState(true)
@@ -125,6 +127,7 @@ export function CreatorActivationPageContent() {
         error={loadError}
         notice={notice}
         focusId={focusId}
+        canOpenPortal={isAdmin}
         onReload={() => void load(false)}
         onNew={() => setDialog({ kind: 'create' })}
         onTransfer={(row) => setDialog({ kind: 'transfer', row })}
@@ -175,6 +178,8 @@ export interface ViewProps {
   error: boolean
   notice: string
   focusId: string | null
+  /** The view "as" the creator is the admin's alone (`places-cms.md` §11.5). */
+  canOpenPortal: boolean
   onReload: () => void
   onNew: () => void
   onTransfer: (row: ActivationRow) => void
@@ -182,7 +187,7 @@ export interface ViewProps {
 }
 
 /** The page without its data: the bar, the states and the table. The capture of the spec mounts this alone. */
-export function CreatorActivationView({ rows, loading, reloading, error, notice, focusId, onReload, onNew, onTransfer, onRemove }: ViewProps) {
+export function CreatorActivationView({ rows, loading, reloading, error, notice, focusId, canOpenPortal, onReload, onNew, onTransfer, onRemove }: ViewProps) {
   const t = useTranslations('Pages.CreatorActivation')
   const visible = rows.filter((r) => r.state !== 'removed').length
   const live = rows.filter((r) => r.state === 'live').length
@@ -268,7 +273,7 @@ export function CreatorActivationView({ rows, loading, reloading, error, notice,
                 </thead>
                 <tbody>
                   {rows.map((row) => (
-                    <ActivationTableRow key={row.clientId} row={row} focused={row.clientId === focusId} onTransfer={onTransfer} onRemove={onRemove} />
+                    <ActivationTableRow key={row.clientId} row={row} focused={row.clientId === focusId} canOpenPortal={canOpenPortal} onTransfer={onTransfer} onRemove={onRemove} />
                   ))}
                 </tbody>
               </table>
@@ -280,9 +285,10 @@ export function CreatorActivationView({ rows, loading, reloading, error, notice,
   )
 }
 
-function ActivationTableRow({ row, focused, onTransfer, onRemove }: {
+function ActivationTableRow({ row, focused, canOpenPortal, onTransfer, onRemove }: {
   row: ActivationRow
   focused: boolean
+  canOpenPortal: boolean
   onTransfer: (row: ActivationRow) => void
   onRemove: (row: ActivationRow) => void
 }) {
@@ -376,10 +382,12 @@ function ActivationTableRow({ row, focused, onTransfer, onRemove }: {
         <td className={CELL}>
           {actionable && (
             <div className="flex flex-wrap items-center gap-2">
-              <a href={portalViewHref(row.clientId)} target="_blank" rel="noopener" className={row.state === 'created' ? cn(SECONDARY_ACTION, 'inline-flex items-center gap-1') : GHOST}>
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                {t('row.open_portal', { handle })}
-              </a>
+              {canOpenPortal && (
+                <a href={portalViewHref(row.clientId)} target="_blank" rel="noopener" className={row.state === 'created' ? cn(SECONDARY_ACTION, 'inline-flex items-center gap-1') : GHOST}>
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t('row.open_portal', { handle })}
+                </a>
+              )}
               {(row.state === 'live' || row.state === 'pending') && (
                 <button type="button" onClick={() => onTransfer(row)} className={GHOST}>
                   <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
@@ -487,25 +495,52 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
   )
 }
 
+/**
+ * Two steps (#1594): the admin types the e-mail or @, the CMS shows whose account it is (nickname, e-mail masked,
+ * creation date, the networks of its profile), and only the confirmation moves anything, by the id the find
+ * answered. An account whose network @ is not the activation's shows the warning and the button says so.
+ */
 function TransferDialog({ row, onClose, onDone }: { row: ActivationRow; onClose: () => void; onDone: (account: string) => Promise<void> }) {
   const t = useTranslations('Pages.CreatorActivation')
+  const format = useFormatter()
   const [account, setAccount] = useState('')
+  const [candidate, setCandidate] = useState<TransferCandidate | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<ActivationError | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
-  const fieldError = error === 'account_not_found' || error === 'account_has_creator'
+  const fieldError = error === 'account_not_found' || error === 'account_has_creator' || error === 'account_unconfirmed'
+  const url = `${API}/${row.clientId}/transfer`
+  const label = candidate ? candidate.email ?? (candidate.nickname ? `@${candidate.nickname}` : '') : ''
 
-  const submit = async () => {
+  const find = async () => {
     setBusy(true)
     setError(null)
-    const res = await send(`${API}/${row.clientId}/transfer`, { method: 'POST', body: JSON.stringify({ account }) })
+    const res = await send(url, { method: 'POST', body: JSON.stringify({ account }) })
+    setBusy(false)
+    const found = res.body?.candidate as TransferCandidate | undefined
+    if (!res.ok || !found) {
+      setError(errorOf(res.status, res.body))
+      return
+    }
+    setCandidate(found)
+  }
+
+  const confirm = async () => {
+    if (!candidate) return
+    setBusy(true)
+    setError(null)
+    const res = await send(url, { method: 'POST', body: JSON.stringify({ userId: candidate.userId, acknowledgeMismatch: !candidate.handleMatches }) })
     setBusy(false)
     if (!res.ok) {
       setError(errorOf(res.status, res.body))
       return
     }
-    await onDone(typeof res.body?.account === 'string' ? res.body.account : account.trim())
+    await onDone(typeof res.body?.account === 'string' ? res.body.account : label)
   }
+
+  const primary = candidate
+    ? { run: confirm, text: busy ? t('transfer.working') : error ? t('retry') : candidate.handleMatches ? t('transfer.confirm') : t('transfer.confirm_anyway') }
+    : { run: find, text: busy ? t('transfer.finding') : error && !fieldError ? t('retry') : t('transfer.find') }
 
   return (
     <DialogShell
@@ -517,32 +552,59 @@ function TransferDialog({ row, onClose, onDone }: { row: ActivationRow; onClose:
       footer={
         <div className="flex justify-end gap-3">
           <button type="button" onClick={onClose} disabled={busy} className={SECONDARY_ACTION}>{t('cancel')}</button>
-          <button type="button" onClick={() => void submit()} disabled={busy || !account.trim()} className={SAVE_ACTION}>
+          <button type="button" onClick={() => void primary.run()} disabled={busy || (!candidate && !account.trim())} className={SAVE_ACTION}>
             {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-            {busy ? t('transfer.working') : error && !fieldError ? t('retry') : t('transfer.confirm')}
+            {primary.text}
           </button>
         </div>
       }
     >
-      {error && !fieldError && <DialogError message={t(`error.${error}`)} />}
-      <label htmlFor="activation-account" className={FIELD_LABEL}>{t('transfer.label')}</label>
-      <input
-        id="activation-account"
-        ref={inputRef}
-        value={account}
-        onChange={(e) => setAccount(e.target.value)}
-        placeholder={t('transfer.placeholder')}
-        aria-invalid={fieldError || undefined}
-        aria-describedby="activation-account-hint activation-account-error"
-        className={cn(FIELD_INPUT, fieldError && FIELD_INPUT_INVALID)}
-        disabled={busy}
-      />
-      {fieldError && <p id="activation-account-error" className={FIELD_ERROR}>{t(`error.${error}`)}</p>}
-      <p id="activation-account-hint" className={FIELD_HINT}>{t('transfer.hint')}</p>
-      {account.trim() && (
-        <p className="mt-4 text-sm text-gray-700 dark:text-gray-300">
-          {t('transfer.confirm_body', { account: account.trim() })}
-        </p>
+      {error && (!fieldError || candidate) && <DialogError message={t(`error.${error}`)} />}
+      {!candidate ? (
+        <>
+          <label htmlFor="activation-account" className={FIELD_LABEL}>{t('transfer.label')}</label>
+          <input
+            id="activation-account"
+            ref={inputRef}
+            value={account}
+            onChange={(e) => setAccount(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && account.trim() && !busy) void find() }}
+            placeholder={t('transfer.placeholder')}
+            aria-invalid={fieldError || undefined}
+            aria-describedby="activation-account-hint activation-account-error"
+            className={cn(FIELD_INPUT, fieldError && FIELD_INPUT_INVALID)}
+            disabled={busy}
+          />
+          {fieldError && <p id="activation-account-error" className={FIELD_ERROR}>{t(`error.${error}`)}</p>}
+          <p id="activation-account-hint" className={FIELD_HINT}>{t('transfer.hint')}</p>
+        </>
+      ) : (
+        <>
+          <p className={FIELD_LABEL}>{t('transfer.found_title')}</p>
+          <dl className="mt-2 space-y-1 rounded-xl border border-gray-200 px-4 py-3 text-sm text-gray-800 dark:border-gray-800 dark:text-gray-200">
+            {candidate.nickname && <div className="font-semibold">@{candidate.nickname}</div>}
+            {candidate.email && <div>{candidate.email}</div>}
+            {candidate.createdAt && (
+              <div className={DIM}>{t('transfer.created_at', { date: format.dateTime(new Date(candidate.createdAt), { dateStyle: 'medium' }) })}</div>
+            )}
+            {candidate.instagram || candidate.tiktok ? (
+              <div className={DIM}>
+                {[candidate.instagram && `${t('row.platform.instagram')} @${candidate.instagram.replace(/^@/, '')}`, candidate.tiktok && `${t('row.platform.tiktok')} @${candidate.tiktok.replace(/^@/, '')}`].filter(Boolean).join(' · ')}
+              </div>
+            ) : (
+              <div className={DIM}>{t('transfer.no_networks')}</div>
+            )}
+          </dl>
+          {!candidate.handleMatches && (
+            <p role="alert" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+              {t('transfer.mismatch', { handle: row.handle ?? '' })}
+            </p>
+          )}
+          <p className="mt-4 text-sm text-gray-700 dark:text-gray-300">{t('transfer.confirm_body', { account: label })}</p>
+          <button type="button" onClick={() => { setCandidate(null); setError(null) }} disabled={busy} className={cn(LINK_BUTTON, 'mt-3')}>
+            {t('transfer.other')}
+          </button>
+        </>
       )}
     </DialogShell>
   )
