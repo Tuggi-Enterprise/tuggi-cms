@@ -444,3 +444,63 @@ Deno.test("#1433: the view's calls count against the owner's limit, and a user's
   const jwt = await call(body(), { viewAs: owner });
   assertEquals(jwt.status, 200, "the header never makes a user's JWT count as the owner");
 });
+
+// BR-ROTA-006 item 2.c (#1599): in car mode, OSRM first; when it finds no path or fails, the same stops
+// go to Valhalla with the `auto` costing. The motor of the route never becomes Google.
+const byEngine = (osrm: () => Response, valhalla: () => Response) => (url: string) => url.startsWith(OSRM) ? osrm() : valhalla();
+const OSRM_NO_ROUTE = () => Response.json({ code: 'NoRoute' }, { status: 400 });
+
+Deno.test('BR-ROTA-006 2.c (#1599) drive: OSRM NoRoute and Valhalla traces: 200 with the Valhalla line, costing auto', async () => {
+  reply = byEngine(OSRM_NO_ROUTE, () => Response.json(VALHALLA_TRIP));
+  const { status, json } = await call(body());
+  assertEquals(status, 200);
+  assertEquals(json, { polyline: JOINED_5, distance_m: 1235, duration_s: 301 });
+  assertEquals(sent.length, 2);
+  assert(sent[0].url.startsWith(OSRM), sent[0].url);
+  assertEquals(sent[1].url, `${VALHALLA}/route`);
+  assertEquals(sent[1].body?.costing, 'auto');
+  logs.length = 0;
+  await call(body());
+  assert(logs.some((l) => l.includes('outcome=route_valhalla_fallback')), logs.join('|'));
+});
+
+Deno.test('BR-ROTA-006 2.c (#1599) drive: a stop OSRM anchors more than 2 km away (Noronha, 361 km) goes to Valhalla: 200', async () => {
+  const far = { ...OSRM_ROUTE, waypoints: [{ distance: 361_725 }, { distance: 361_700 }, { distance: 0 }] };
+  reply = byEngine(() => Response.json(far), () => Response.json(VALHALLA_TRIP));
+  const { status, json } = await call(body());
+  assertEquals(status, 200);
+  assertEquals(json.polyline, JOINED_5);
+  assertEquals(sent[1].body?.costing, 'auto');
+});
+
+Deno.test('BR-ROTA-006 2.c (#1599) drive: OSRM fine means Valhalla is never asked', async () => {
+  reply = byEngine(() => Response.json(OSRM_ROUTE), () => Response.json(VALHALLA_TRIP));
+  assertEquals((await call(body())).status, 200);
+  assertEquals(sent.length, 1);
+});
+
+Deno.test('BR-ROTA-006 2.c (#1599) drive: both fail: 404 no_route if either said no path, otherwise 502', async () => {
+  reply = byEngine(OSRM_NO_ROUTE, () => Response.json({ error_code: 442 }, { status: 400 }));
+  let r = await call(body());
+  assertEquals([r.status, r.json], [404, { error: 'no_route' }]);
+  reply = byEngine(OSRM_NO_ROUTE, () => new Response('down', { status: 503 }));
+  r = await call(body());
+  assertEquals([r.status, r.json], [404, { error: 'no_route' }]);
+  reply = byEngine(() => new Response('down', { status: 503 }), () => Response.json({ error_code: 442 }, { status: 400 }));
+  r = await call(body());
+  assertEquals([r.status, r.json], [404, { error: 'no_route' }]);
+  reply = byEngine(() => new Response('down', { status: 503 }), () => new Response('down', { status: 503 }));
+  r = await call(body());
+  assertEquals([r.status, r.json], [502, { error: 'provider_failed' }]);
+});
+
+Deno.test('BR-ROTA-006 2.c (#1599) bike keeps the bicycle costing and no second engine; walk never reaches Valhalla', async () => {
+  reply = () => Response.json(VALHALLA_TRIP);
+  await call(body({ travel_mode: 'bike' }));
+  assertEquals(sent.length, 1);
+  assertEquals(sent[0].body?.costing, 'bicycle');
+  reply = OSRM_NO_ROUTE;
+  const r = await call(body({ travel_mode: 'walk' }));
+  assertEquals(r.status, 404);
+  assertEquals(sent.length, 1);
+});

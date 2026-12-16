@@ -3,8 +3,10 @@
 // The path through the streets between the stops of a route being written in the partner portal.
 // Same providers as the CMS route editor (`lib/services/route-service.ts` `previewRoute`,
 // `lib/services/routing/OSRMService.ts`, `ValhallaService.ts`), ported here because Deno does not
-// import from the Next app: `drive` and `walk` through OSRM, `bike` through Valhalla with the
-// `bicycle` costing. Never Google: the line is stored with the route, and the Google Maps Platform
+// import from the Next app: `walk` through OSRM, `bike` through Valhalla with the `bicycle` costing,
+// `drive` through OSRM first and, when OSRM finds no path or fails, a second try on Valhalla with the
+// `auto` costing (#1599: OSRM's public data lacks some islands' roads and anchors the stops hundreds of
+// kilometres away). Never Google: the line is stored with the route, and the Google Maps Platform
 // terms forbid keeping Routes API content (see `docs/contracts/edge-functions.md`, `route-preview`).
 // The interface is fixed by #1417 and written in that contract section.
 //
@@ -238,13 +240,13 @@ interface Leg {
   durationS: number;
 }
 
-async function askValhallaChunk(base: string, waypoints: Point[]): Promise<{ kind: 'leg'; leg: Leg } | Exclude<ProviderAnswer, { kind: 'route' }>> {
+async function askValhallaChunk(base: string, waypoints: Point[], costing: 'bicycle' | 'auto'): Promise<{ kind: 'leg'; leg: Leg } | Exclude<ProviderAnswer, { kind: 'route' }>> {
   const answer = await call(`${base}/route`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({
       locations: waypoints.map((p) => ({ lat: p.lat, lon: p.lng, type: 'break' })),
-      costing: 'bicycle',
+      costing,
       directions_options: { units: 'kilometers' },
     }),
   });
@@ -276,13 +278,13 @@ async function askValhallaChunk(base: string, waypoints: Point[]): Promise<{ kin
 }
 
 /** Chunks of ten that overlap by one stop, so the legs join without a gap; one line at precision 5. */
-async function askValhalla(base: string, waypoints: Point[]): Promise<ProviderAnswer> {
+async function askValhalla(base: string, waypoints: Point[], costing: 'bicycle' | 'auto'): Promise<ProviderAnswer> {
   const points: Point[] = [];
   let distanceM = 0;
   let durationS = 0;
   for (let start = 0; start < waypoints.length - 1; start += VALHALLA_MAX_LOCATIONS - 1) {
     const chunk = waypoints.slice(start, start + VALHALLA_MAX_LOCATIONS);
-    const answer = await askValhallaChunk(base, chunk);
+    const answer = await askValhallaChunk(base, chunk, costing);
     if (answer.kind !== 'leg') return answer;
     points.push(...(points.length ? answer.leg.points.slice(1) : answer.leg.points));
     distanceM += answer.leg.distanceM;
@@ -291,15 +293,30 @@ async function askValhalla(base: string, waypoints: Point[]): Promise<ProviderAn
   return { kind: 'route', polyline: encodePolyline(points, 5), distanceM: Math.round(distanceM), durationS: Math.round(durationS) };
 }
 
-function askProvider(request: PreviewRequest): Promise<ProviderAnswer> {
+/** The answer plus which engine drew it, so the log can say so without a coordinate. */
+interface Asked {
+  answer: ProviderAnswer;
+  fallback: boolean;
+}
+
+async function askProvider(request: PreviewRequest): Promise<Asked> {
   const env = (name: string, fallback: string) => (Deno.env.get(name) || fallback).replace(/\/+$/, '');
+  const valhalla = env('VALHALLA_API_URL', VALHALLA_DEFAULT_URL);
   switch (request.travelMode) {
-    case 'drive':
-      return askOsrm(env('OSRM_API_URL', OSRM_DEFAULT_URL), request.waypoints);
+    case 'drive': {
+      const osrm = await askOsrm(env('OSRM_API_URL', OSRM_DEFAULT_URL), request.waypoints);
+      if (osrm.kind === 'route') return { answer: osrm, fallback: false };
+      // BR-ROTA-006 item 2.c: the second try stays on our engines, never Google.
+      const second = await askValhalla(valhalla, request.waypoints, 'auto');
+      if (second.kind === 'route') return { answer: second, fallback: true };
+      // Both failed: no_route if either engine said the path does not exist, otherwise failed.
+      const noRoute = osrm.kind === 'no_route' || second.kind === 'no_route';
+      return { answer: noRoute ? { kind: 'no_route' } : second, fallback: true };
+    }
     case 'walk':
-      return askOsrm(env('OSRM_FOOT_API_URL', OSRM_FOOT_DEFAULT_URL), request.waypoints);
+      return { answer: await askOsrm(env('OSRM_FOOT_API_URL', OSRM_FOOT_DEFAULT_URL), request.waypoints), fallback: false };
     case 'bike':
-      return askValhalla(env('VALHALLA_API_URL', VALHALLA_DEFAULT_URL), request.waypoints);
+      return { answer: await askValhalla(valhalla, request.waypoints, 'bicycle'), fallback: false };
   }
 }
 
@@ -334,8 +351,9 @@ Deno.serve(async (req) => {
   if (!request) return done(400, { error: 'invalid_request' }, 'invalid_request');
 
   const where = `mode=${request.travelMode} points=${request.waypoints.length}`;
-  const answer = await askProvider(request);
-  if (answer.kind === 'no_route') return done(404, { error: 'no_route' }, `no_route ${where}`);
-  if (answer.kind === 'failed') return done(502, { error: 'provider_failed' }, `provider_failed reason=${answer.reason} ${where}`);
-  return done(200, { polyline: answer.polyline, distance_m: answer.distanceM, duration_s: answer.durationS }, `ok ${where}`);
+  const { answer, fallback } = await askProvider(request);
+  const engine = fallback ? ' engine=route_valhalla_fallback' : '';
+  if (answer.kind === 'no_route') return done(404, { error: 'no_route' }, `no_route ${where}${engine}`);
+  if (answer.kind === 'failed') return done(502, { error: 'provider_failed' }, `provider_failed reason=${answer.reason} ${where}${engine}`);
+  return done(200, { polyline: answer.polyline, distance_m: answer.distanceM, duration_s: answer.durationS }, `${fallback ? 'route_valhalla_fallback' : 'ok'} ${where}`);
 });
