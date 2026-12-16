@@ -14,6 +14,8 @@ export const MODULES = {
   PLACES: 'places',
   MARKETING: 'marketing',
   FINANCE: 'finance',
+  /** #1594: the creator activation, the shadow profile of a creator before the account (epic #1592). */
+  CREATOR_ACTIVATION: 'creator_activation',
 } as const
 
 export type ModuleId = (typeof MODULES)[keyof typeof MODULES]
@@ -27,7 +29,7 @@ export type ModuleId = (typeof MODULES)[keyof typeof MODULES]
  * aceitassem apenas `admin`, a checkbox seria uma chave que não liga nada, porque admin ignora
  * o array por código.
  */
-export const TOGGLEABLE_MODULES: ModuleId[] = [MODULES.EVENTS, MODULES.PLACES, MODULES.FINANCE]
+export const TOGGLEABLE_MODULES: ModuleId[] = [MODULES.EVENTS, MODULES.PLACES, MODULES.FINANCE, MODULES.CREATOR_ACTIVATION]
 
 /**
  * Piso de role por módulo — a entitlement diz QUAL módulo, isto diz QUEM pode usá-lo.
@@ -47,6 +49,8 @@ export const TOGGLEABLE_MODULES: ModuleId[] = [MODULES.EVENTS, MODULES.PLACES, M
  */
 export const MODULE_MIN_ROLES: Partial<Record<ModuleId, readonly Role[]>> = {
   [MODULES.FINANCE]: ['editor'],
+  // #1594: it creates accounts and acts as them in the Portal; a partner (`client`) never reaches it.
+  [MODULES.CREATOR_ACTIVATION]: ['editor'],
 }
 
 export interface Entitlements {

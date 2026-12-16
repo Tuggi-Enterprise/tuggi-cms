@@ -24,6 +24,7 @@ const MODULE_LABELS: Record<string, string> = {
   [MODULES.EVENTS]: 'Events',
   [MODULES.PLACES]: 'Places',
   [MODULES.FINANCE]: 'Financeiro',
+  [MODULES.CREATOR_ACTIVATION]: 'Ativação de criadores',
 }
 
 interface UserFormAdminProps {

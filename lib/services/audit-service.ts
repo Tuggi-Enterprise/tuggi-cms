@@ -53,6 +53,11 @@ export type AuditAction =
   // BR-B2B-060 (#1054): an admin cancelled a place's paid plan at the partner's written request.
   // The database records the operator on the cancellation; this row ties it to the CMS session.
   | 'SUPPORT_CANCEL_PLACE_PLAN'
+  // The creator activation (#1594): the shadow profile made from a public post, passed to the creator's account,
+  // or taken off the air. The transfer row is also how the CMS lists an activation after it stopped being `unclaimed`.
+  | 'CREATE_CREATOR_ACTIVATION'
+  | 'TRANSFER_CREATOR_ACTIVATION'
+  | 'REMOVE_CREATOR_ACTIVATION'
   // The place the approval creates (#360). It is a write into a catalogue of 2.2 million rows
   // made by a side-effect and not by the Places screen, so the row that says which approval
   // produced which POI is the only way back from one to the other.

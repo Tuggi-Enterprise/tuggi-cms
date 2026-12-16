@@ -81,6 +81,7 @@
     "push_campaigns": "Automated push",
     "trip_reminder": "Lembrete de viagem",
     "social": "Social media",
+    "creator_activation": "Creator activation",
     "marketing": "Marketing",
     "events": "Events",
     "places": "Places",
@@ -118,6 +119,94 @@
     "partner_brand": "Partner brand"
   },
   "Pages": {
+    "CreatorActivation": {
+      "title": "Creator activation",
+      "intro": "Build a creator's route before they have an account and send the link. If they accept, pass the profile and the routes to their account.",
+      "empty": "No activations yet. Paste the link of a post to start.",
+      "facts": "{live, plural, one {# live} other {# live}} · {pending, plural, one {# awaiting approval} other {# awaiting approval}}",
+      "new": "New activation",
+      "reload": "Reload",
+      "loading": "Loading the activations…",
+      "load_error": "Could not load the activations.",
+      "retry": "Try again",
+      "cancel": "Cancel",
+      "no_data": "no data",
+      "no_access": "You have no access to this tab. Ask an admin for the module.",
+      "to_dashboard": "Go to the dashboard",
+      "columns": {
+        "creator": "Creator",
+        "state": "State",
+        "link": "Link",
+        "opens": "Opens",
+        "coverage": "Coverage",
+        "actions": "Actions"
+      },
+      "create": {
+        "title": "New activation",
+        "label": "Post link",
+        "placeholder": "Link of an Instagram or TikTok post",
+        "hint": "A public Instagram or TikTok post. The profile link works too.",
+        "submit": "Create the profile",
+        "submitting": "Looking for the profile…",
+        "retry": "Try again",
+        "done": "Profile of @{handle} created."
+      },
+      "row": {
+        "platform": {
+          "instagram": "Instagram",
+          "tiktok": "TikTok"
+        },
+        "link_label": "Route link",
+        "copy_link": "Copy link",
+        "link_copied": "Link copied.",
+        "no_link": "The link shows up once the route is approved.",
+        "coverage": "{covered} of {total} stops are already POIs",
+        "coverage_none": "The route has no stops yet.",
+        "coverage_complete": "Every stop is already a POI.",
+        "no_route": "no route yet",
+        "missing_title": "Stops still missing as POIs",
+        "create_poi": "Create POI",
+        "open_portal": "Open in the Portal as @{handle}"
+      },
+      "state": {
+        "created": "Profile created, no route",
+        "pending": "Awaiting approval",
+        "live": "Live",
+        "transferred": "Passed to their account",
+        "removed": "Removed"
+      },
+      "transfer": {
+        "action": "Pass to their account",
+        "title": "Pass @{handle} to their account",
+        "label": "E-mail or @ of the account they created",
+        "placeholder": "name@email.com or @user",
+        "hint": "The profile, the routes and the installs through the link pass to that account. The creator terms are theirs to accept in the app.",
+        "confirm_body": "The profile and the routes become the account {account}'s. After that, this activation can no longer be removed here.",
+        "confirm": "Pass to the account",
+        "working": "Passing…",
+        "done": "Done. @{handle} now belongs to {account}."
+      },
+      "remove": {
+        "action": "Take off the air",
+        "confirm_title": "Take @{handle} off the air?",
+        "confirm_body": "The routes go off the air at once and the link stops opening. The photo is deleted. The routes are not deleted.",
+        "confirm": "Take off the air",
+        "working": "Taking off the air…",
+        "done": "Routes of @{handle} off the air. The photo was deleted."
+      },
+      "error": {
+        "invalid_link": "This link is not an Instagram or TikTok post. Paste the post link.",
+        "no_profile": "This post does not show whose profile it is. Open the creator's profile and paste its link.",
+        "profile_not_found": "Profile not found. It may be private or deleted.",
+        "already_activated": "This @ already has an activation. It is in the list below.",
+        "handle_in_use": "This @ is already used in Tuggi by a creator with an account. Talk to them the usual way instead of creating another profile.",
+        "account_not_found": "No account with this e-mail or @. Check with the creator what they used to sign up.",
+        "account_has_creator": "This account already has a creator profile. Pick another or ask them to use an account without one.",
+        "photo": "The profile was created, but the photo did not download. Try again in a few minutes.",
+        "rate_limit": "Hourly search limit reached. Try again later.",
+        "generic": "Could not finish. Try again."
+      }
+    },
     "Login": {
       "title": "Content Management System",
       "subtitle": "Sign in to manage your points of interest",

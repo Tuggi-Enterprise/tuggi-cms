@@ -60,6 +60,8 @@ export const MODULE_PREFIXES: Record<string, ModuleId> = {
   // `/finance` mora na raiz e NÃO sob a área de admin: este é o único caminho que deixa um
   // não-admin entrar por entitlement, e a área de admin bounça quem não é admin antes disso.
   '/finance': MODULES.FINANCE,
+  // #1594: the one page under the admin area a non-admin enters, by the module (spec of the design, 2026-12-16).
+  '/admin/creator-activation': MODULES.CREATOR_ACTIVATION,
 }
 
 /** Para onde um `client` vai quando pede a Overview global, que é global por construção. */

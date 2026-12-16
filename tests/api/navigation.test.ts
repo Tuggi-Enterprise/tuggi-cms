@@ -213,6 +213,8 @@ test('o catálogo do admin é exatamente este — apagar um destino tem de doer'
     // The contribution ranking (#1347), next to Routes.
     '/admin/contribution-ranking',
     '/admin/coupons',
+    // The creator activation (#1594), behind its module, next to the social analytics.
+    '/admin/creator-activation',
     '/admin/materials',
     // The Tuggi do parceiro (#1257): logos, term, switches, package prices.
     '/admin/partner-brand',

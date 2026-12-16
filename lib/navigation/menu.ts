@@ -82,6 +82,7 @@ import {
   Route,
   Smartphone,
   Share2,
+  UserPlus,
   ShieldAlert,
   Signpost,
   Store,
@@ -263,6 +264,8 @@ function catalogue(): { basic: NavEntry[]; modules: NavEntry[] } {
               item('/admin/app-campaigns', 'app_campaigns', Megaphone),
               // The social analytics (#1059): our posts, the competitors and the Instagram funnel.
               item('/admin/social', 'social', Share2),
+              // The creator activation (#1594): the route of a creator before the account, behind its module.
+              item('/admin/creator-activation', 'creator_activation', UserPlus),
             ],
           },
         ],

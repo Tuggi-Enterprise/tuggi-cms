@@ -81,6 +81,7 @@
     "push_campaigns": "Réguas de push",
     "trip_reminder": "Lembrete de viagem",
     "social": "Redes sociais",
+    "creator_activation": "Ativação de criadores",
     "marketing": "Marketing",
     "events": "Eventos",
     "places": "Locais",
@@ -118,6 +119,94 @@
     "partner_brand": "Marca do parceiro"
   },
   "Pages": {
+    "CreatorActivation": {
+      "title": "Ativação de criadores",
+      "intro": "Monte o roteiro de um criador antes de ele ter conta e mande o link. Se ele aceitar, você passa o perfil e os roteiros para a conta dele.",
+      "empty": "Nenhuma ativação ainda. Cole o link de um post para começar.",
+      "facts": "{live, plural, one {# no ar} other {# no ar}} · {pending, plural, one {# aguardando aprovação} other {# aguardando aprovação}}",
+      "new": "Nova ativação",
+      "reload": "Recarregar",
+      "loading": "Carregando as ativações…",
+      "load_error": "Não deu para carregar as ativações.",
+      "retry": "Tentar de novo",
+      "cancel": "Cancelar",
+      "no_data": "sem dado",
+      "no_access": "Você não tem acesso a esta aba. Peça o módulo a um administrador.",
+      "to_dashboard": "Ir para o painel",
+      "columns": {
+        "creator": "Criador",
+        "state": "Estado",
+        "link": "Link",
+        "opens": "Aberturas",
+        "coverage": "Cobertura",
+        "actions": "Ações"
+      },
+      "create": {
+        "title": "Nova ativação",
+        "label": "Link do post",
+        "placeholder": "Link de um post do Instagram ou do TikTok",
+        "hint": "Post público do Instagram ou do TikTok. O link do perfil também serve.",
+        "submit": "Criar o perfil",
+        "submitting": "Buscando o perfil…",
+        "retry": "Tentar de novo",
+        "done": "Perfil de @{handle} criado."
+      },
+      "row": {
+        "platform": {
+          "instagram": "Instagram",
+          "tiktok": "TikTok"
+        },
+        "link_label": "Link do roteiro",
+        "copy_link": "Copiar link",
+        "link_copied": "Link copiado.",
+        "no_link": "O link aparece quando o roteiro for aprovado.",
+        "coverage": "{covered} de {total} paradas já são POI",
+        "coverage_none": "O roteiro ainda não tem paradas.",
+        "coverage_complete": "Todas as paradas já são POI.",
+        "no_route": "sem roteiro ainda",
+        "missing_title": "Paradas que faltam como POI",
+        "create_poi": "Criar POI",
+        "open_portal": "Abrir no Portal como @{handle}"
+      },
+      "state": {
+        "created": "Perfil criado, sem roteiro",
+        "pending": "Aguardando aprovação",
+        "live": "No ar",
+        "transferred": "Passou para a conta dele",
+        "removed": "Removido"
+      },
+      "transfer": {
+        "action": "Passar para a conta dele",
+        "title": "Passar @{handle} para a conta dele",
+        "label": "E-mail ou @ da conta que ele criou",
+        "placeholder": "nome@email.com ou @usuario",
+        "hint": "O perfil, os roteiros e as instalações pelo link passam para essa conta. Os termos de criador, ele mesmo aceita no app.",
+        "confirm_body": "O perfil e os roteiros passam a ser da conta {account}. Depois disso, esta ativação não pode mais ser removida por aqui.",
+        "confirm": "Passar para a conta",
+        "working": "Passando…",
+        "done": "Pronto. @{handle} agora é da conta {account}."
+      },
+      "remove": {
+        "action": "Tirar do ar",
+        "confirm_title": "Tirar @{handle} do ar?",
+        "confirm_body": "Os roteiros saem do ar na hora e o link deixa de abrir. A foto é apagada. Os roteiros não são excluídos.",
+        "confirm": "Tirar do ar",
+        "working": "Tirando do ar…",
+        "done": "Roteiros de @{handle} fora do ar. A foto foi apagada."
+      },
+      "error": {
+        "invalid_link": "Este link não é de um post do Instagram ou do TikTok. Cole o link do post.",
+        "no_profile": "Este post não mostra de quem é o perfil. Abra o perfil do criador e cole o link dele.",
+        "profile_not_found": "Não achei o perfil. Ele pode ser privado ou ter sido apagado.",
+        "already_activated": "Este @ já tem uma ativação. Ela está na lista abaixo.",
+        "handle_in_use": "Este @ já é usado no Tuggi, por um criador com conta. Fale com ele pelo caminho de sempre, em vez de criar outro perfil.",
+        "account_not_found": "Não achei nenhuma conta com esse e-mail ou @. Confira com o criador o que ele usou no cadastro.",
+        "account_has_creator": "Essa conta já tem perfil de criador. Escolha outra ou peça a ele que use uma conta sem perfil.",
+        "photo": "Criei o perfil, mas a foto não baixou. Tente de novo em alguns minutos.",
+        "rate_limit": "Limite de buscas por hora atingido. Tente de novo mais tarde.",
+        "generic": "Não deu para concluir. Tente de novo."
+      }
+    },
     "Login": {
       "title": "Sistema de Gestão de Conteúdo",
       "subtitle": "Faça login para gerenciar seus pontos de interesse",
