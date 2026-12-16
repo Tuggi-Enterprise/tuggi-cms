@@ -645,7 +645,7 @@ const ATTRACTION = 'f1430f14-1430-4143-8143-143014301430'
 
 /** `places-cms.md` §11.2 (#1433): the writes of Roteiros, the same on both lists. */
 const ROUTE_CONTRACT_WRITES: Record<string, string[]> = {
-  save_route_draft: ['p_draft_id', 'p_name', 'p_description', 'p_visibility', 'p_travel_mode', 'p_stops', 'p_polyline', 'p_distance_m', 'p_duration_s', 'p_cover_photo_key', 'p_good_for', 'p_text_language'],
+  save_route_draft: ['p_draft_id', 'p_name', 'p_description', 'p_visibility', 'p_travel_mode', 'p_stops', 'p_polyline', 'p_distance_m', 'p_duration_s', 'p_cover_photo_key', 'p_good_for', 'p_text_language', 'p_place'],
   submit_route_draft: ['p_draft_id'],
   delete_route_draft: ['p_draft_id'],
   delete_route_draft_photo: ['p_photo_id'],
@@ -717,7 +717,7 @@ test('#1430 BR-B2B-062 item 4.b: WRITES and PARTNER_WRITES are exactly the lists
     p_latitude: -22.9, p_longitude: -43.2, p_note: null, p_suggestion_id: null,
     p_draft_id: ATTRACTION, p_route_id: ATTRACTION, p_photo_id: ATTRACTION, p_description: '', p_visibility: 'public',
     p_travel_mode: 'walk', p_stops: [], p_polyline: null, p_distance_m: null, p_duration_s: null, p_cover_photo_key: null,
-    p_good_for: null, p_text_language: 'pt', p_import_id: ATTRACTION,
+    p_good_for: null, p_text_language: 'pt', p_place: null, p_import_id: ATTRACTION,
   }
   for (const [fn, keys] of Object.entries(CONTRACT_WRITES)) {
     const args = Object.fromEntries(keys.map((k) => [k, sample[k]]))
@@ -1138,7 +1138,7 @@ const saveArgs = (over: Record<string, unknown> = {}) => ({
   p_draft_id: DRAFT, p_name: 'Centro a pé', p_description: 'Três paradas', p_visibility: 'public', p_travel_mode: 'drive',
   p_stops: [{ kind: 'poi', attraction_id: ATTRACTION }, { kind: 'point', lat: -22.9, lng: -43.2, name: 'Mirante' }],
   p_polyline: '_p~iF~ps|U', p_distance_m: 1_250_000, p_duration_s: 54_000, p_cover_photo_key: null, p_good_for: ['family'],
-  p_text_language: 'pt', ...over,
+  p_text_language: 'pt', p_place: { country_code: 'gb', country: 'United Kingdom', region: 'England', city: 'London', lat: 51.5, lng: -0.12 }, ...over,
 })
 
 test('#1433 BR-ROTA-006 item 1: the reads and writes of Roteiros are on both lists, by name and never by a portal_ prefix', () => {
@@ -1158,7 +1158,7 @@ test('#1433 BR-ROTA-006 item 1: the reads and writes of Roteiros are on both lis
   assert.equal(token.portalViewPartnerWrite('add_route_draft_photo_as', {}), null, 'the photo RPC skips the filter: never on a list')
 })
 
-test('#1433: each argument of Roteiros is checked by its type, and save_route_draft takes the 12 of the Portal', () => {
+test('#1433: each argument of Roteiros is checked by its type, and save_route_draft takes the 13 of the Portal', () => {
   const ok = (fn: string, args: unknown) => token.portalViewWrite(fn, args, SUBMISSION) !== null && token.portalViewPartnerWrite(fn, args) !== null
   assert.ok(ok('save_route_draft', saveArgs()), 'a car route past 1000 km passes')
   assert.ok(ok('save_route_draft', saveArgs({ p_stops: { anything: 'the function judges it' }, p_good_for: null, p_distance_m: null })))

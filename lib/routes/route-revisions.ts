@@ -180,6 +180,10 @@ export interface RevisionContent {
   submitted_at: string
   /** "Bom para quem" of the whole route, from `route_metadata.good_for` (#1325); `[]` when never said. */
   good_for: string[]
+  /** Where the author says the route is (#1602): free text of the author, shown so the curator reads it before approving. */
+  country?: string | null
+  region?: string | null
+  city?: string | null
   /**
    * Where the version came from, `route_metadata.source_kind`: `map` is a route drawn on the map of
    * the places portal (#1414, contract `portal-roteiros.md` §9), whose line is the routing engine's
@@ -195,7 +199,7 @@ export interface RevisionContent {
 }
 
 export const REVISION_COLUMNS =
-  'id, route_id, revision_no, state, name, description, visibility, cover_photo_key, stops, uncovered_segments, linestring, filter_flag_reason, submitted_at, route_metadata, travel_mode'
+  'id, route_id, revision_no, state, name, description, visibility, cover_photo_key, stops, uncovered_segments, linestring, filter_flag_reason, submitted_at, route_metadata, travel_mode, country, region, city'
 
 /** A route drawn on the map of the places portal (#1414): `route_metadata.source_kind = 'map'`. */
 export const MAP_ORIGIN = 'map'
@@ -266,6 +270,9 @@ export function toRevisionContent(row: Record<string, unknown>): RevisionContent
     filter_flag_reason: str(row.filter_flag_reason),
     submitted_at: String(row.submitted_at ?? ''),
     good_for: goodForOf(row.route_metadata),
+    country: str(row.country),
+    region: str(row.region),
+    city: str(row.city),
     origin: str(meta.source_kind),
     travel_mode: str(row.travel_mode),
     distance_m: num(meta.distance),

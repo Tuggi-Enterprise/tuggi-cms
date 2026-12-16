@@ -189,3 +189,16 @@ test('#1417: every new label exists in pt, en and es', () => {
     }
   }
 })
+
+test('#1602: the review shows the country, region and city the author gave, and says so when there is none', () => {
+  assert.ok(REVISION_COLUMNS.split(', ').includes('city'))
+  const placed = render(toRevisionContent({ ...mapRow, country: 'United Kingdom', region: 'England', city: 'London' }))
+  assert.ok(text(placed).includes('Onde fica: London, England, United Kingdom'))
+  const noRegion = text(render(toRevisionContent({ ...mapRow, country: 'Spain', region: null, city: 'Madrid' })))
+  assert.ok(noRegion.includes('Onde fica: Madrid, Spain'))
+  assert.ok(text(render(toRevisionContent(mapRow))).includes('Lugar não informado.'))
+  for (const messages of [ptMessages, enMessages, esMessages]) {
+    const rr = (messages as unknown as { Pages: { RouteReview: Record<string, string> } }).Pages.RouteReview
+    assert.ok(rr.where && rr.where_none)
+  }
+})

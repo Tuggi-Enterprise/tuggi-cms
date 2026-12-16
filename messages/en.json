@@ -2728,6 +2728,8 @@
       "version": "Version {no}",
       "has_signal": "Alert",
       "no_description": "No description. The route can be approved with the name only.",
+      "where": "Where it is:",
+      "where_none": "No place given.",
       "signal_text": "Text filter: {category}",
       "reports": "{count, plural, one {# report} other {# reports}}",
       "filter_note": "The automatic filters only flag. You approve or refuse.",

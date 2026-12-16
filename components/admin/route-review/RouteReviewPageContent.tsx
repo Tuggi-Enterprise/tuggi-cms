@@ -225,6 +225,10 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
         ) : (
           <p className="mt-2 text-sm italic text-gray-500 dark:text-gray-400">{t('no_description')}</p>
         )}
+        <p className="mt-2 text-xs text-gray-600 dark:text-gray-400">
+          <span className="font-semibold">{t('where')}</span>{' '}
+          {[revision.city, revision.region, revision.country].filter(Boolean).join(', ') || t('where_none')}
+        </p>
         <RouteGoodFor values={revision.good_for} />
         {cover && (
           <figure className="mt-3 w-40">

@@ -2716,6 +2716,8 @@
       "version": "Versión {no}",
       "has_signal": "Alerta",
       "no_description": "Sin descripción. La ruta se puede aprobar solo con el nombre.",
+      "where": "Dónde queda:",
+      "where_none": "Lugar no informado.",
       "signal_text": "Filtro de texto: {category}",
       "reports": "{count, plural, one {# denuncia} other {# denuncias}}",
       "filter_note": "Los filtros automáticos solo señalan. Quien aprueba o rechaza eres tú.",

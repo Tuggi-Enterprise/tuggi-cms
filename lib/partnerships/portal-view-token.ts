@@ -183,6 +183,8 @@ const ARG_KINDS = {
   p_duration_s: 'int4',
   p_stops: 'json',
   p_good_for: 'texts',
+  // #1602 (contract `portal-roteiros.md` §3.4): where the route is, as one object or null; the function judges its six keys.
+  p_place: 'json',
   // #1479 the route import (contract `portal-roteiros.md` §13.8, `places-cms.md` §11.3).
   p_import_id: 'uuid',
 } as const
@@ -213,7 +215,7 @@ const ROUTE_READS = {
 } as const satisfies FnList
 
 /**
- * #1433: the `drive.*` writes of Roteiros, the same in both views, with the 12 arguments of `save_route_draft` as the
+ * #1433: the `drive.*` writes of Roteiros, the same in both views, with the 13 arguments of `save_route_draft` as the
  * Portal sends them (`saveArgs`). The send goes to review as the owner's does (BR-ROTA-006 item 3); none is a legal act.
  */
 const ROUTE_WRITES = {
@@ -230,6 +232,7 @@ const ROUTE_WRITES = {
     'p_cover_photo_key',
     'p_good_for',
     'p_text_language',
+    'p_place',
   ],
   submit_route_draft: ['p_draft_id'],
   delete_route_draft: ['p_draft_id'],

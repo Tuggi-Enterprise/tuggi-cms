@@ -3076,6 +3076,8 @@
       "version": "Versão {no}",
       "has_signal": "Alerta",
       "no_description": "Sem descrição. A rota pode ser aprovada só com o nome.",
+      "where": "Onde fica:",
+      "where_none": "Lugar não informado.",
       "signal_text": "Filtro de texto: {category}",
       "reports": "{count, plural, one {# denúncia} other {# denúncias}}",
       "filter_note": "Os filtros automáticos só sinalizam. Quem aprova ou recusa é você.",
