@@ -111,6 +111,8 @@ test('#1106: the RPC codes of the contract become precise answers', () => {
   assert.deepEqual(classifyRevisionError('TGW18'), { status: 409, error: 'already_decided' })
   assert.deepEqual(classifyRevisionError('TGW09'), { status: 409, error: 'route_removed' })
   assert.deepEqual(classifyRevisionError('42501'), { status: 403, error: 'not_admin' })
+  // BR-ROTA-013: TGA09 is the refusal of a non-link_only route of a creator without the profile
+  assert.deepEqual(classifyRevisionError('TGA09'), { status: 409, error: 'not_link_only' })
   assert.deepEqual(classifyRevisionError('PGRST202'), { status: 503, error: 'not_available' })
   assert.deepEqual(classifyRevisionError('XX000'), { status: 500, error: 'revision_action_failed' })
 })

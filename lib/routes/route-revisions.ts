@@ -316,9 +316,9 @@ export function parseRejectReason(value: unknown): { ok: true; reason: string } 
 
 export type RevisionActionError =
   | 'not_admin' | 'revision_not_found' | 'already_decided' | 'route_removed' | 'invalid_text'
-  | 'not_a_stop' | 'not_available' | 'revision_action_failed'
+  | 'not_a_stop' | 'not_link_only' | 'not_available' | 'revision_action_failed'
 
-/** The codes of the contract (42501, TGW04, TGW08, TGW09, TGW17, TGW18) to an HTTP answer. */
+/** The codes of the contract (42501, TGW04, TGW08, TGW09, TGW17, TGW18, TGA09) to an HTTP answer. */
 export function classifyRevisionError(code: string | undefined): { status: number; error: RevisionActionError } {
   switch (code) {
     case '42501': return { status: 403, error: 'not_admin' }
@@ -327,6 +327,8 @@ export function classifyRevisionError(code: string | undefined): { status: numbe
     case 'TGW09': return { status: 409, error: 'route_removed' }
     case 'TGW04': return { status: 400, error: 'invalid_text' }
     case 'TGW17': return { status: 400, error: 'not_a_stop' }
+    // BR-ROTA-013: the route of a creator who has not taken the profile yet must be link_only
+    case 'TGA09': return { status: 409, error: 'not_link_only' }
     // the migration is not applied yet: the function or the table does not exist
     case 'PGRST202': case '42883': case 'PGRST205': case '42P01': return { status: 503, error: 'not_available' }
     default: return { status: 500, error: 'revision_action_failed' }

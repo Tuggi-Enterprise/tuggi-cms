@@ -409,6 +409,7 @@ const errorKey = (code: unknown): ErrorKey => (KNOWN_ERRORS as unknown[]).includ
 
 export function RouteReviewPageContent() {
   const t = useTranslations('Pages.RouteReview')
+  const activation = useTranslations('Pages.CreatorActivation')
   const [items, setItems] = useState<QueueItem[]>([])
   const [loading, setLoading] = useState(true)
   const [listError, setListError] = useState<ErrorKey | null>(null)
@@ -467,7 +468,8 @@ export function RouteReviewPageContent() {
       })
       const out = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setNotice(t(`errors.${errorKey(out.error)}`))
+        // BR-ROTA-013: the database refused the approval (TGA09); the text lives with the activation screen
+        setNotice(out.error === 'not_link_only' ? activation('error.not_link_only') : t(`errors.${errorKey(out.error)}`))
         return
       }
       if (path === 'reject') setNotice(t('rejected'))
