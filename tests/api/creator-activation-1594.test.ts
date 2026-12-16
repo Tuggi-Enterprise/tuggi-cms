@@ -339,6 +339,12 @@ test('#1594: an @ that a creator with an account already uses is refused, so no 
   assert.equal(db.auth.created.length, 0)
 })
 
+test('#1594: TGA03 from the database (the @ was taken in between) is handle_in_use, and the account made is undone', async () => {
+  db.rpc['core.create_activation_creator_as'] = () => ({ data: null, error: { code: 'TGA03' } })
+  const out = await service$.createActivation(req(), 'https://www.instagram.com/reel/DCx1594abc/', admin)
+  assert.deepEqual(out, { ok: false, status: 409, error: 'handle_in_use' })
+})
+
 test('#1594: when the database refuses, the object, the profile row and the account this call made are undone', async () => {
   db.rpc['core.create_activation_creator_as'] = () => ({ data: null, error: { code: 'P0001' } })
   const out = await service$.createActivation(req(), 'https://www.instagram.com/reel/DCx1594abc/', admin)
@@ -486,18 +492,15 @@ test('#1594: an anonymous account, or one with the e-mail not confirmed, is refu
   }
 })
 
-test('#1594: confirm by id copies the photo, transfers, registers the photo and deletes the original object', async () => {
+test('#1594: account without a photo gets the shadow photo copied under the same file name, before the transfer, and the original goes', async () => {
   shadowRecord()
   const moved = transferred()
-  let photo: Row = {}
-  db.rpc['drive.set_profile_photo_as'] = (a) => ((photo = a), { data: { photo_key: a.p_key }, error: null })
   const out = await service$.transferActivation(req(), CLIENT, TARGET, false, admin)
   assert.deepEqual(out, { ok: true, data: { account: 'an***@ma***.com', photo: true } })
   assert.deepEqual(moved(), { p_client_id: CLIENT, p_target_user_id: TARGET })
   assert.equal(db.storage.copied[0][0], `profile-photos/${PHOTO_KEY}`)
-  assert.match(db.storage.copied[0][1], new RegExp(`^profile-photos/${TARGET}/[0-9a-f-]{36}\\.jpg$`))
-  assert.equal(`profile-photos/${photo.p_key}`, db.storage.copied[0][1])
-  assert.ok(db.calls.indexOf('rpc drive.set_profile_photo_as') > db.calls.indexOf('rpc core.transfer_activation_creator_as'))
+  assert.equal(db.storage.copied[0][1], `profile-photos/${TARGET}/${PHOTO_KEY.split('/').pop()}`)
+  assert.ok(!db.calls.includes('rpc drive.set_profile_photo_as'), 'the CMS no longer registers the photo')
   assert.deepEqual(db.storage.removed, [`profile-photos/${PHOTO_KEY}`], 'the object in the shadow folder goes')
   assert.equal(audits[0].action, 'TRANSFER_CREATOR_ACTIVATION')
   assert.ok(!String(audits[0].description).includes('differs'))
@@ -509,16 +512,16 @@ test('#1594: when the account has its own photo, nothing is copied and the origi
   const out = await service$.transferActivation(req(), CLIENT, TARGET, false, admin)
   assert.deepEqual(out, { ok: true, data: { account: 'an***@ma***.com', photo: false } })
   assert.equal(db.storage.copied.length, 0)
+  assert.ok(!db.calls.includes('rpc drive.set_profile_photo_as'))
   assert.deepEqual(db.storage.removed, [`profile-photos/${PHOTO_KEY}`])
 })
 
-test('#1594: a copy the database would not register is removed with the original', async () => {
+test('#1594: a transfer the database refuses removes the copy and keeps the shadow photo (TGA06 shows the account error)', async () => {
   shadowRecord()
-  transferred()
-  db.rpc['drive.set_profile_photo_as'] = () => ({ data: null, error: { code: 'P0001' } })
+  db.rpc['core.transfer_activation_creator_as'] = () => ({ data: null, error: { code: 'TGA06' } })
   const out = await service$.transferActivation(req(), CLIENT, TARGET, false, admin)
-  assert.ok(out.ok && out.data.photo === false)
-  assert.deepEqual(db.storage.removed.sort(), [db.storage.copied[0][1], `profile-photos/${PHOTO_KEY}`].sort())
+  assert.deepEqual(out, { ok: false, status: 409, error: 'account_has_creator' })
+  assert.deepEqual(db.storage.removed, [db.storage.copied[0][1]])
 })
 
 test('#1594: an account whose @ is not the activation\'s needs the admin to go on, and the audit says so', async () => {

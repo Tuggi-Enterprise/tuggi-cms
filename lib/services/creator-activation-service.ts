@@ -197,8 +197,9 @@ export async function createActivation(request: NextRequest, link: string, admin
 
   const undo = async (photoKey: string | null) => {
     if (photoKey) await db.storage.from(PROFILE_PHOTOS_BUCKET).remove([photoKey]).catch(() => null)
-    // `drive.handle_new_user` gave the account a profile row (every origin but `places_portal`), and
-    // `drive.profiles_id_fkey` is NO ACTION: the account does not delete while that row exists.
+    // Since #1593 `drive.handle_new_user` makes no profile for `creator_activation`, so this delete normally finds
+    // nothing. It stays as a defence: `drive.profiles_id_fkey` is NO ACTION and the account does not delete while a
+    // profile row exists.
     const row = await db.schema('drive').from('profiles').delete().eq('id', userId)
     if (row.error) console.error('[creator-activation] shadow profile row left behind', userId, row.error.code)
     const gone = await db.auth.admin.deleteUser(userId).catch(() => ({ error: { message: 'threw' } }))
@@ -222,8 +223,8 @@ export async function createActivation(request: NextRequest, link: string, admin
   if (rpc.error || typeof rpc.data !== 'string') {
     console.error('[creator-activation] create refused', rpc.error?.code ?? 'no id')
     await undo(photoKey)
-    return refuse(isMissingFunction(rpc.error?.code) ? 503 : rpc.error?.code === '23505' ? 409 : 502,
-      isMissingFunction(rpc.error?.code) ? 'not_migrated' : rpc.error?.code === '23505' ? 'handle_in_use' : 'generic')
+    return refuse(isMissingFunction(rpc.error?.code) ? 503 : rpc.error?.code === 'TGA03' ? 409 : 502,
+      isMissingFunction(rpc.error?.code) ? 'not_migrated' : rpc.error?.code === 'TGA03' ? 'handle_in_use' : 'generic')
   }
   const clientId = rpc.data
 
@@ -497,10 +498,11 @@ export async function findTransferAccount(clientId: string, target: TransferTarg
 /**
  * #1592 flow item 5, step two: the admin confirms the account found in step one, by its id; profile, routes and
  * installs pass to it in `core.transfer_activation_creator_as`. An account whose network @ is not the activation's
- * needs `acknowledgeMismatch` (the screen warned), and the audit row says the admin went on. The photo object is
- * copied into the account's own folder first (the key must live there) and registered by `drive.set_profile_photo_as`
- * after the transfer, only when the account has no photo of its own. Once the transfer holds, the original object in
- * the shadow account's folder is deleted, copied or not. A photo that does not pass never undoes the transfer.
+ * needs `acknowledgeMismatch` (the screen warned), and the audit row says the admin went on. The account's own photo
+ * stays. Only when the account has none, the shadow photo object is copied into the account's folder under the same
+ * file name, before the transfer: the database (#1593) records that key and answers `TGA08` if the copy is missing.
+ * Once the transfer holds, the original object in the shadow account's folder is deleted, copied or not. A photo that
+ * does not pass never undoes the transfer.
  */
 export async function transferActivation(
   request: NextRequest,
@@ -519,7 +521,7 @@ export async function transferActivation(
 
   let copiedKey: string | null = null
   if (record.data.photoKey && !hasPhoto) {
-    const key = profilePhotoPath(userId)
+    const key = `${userId}/${record.data.photoKey.split('/').pop()}`
     const copied = await db.storage.from(PROFILE_PHOTOS_BUCKET).copy(record.data.photoKey, key)
     if (copied.error) console.error('[creator-activation] photo copy failed', clientId)
     else copiedKey = key
@@ -528,21 +530,15 @@ export async function transferActivation(
   const moved = await db.schema('core').rpc('transfer_activation_creator_as', { p_client_id: clientId, p_target_user_id: userId })
   if (moved.error) {
     if (copiedKey) await db.storage.from(PROFILE_PHOTOS_BUCKET).remove([copiedKey]).catch(() => null)
-    if (isMissingFunction(moved.error.code)) return refuse(503, 'not_migrated')
-    console.error('[creator-activation] transfer refused', moved.error.code)
-    return refuse(409, 'generic')
+    const code = moved.error.code
+    if (isMissingFunction(code)) return refuse(503, 'not_migrated')
+    console.error('[creator-activation] transfer refused', code)
+    // Codes of the contract (banco-para-app, Parte 49): TGA05 not a creator without owner, TGA06 account that cannot
+    // receive (already owns a partner record). The rest has no line in the copy.
+    return refuse(409, code === 'TGA05' ? 'not_unclaimed' : code === 'TGA06' ? 'account_has_creator' : 'generic')
   }
 
-  let photo = false
-  if (copiedKey) {
-    // `p_screened_at` is set here on purpose: the screening of #1116 is for a photo a user uploads, and this one is
-    // the public avatar of the network the curator chose when making the profile (BR-ROTA-013 item 2).
-    const set = await db.schema('drive').rpc('set_profile_photo_as', { p_user_id: userId, p_key: copiedKey, p_screened_at: new Date().toISOString() })
-    if (set.error) {
-      console.error('[creator-activation] photo not registered', set.error.code)
-      await db.storage.from(PROFILE_PHOTOS_BUCKET).remove([copiedKey]).catch(() => null)
-    } else photo = true
-  }
+  const photo = copiedKey !== null
   if (record.data.photoKey) {
     const gone = await db.storage.from(PROFILE_PHOTOS_BUCKET).remove([record.data.photoKey]).catch(() => ({ error: true }))
     if (gone?.error) console.error('[creator-activation] shadow photo not deleted', clientId)
