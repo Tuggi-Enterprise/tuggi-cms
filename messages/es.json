@@ -3646,8 +3646,8 @@
       },
       "review": {
         "title": "Revisar paquete",
-        "summary": "La aprobación crea {pois} puntos, {events} eventos y {cityTips} consejos de ciudad, y publica {offers} ofertas.",
-        "noLine": "El paquete no tiene trazado ni orden obligatorio: el orden es el del creador.",
+        "summary": "Aprobar crea {pois, plural, one {# punto} other {# puntos}}, {events, plural, one {# evento} other {# eventos}} y {cityTips, plural, one {# consejo de ciudad} other {# consejos de ciudad}}, y publica {offers, plural, one {# oferta} other {# ofertas}}.",
+        "noLine": "El paquete no tiene trazado ni orden de recorrido. El orden es el que eligió el creador.",
         "tipsTitle": "Consejos, en el orden del creador",
         "category": {
           "places": "Lugares",
@@ -3690,9 +3690,9 @@
           "photoAlt": "Cartel de {name}",
           "noPhoto": "Sin foto",
           "when": "Empieza y termina",
-          "price": "Valor",
+          "price": "Precio",
           "free": "Gratis",
-          "noPrice": "Valor no informado",
+          "noPrice": "Precio no informado",
           "host": "Dónde ocurre",
           "hostNew": "Lugar nuevo, marcado por el creador",
           "ticketLink": "Enlace de la entrada",
@@ -3706,7 +3706,7 @@
           "earnNote": "Si el creador gana con esta entrada, el enlace es una oferta con sello, no el enlace del evento.",
           "pastEnd": "La fecha de fin ya pasó.",
           "beforeStart": "El fin es anterior al inicio.",
-          "approveNote": "Al aprobar, el evento pasa a ser un evento de Tuggi, con la foto y los datos del creador."
+          "approveNote": "Aprobar el paquete aprueba también este evento. Pasa a ser un evento de Tuggi, con la foto y los datos que informó el creador."
         }
       },
       "offers": {
@@ -3729,7 +3729,7 @@
         "sealFixed": "El sello es siempre “Servicio propio”: la oferta es de Tuggi.",
         "inPackages": "En paquetes",
         "active": "Activa",
-        "retiredState": "Fuera de línea",
+        "retiredState": "Dada de baja",
         "empty": "Ninguna oferta de Tuggi.",
         "save": "Guardar oferta",
         "saved": "Oferta guardada.",

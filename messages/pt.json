@@ -3987,7 +3987,7 @@
       },
       "queue": {
         "title": "Aprovação de dicas",
-        "lead": "Versões de pacotes de dicas esperando uma pessoa. Toda versão é aprovada à mão; a recusa leva o motivo que o criador lê.",
+        "lead": "Versões de pacotes de dicas esperando aprovação. Toda versão passa por uma pessoa, e a recusa leva o motivo que o criador lê.",
         "empty": "Nenhum pacote esperando.",
         "first": "Primeira versão",
         "edit": "Edição",
@@ -4006,8 +4006,8 @@
       },
       "review": {
         "title": "Revisar pacote",
-        "summary": "A aprovação cria {pois} pontos, {events} eventos e {cityTips} dicas de cidade, e publica {offers} ofertas.",
-        "noLine": "Pacote não tem traçado nem ordem obrigatória: a ordem é a do criador.",
+        "summary": "Aprovar cria {pois, plural, one {# ponto} other {# pontos}}, {events, plural, one {# evento} other {# eventos}} e {cityTips, plural, one {# dica de cidade} other {# dicas de cidade}}, e publica {offers, plural, one {# oferta} other {# ofertas}}.",
+        "noLine": "O pacote não tem traçado nem ordem de percurso. A ordem é a que o criador escolheu.",
         "tipsTitle": "Dicas, na ordem do criador",
         "category": {
           "places": "Locais",
@@ -4066,7 +4066,7 @@
           "earnNote": "Se o criador ganha com este ingresso, o link é oferta com selo, não link do evento.",
           "pastEnd": "A data de fim já passou.",
           "beforeStart": "O fim vem antes do começo.",
-          "approveNote": "Ao aprovar, o evento passa a ser um evento do Tuggi, com a foto e os dados que o criador informou."
+          "approveNote": "Aprovar o pacote aprova também este evento. Ele passa a ser um evento do Tuggi, com a foto e os dados que o criador informou."
         }
       },
       "offers": {

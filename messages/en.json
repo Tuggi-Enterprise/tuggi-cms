@@ -3658,8 +3658,8 @@
       },
       "review": {
         "title": "Review package",
-        "summary": "Approval creates {pois} points, {events} events and {cityTips} city tips, and publishes {offers} offers.",
-        "noLine": "A package has no line and no required order: the order is the creator’s.",
+        "summary": "Approving creates {pois, plural, one {# point} other {# points}}, {events, plural, one {# event} other {# events}} and {cityTips, plural, one {# city tip} other {# city tips}}, and publishes {offers, plural, one {# offer} other {# offers}}.",
+        "noLine": "A package has no route line and no route order. The order is the one the creator chose.",
         "tipsTitle": "Tips, in the creator’s order",
         "category": {
           "places": "Places",
@@ -3718,7 +3718,7 @@
           "earnNote": "If the creator earns from this ticket, the link is an offer with a seal, not the event link.",
           "pastEnd": "The end date has passed.",
           "beforeStart": "The end is before the start.",
-          "approveNote": "On approval, the event becomes a Tuggi event, with the photo and details the creator provided."
+          "approveNote": "Approving the package approves this event too. It becomes a Tuggi event, with the photo and details the creator provided."
         }
       },
       "offers": {
@@ -3741,7 +3741,7 @@
         "sealFixed": "The seal is always “Own service”: the offer is Tuggi’s.",
         "inPackages": "In packages",
         "active": "Active",
-        "retiredState": "Off",
+        "retiredState": "Taken down",
         "empty": "No Tuggi offers.",
         "save": "Save offer",
         "saved": "Offer saved.",
