@@ -60,7 +60,8 @@ const PILL: Record<ActivationState, keyof typeof STATUS_PILL> = {
 }
 
 /** The view of the Portal "as" the record's owner (`places-cms.md` §11.1), the same address `PartnershipDetail` uses. */
-export const portalViewHref = (clientId: string) => `/api/admin/partnerships/portal-view/partner/${clientId}`
+export const portalViewHref = (clientId: string, kind?: 'route' | 'tips') =>
+  `/api/admin/partnerships/portal-view/partner/${clientId}${kind ? `?kind=${kind}` : ''}`
 
 /** A new POI in the CMS (the form takes no name or point from the address; the curator types them). */
 export const NEW_POI_HREF = '/pois?new=true'
@@ -232,6 +233,7 @@ export function CreatorActivationView({ rows, loading, reloading, error, notice,
 
         <p aria-live="polite" className="sr-only">{notice}</p>
         {notice && <p className="mb-3 text-sm text-gray-700 dark:text-gray-300">{notice}</p>}
+        <p className="mb-3 text-xs text-gray-600 dark:text-gray-400">{t('tips_note')}</p>
 
         {loading ? (
           <div role="status" className={cn(STATE_PANEL, 'flex flex-col items-center')}>
@@ -383,10 +385,18 @@ function ActivationTableRow({ row, focused, canOpenPortal, onTransfer, onRemove 
           {actionable && (
             <div className="flex flex-wrap items-center gap-2">
               {canOpenPortal && (
-                <a href={portalViewHref(row.clientId)} target="_blank" rel="noopener" className={row.state === 'created' ? cn(SECONDARY_ACTION, 'inline-flex items-center gap-1') : GHOST}>
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  {t('row.open_portal', { handle })}
-                </a>
+                <>
+                  {/* #1612, spec 1609 decision 20: the two builds in sight. The kind marks the question of the Portal
+                      ("dicas ou roteiro?") and is ignored until the Portal reads it. W5: ligar ao Portal. */}
+                  <a href={portalViewHref(row.clientId, 'route')} target="_blank" rel="noopener" className={row.state === 'created' ? cn(SECONDARY_ACTION, 'inline-flex items-center gap-1') : GHOST} aria-label={t('row.build_route_for', { handle })}>
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t('row.build_route')}
+                  </a>
+                  <a href={portalViewHref(row.clientId, 'tips')} target="_blank" rel="noopener" className={row.state === 'created' ? cn(SECONDARY_ACTION, 'inline-flex items-center gap-1') : GHOST} aria-label={t('row.build_tips_for', { handle })}>
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t('row.build_tips')}
+                  </a>
+                </>
               )}
               {(row.state === 'live' || row.state === 'pending') && (
                 <button type="button" onClick={() => onTransfer(row)} className={GHOST}>

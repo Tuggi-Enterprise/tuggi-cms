@@ -56,6 +56,9 @@
 
 import {
   Activity,
+  BadgeDollarSign,
+  ClipboardCheck,
+  Lightbulb,
   BadgeCheck,
   Banknote,
   BarChart3,
@@ -214,6 +217,9 @@ function catalogue(): { basic: NavEntry[]; modules: NavEntry[] } {
               item('/admin/contribution-ranking', 'contribution_ranking', ListOrdered),
               // The approval of user route versions (#1106, BR-ROTA-006 item 3): admin, under /admin.
               item('/admin/route-review', 'route_review', Inbox),
+              // The packages of tips (#1612, BR-ROTA-014): their own list and approval, apart from the routes.
+              item('/tips', 'tips_packages', Lightbulb),
+              item('/admin/tips-review', 'tips_review', ClipboardCheck),
               // The suggestions for a POI that already exists (#1336, BR-ROTA-010 item 3): admin, next to it.
               item('/admin/poi-suggestions', 'poi_suggestions', MessageSquarePlus),
               // Direções e avisos: os clipes que não pertencem a nenhum POI. Saiu de `Admin`
@@ -266,6 +272,8 @@ function catalogue(): { basic: NavEntry[]; modules: NavEntry[] } {
               item('/admin/social', 'social', Share2),
               // The creator activation (#1594): the route of a creator before the account, behind its module.
               item('/admin/creator-activation', 'creator_activation', UserPlus),
+              // The offers of the Tuggi itself (#1612, BR-B2B-079 item 2.c), next to the activation.
+              item('/admin/offers', 'tuggi_offers', BadgeDollarSign),
             ],
           },
         ],

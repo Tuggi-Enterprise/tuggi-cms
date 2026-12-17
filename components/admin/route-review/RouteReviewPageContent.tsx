@@ -644,7 +644,7 @@ export function RouteReviewPageContent() {
 }
 
 /** The record of one version, a drawer over the queue (padrao-paginas-cms §2): Esc, focus, no scroll behind. */
-function ReviewDrawer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function ReviewDrawer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const tActions = useTranslations('Common.actions')
   const closeRef = useDialogShell(true, onClose) as RefObject<HTMLButtonElement | null>
   return (

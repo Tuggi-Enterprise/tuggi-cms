@@ -116,7 +116,10 @@
     "poi_suggestions": "Sugerencias de POI",
     "public_names": "Nombres públicos",
     "app_campaigns": "Campañas en la app",
-    "partner_brand": "Marca del socio"
+    "partner_brand": "Marca del socio",
+    "tips_packages": "Paquetes de consejos",
+    "tips_review": "Aprobación de consejos",
+    "tuggi_offers": "Ofertas de Tuggi"
   },
   "Pages": {
     "CreatorActivation": {
@@ -166,7 +169,10 @@
         "no_route": "no route yet",
         "missing_title": "Stops still missing as POIs",
         "create_poi": "Create POI",
-        "open_portal": "Open in the Portal as @{handle}"
+        "build_route": "Armar ruta",
+        "build_tips": "Armar consejos",
+        "build_route_for": "Armar ruta de @{handle}",
+        "build_tips_for": "Armar consejos de @{handle}"
       },
       "state": {
         "created": "Profile created, no route",
@@ -215,7 +221,8 @@
         "generic": "Could not finish. Try again.",
         "account_unconfirmed": "This account has not confirmed its e-mail yet. Ask the creator to confirm it in the app and try again.",
         "not_link_only": "The database refused the approval: the activation route must be set to \"link only\". Change the visibility in the Portal editor and approve again."
-      }
+      },
+      "tips_note": "En la activación, el paquete de consejos no lleva oferta: la importación no la sugiere y el consejo con indicio de publicidad queda fuera."
     },
     "Login": {
       "title": "Sistema de Gestión de Contenido",
@@ -3586,6 +3593,152 @@
       "col_level": "Nivel",
       "no_handle": "sin @",
       "note": "El nivel cuenta los puntos de todos los estados, también en el ranking de un estado."
+    },
+    "Tips": {
+      "title": "Paquetes de consejos",
+      "lead": "Paquetes de consejos enviados por creadores, con sus ofertas.",
+      "loading": "Cargando…",
+      "retry": "Reintentar",
+      "empty": "Ningún paquete de consejos.",
+      "search": "Buscar paquete o creador",
+      "open": "Abrir",
+      "takeDown": "Dar de baja",
+      "takenDown": "{name} fue dado de baja.",
+      "columns": {
+        "name": "Paquete",
+        "creator": "Creador",
+        "tips": "Consejos",
+        "offers": "Ofertas",
+        "state": "Estado",
+        "actions": "Acciones"
+      },
+      "filter": {
+        "state": "Estado",
+        "allStates": "Todos los estados",
+        "withOffer": "Con oferta"
+      },
+      "state": {
+        "draft": "Borrador",
+        "in_review": "En revisión",
+        "live": "Publicado",
+        "paused": "Pausado",
+        "rejected": "Rechazado",
+        "removed": "Eliminado"
+      },
+      "queue": {
+        "title": "Aprobación de consejos",
+        "lead": "Versiones de paquetes de consejos a la espera de una persona. Toda versión se aprueba a mano; el rechazo lleva el motivo que lee el creador.",
+        "empty": "Ningún paquete en espera.",
+        "first": "Primera versión",
+        "edit": "Edición",
+        "tipCount": "{count, plural, one {# consejo} other {# consejos}}",
+        "columns": {
+          "does": "Qué hace la aprobación",
+          "alert": "Alerta",
+          "submitted": "Enviado"
+        },
+        "does": "{pois, plural, =0 {} one {1 lugar se vuelve punto · } other {# lugares se vuelven punto · }}{events, plural, =0 {} one {1 evento nuevo · } other {# eventos nuevos · }}{cityTips, plural, =0 {} one {1 consejo de ciudad} other {# consejos de ciudad}}",
+        "alert": {
+          "offer": "Oferta",
+          "event": "Evento",
+          "photo": "Foto señalada"
+        }
+      },
+      "review": {
+        "title": "Revisar paquete",
+        "summary": "La aprobación crea {pois} puntos, {events} eventos y {cityTips} consejos de ciudad, y publica {offers} ofertas.",
+        "noLine": "El paquete no tiene trazado ni orden obligatorio: el orden es el del creador.",
+        "tipsTitle": "Consejos, en el orden del creador",
+        "category": {
+          "places": "Lugares",
+          "events": "Eventos",
+          "misc": "Varios",
+          "publicity": "Publicidad"
+        },
+        "destination": {
+          "already_poi": "Ya es punto de Tuggi",
+          "becomes_poi": "Se vuelve punto de Tuggi",
+          "stays_marked": "Queda solo con la posición marcada",
+          "event_new": "Se vuelve evento de Tuggi",
+          "city_tip": "Consejo de la ciudad",
+          "offer_alone": "Oferta sola"
+        },
+        "offerAlone": "Oferta en el paquete",
+        "advertising": "Publicidad",
+        "seal": {
+          "affiliate": "Afiliado",
+          "paid_partnership": "Colaboración pagada",
+          "own_service": "Servicio propio"
+        },
+        "offerOwner": "Oferta de {owner}",
+        "photoFlagged": "Foto señalada",
+        "photoAlt": "Foto {n} de {name}",
+        "newPlaceNote": "Al aprobar, este lugar se vuelve punto del catálogo, con el nombre y la voz del creador.",
+        "decision": "Decisión",
+        "approve": "Aprobar paquete",
+        "approved": "Paquete aprobado.",
+        "reject": "Rechazar paquete",
+        "rejected": "Paquete rechazado. El creador ve el motivo.",
+        "reasonLabel": "Motivo, para que lo lea el creador",
+        "reasonPlaceholder": "Di qué ajustar para que la próxima versión pase.",
+        "reasonRequired": "Escribe el motivo.",
+        "failed": "No se pudo guardar. Inténtalo de nuevo.",
+        "event": {
+          "title": "Evento del creador",
+          "name": "Nombre",
+          "photo": "Foto",
+          "photoAlt": "Cartel de {name}",
+          "noPhoto": "Sin foto",
+          "when": "Empieza y termina",
+          "price": "Valor",
+          "free": "Gratis",
+          "noPrice": "Valor no informado",
+          "host": "Dónde ocurre",
+          "hostNew": "Lugar nuevo, marcado por el creador",
+          "ticketLink": "Enlace de la entrada",
+          "openLink": "Abrir el enlace",
+          "whatsapp": "WhatsApp informado",
+          "checkWhatsapp": "Comprobar WhatsApp",
+          "whatsappChecked": "Número comprobado",
+          "checkFirst": "Comprueba el número antes de aprobar.",
+          "none": "No informado",
+          "similar": "Parecido en el catálogo",
+          "earnNote": "Si el creador gana con esta entrada, el enlace es una oferta con sello, no el enlace del evento.",
+          "pastEnd": "La fecha de fin ya pasó.",
+          "beforeStart": "El fin es anterior al inicio.",
+          "approveNote": "Al aprobar, el evento pasa a ser un evento de Tuggi, con la foto y los datos del creador."
+        }
+      },
+      "offers": {
+        "title": "Ofertas de Tuggi",
+        "lead": "Cupones y servicios del propio Tuggi, para vincular a paquetes de consejos.",
+        "create": "Nueva oferta",
+        "name": "Qué recibe la persona",
+        "nameHint": "Una línea, con la condición incluida.",
+        "redeem": "Cómo usar",
+        "redeemWay": {
+          "code": "Código",
+          "link": "Enlace",
+          "app": "En la app"
+        },
+        "instruction": "Instrucción corta",
+        "instructionHint": "Traducida sola al idioma de quien lee.",
+        "validUntil": "Válida hasta",
+        "noEnd": "Sin fecha",
+        "seal": "Sello",
+        "sealFixed": "El sello es siempre “Servicio propio”: la oferta es de Tuggi.",
+        "inPackages": "En paquetes",
+        "active": "Activa",
+        "retiredState": "Fuera de línea",
+        "empty": "Ninguna oferta de Tuggi.",
+        "save": "Guardar oferta",
+        "saved": "Oferta guardada.",
+        "cancel": "Cancelar",
+        "blocked": "La oferta no puede prometer horas, pases, suscripciones ni acceso de Tuggi.",
+        "tooLong": "Hasta {max} caracteres.",
+        "retire": "Dar de baja",
+        "retired": "{name} fue dada de baja."
+      }
     }
   },
   "EventManagement": {

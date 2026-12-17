@@ -116,7 +116,10 @@
     "poi_suggestions": "POI suggestions",
     "public_names": "Public names",
     "app_campaigns": "In-app campaigns",
-    "partner_brand": "Partner brand"
+    "partner_brand": "Partner brand",
+    "tips_packages": "Tip packages",
+    "tips_review": "Tips approval",
+    "tuggi_offers": "Tuggi offers"
   },
   "Pages": {
     "CreatorActivation": {
@@ -166,7 +169,10 @@
         "no_route": "no route yet",
         "missing_title": "Stops still missing as POIs",
         "create_poi": "Create POI",
-        "open_portal": "Open in the Portal as @{handle}"
+        "build_route": "Build route",
+        "build_tips": "Build tips",
+        "build_route_for": "Build route for @{handle}",
+        "build_tips_for": "Build tips for @{handle}"
       },
       "state": {
         "created": "Profile created, no route",
@@ -215,7 +221,8 @@
         "generic": "Could not finish. Try again.",
         "account_unconfirmed": "This account has not confirmed its e-mail yet. Ask the creator to confirm it in the app and try again.",
         "not_link_only": "The database refused the approval: the activation route must be set to \"link only\". Change the visibility in the Portal editor and approve again."
-      }
+      },
+      "tips_note": "In an activation the tip package carries no offer: the import suggests none and a tip with a sign of advertising is left out."
     },
     "Login": {
       "title": "Content Management System",
@@ -3598,6 +3605,152 @@
       "col_level": "Level",
       "no_handle": "no @",
       "note": "The level counts the points of every state, also in the ranking of one state."
+    },
+    "Tips": {
+      "title": "Tip packages",
+      "lead": "Tip packages sent by creators, with their offers.",
+      "loading": "Loading…",
+      "retry": "Try again",
+      "empty": "No tip packages.",
+      "search": "Search package or creator",
+      "open": "Open",
+      "takeDown": "Take down",
+      "takenDown": "{name} was taken down.",
+      "columns": {
+        "name": "Package",
+        "creator": "Creator",
+        "tips": "Tips",
+        "offers": "Offers",
+        "state": "State",
+        "actions": "Actions"
+      },
+      "filter": {
+        "state": "State",
+        "allStates": "All states",
+        "withOffer": "With offer"
+      },
+      "state": {
+        "draft": "Draft",
+        "in_review": "In review",
+        "live": "Live",
+        "paused": "Paused",
+        "rejected": "Rejected",
+        "removed": "Removed"
+      },
+      "queue": {
+        "title": "Tips approval",
+        "lead": "Tip package versions waiting for a person. Every version is approved by hand; a refusal carries the reason the creator reads.",
+        "empty": "No package waiting.",
+        "first": "First version",
+        "edit": "Edit",
+        "tipCount": "{count, plural, one {# tip} other {# tips}}",
+        "columns": {
+          "does": "What approval does",
+          "alert": "Alert",
+          "submitted": "Sent"
+        },
+        "does": "{pois, plural, =0 {} one {1 place becomes a point · } other {# places become points · }}{events, plural, =0 {} one {1 new event · } other {# new events · }}{cityTips, plural, =0 {} one {1 city tip} other {# city tips}}",
+        "alert": {
+          "offer": "Offer",
+          "event": "Event",
+          "photo": "Flagged photo"
+        }
+      },
+      "review": {
+        "title": "Review package",
+        "summary": "Approval creates {pois} points, {events} events and {cityTips} city tips, and publishes {offers} offers.",
+        "noLine": "A package has no line and no required order: the order is the creator’s.",
+        "tipsTitle": "Tips, in the creator’s order",
+        "category": {
+          "places": "Places",
+          "events": "Events",
+          "misc": "Misc",
+          "publicity": "Advertising"
+        },
+        "destination": {
+          "already_poi": "Already a Tuggi point",
+          "becomes_poi": "Becomes a Tuggi point",
+          "stays_marked": "Stays as a marked position only",
+          "event_new": "Becomes a Tuggi event",
+          "city_tip": "City tip",
+          "offer_alone": "Offer alone"
+        },
+        "offerAlone": "Offer in the package",
+        "advertising": "Advertising",
+        "seal": {
+          "affiliate": "Affiliate",
+          "paid_partnership": "Paid partnership",
+          "own_service": "Own service"
+        },
+        "offerOwner": "Offer from {owner}",
+        "photoFlagged": "Flagged photo",
+        "photoAlt": "Photo {n} of {name}",
+        "newPlaceNote": "On approval, this place becomes a catalog point, with the creator’s name and words.",
+        "decision": "Decision",
+        "approve": "Approve package",
+        "approved": "Package approved.",
+        "reject": "Reject package",
+        "rejected": "Package rejected. The creator sees the reason.",
+        "reasonLabel": "Reason, for the creator to read",
+        "reasonPlaceholder": "Say what to change for the next version to pass.",
+        "reasonRequired": "Write the reason.",
+        "failed": "Couldn’t save. Try again.",
+        "event": {
+          "title": "Creator’s event",
+          "name": "Name",
+          "photo": "Photo",
+          "photoAlt": "Poster of {name}",
+          "noPhoto": "No photo",
+          "when": "Starts and ends",
+          "price": "Price",
+          "free": "Free",
+          "noPrice": "Price not given",
+          "host": "Where it takes place",
+          "hostNew": "New place, marked by the creator",
+          "ticketLink": "Ticket link",
+          "openLink": "Open the link",
+          "whatsapp": "WhatsApp provided",
+          "checkWhatsapp": "Check WhatsApp",
+          "whatsappChecked": "Number checked",
+          "checkFirst": "Check the number before approving.",
+          "none": "Not given",
+          "similar": "Similar in the catalog",
+          "earnNote": "If the creator earns from this ticket, the link is an offer with a seal, not the event link.",
+          "pastEnd": "The end date has passed.",
+          "beforeStart": "The end is before the start.",
+          "approveNote": "On approval, the event becomes a Tuggi event, with the photo and details the creator provided."
+        }
+      },
+      "offers": {
+        "title": "Tuggi offers",
+        "lead": "Coupons and services from Tuggi itself, to attach to tip packages.",
+        "create": "New offer",
+        "name": "What the person gets",
+        "nameHint": "One line, with the condition included.",
+        "redeem": "How to use",
+        "redeemWay": {
+          "code": "Code",
+          "link": "Link",
+          "app": "In the app"
+        },
+        "instruction": "Short instruction",
+        "instructionHint": "Translated automatically into the reader’s language.",
+        "validUntil": "Valid until",
+        "noEnd": "No end date",
+        "seal": "Seal",
+        "sealFixed": "The seal is always “Own service”: the offer is Tuggi’s.",
+        "inPackages": "In packages",
+        "active": "Active",
+        "retiredState": "Off",
+        "empty": "No Tuggi offers.",
+        "save": "Save offer",
+        "saved": "Offer saved.",
+        "cancel": "Cancel",
+        "blocked": "The offer can’t promise Tuggi hours, passes, subscriptions or access.",
+        "tooLong": "Up to {max} characters.",
+        "retire": "Take down",
+        "retired": "{name} was taken down."
+      }
     }
   },
   "EventManagement": {

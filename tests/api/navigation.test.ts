@@ -216,6 +216,8 @@ test('o catálogo do admin é exatamente este — apagar um destino tem de doer'
     // The creator activation (#1594), behind its module, next to the social analytics.
     '/admin/creator-activation',
     '/admin/materials',
+    // The offers of the Tuggi (#1612, BR-B2B-079 item 2.c).
+    '/admin/offers',
     // The Tuggi do parceiro (#1257): logos, term, switches, package prices.
     '/admin/partner-brand',
     // The suggestions for a POI (#1336, BR-ROTA-010 item 3).
@@ -233,6 +235,8 @@ test('o catálogo do admin é exatamente este — apagar um destino tem de doer'
     '/admin/social',
     // Os votos nas histórias (#950).
     '/admin/story-feedback',
+    // The approval of packages of tips (#1612).
+    '/admin/tips-review',
     // The planned trip and its reminder (#1233), next to the push campaigns.
     '/admin/trip-reminder',
     '/admin/users',
@@ -262,6 +266,8 @@ test('o catálogo do admin é exatamente este — apagar um destino tem de doer'
     '/places',
     '/pois',
     '/routes',
+    // The packages of tips (#1612), apart from the routes.
+    '/tips',
     '/trail-visualization',
     '/trigger-points-single',
     '/users/app',
