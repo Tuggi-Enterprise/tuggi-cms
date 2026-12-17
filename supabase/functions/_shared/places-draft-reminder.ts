@@ -50,7 +50,7 @@ export type ClaimedRow = {
 };
 
 /** The wizard step a draft stopped at, by the names of the copy table (`{onde}`), or `null` when unknown. */
-export type StepName = 'local' | 'endereco' | 'historia' | 'plano' | 'responsavel' | 'pagamento' | 'aceite';
+export type StepName = 'local' | 'endereco' | 'historia' | 'responsavel' | 'aceite';
 
 /** What the e-mail needs from the draft besides the claim: the saved step and the plan choice. Never PII. */
 export type DraftStep = { wizardStep: string | null; planChoice: string | null };
@@ -122,7 +122,9 @@ export function parseRow(v: unknown): ClaimedRow | null {
 
 /**
  * The step name from what the wizard saved. `wizard_step` is the 1-based index of `stepsFor` in `tuggi-places`
- * (`src/lib/portal-store.ts`), and the list depends on the path: the paid plan has `pagamento` before `aceite`.
+ * (`src/lib/portal-store.ts`). Since #1618 the sign-up with an address has no plan and no payment step, so the list is the
+ * same for every plan choice. A draft saved with the old list reads as follows: `plano` and `pagamento` give `responsavel` or
+ * no name (an e-mail without `{onde}`), and the old `responsavel` reads as `aceite` (one step late, the text still true).
  * The path without an address (guide, transfer: `plan_choice = 'no_place'`) has steps the copy does not cover
  * (`atuacao`, "Seus dados"), so it answers `null` and gets the text without `{onde}`. Any change to `stepsFor`
  * changes this list.
@@ -131,10 +133,7 @@ export function stepName(s: DraftStep | undefined): StepName | null {
   if (!s || s.planChoice === 'no_place') return null;
   const i = Number(s.wizardStep);
   if (!Number.isInteger(i) || i < 1) return null;
-  const steps: StepName[] =
-    s.planChoice === 'map_and_description'
-      ? ['local', 'historia', 'endereco', 'plano', 'responsavel', 'pagamento', 'aceite']
-      : ['local', 'historia', 'endereco', 'plano', 'responsavel', 'aceite'];
+  const steps: StepName[] = ['local', 'historia', 'endereco', 'responsavel', 'aceite'];
   return steps[i - 1] ?? null;
 }
 
@@ -143,9 +142,7 @@ const WHERE: Record<StepName, string> = {
   local: 'nos dados do local',
   endereco: 'no CNPJ e no endereço',
   historia: 'na história do local',
-  plano: 'na escolha do plano',
   responsavel: 'nos dados de quem responde pelo local',
-  pagamento: 'na forma de pagamento',
   aceite: 'no último passo, o aceite do termo',
 };
 
@@ -166,22 +163,10 @@ const SECOND: Record<StepName, { subject: string; preheader: string; lead: strin
     preheader: 'Responda com pistas curtas e ouça como fica antes de enviar.',
     lead: 'não precisa saber escrever para contar a história do seu local. Você responde com pistas curtas, como o nome, o ano e um detalhe que só existe aí, e a gente escreve a história com elas. Depois você ouve como fica, na voz do app, e muda o que quiser.',
   },
-  plano: {
-    subject: 'Comece no plano grátis e mude quando quiser',
-    preheader: 'O plano Experiência é sem fidelidade: cancele quando quiser, sem multa.',
-    lead: 'você pode começar pelo plano Presença, que coloca o seu local no mapa do Tuggi sem pagar nada, e passar para o Experiência quando quiser. No Experiência, quem passa na sua porta com o guia ligado ouve a história do seu local no idioma dele, e você monta roteiros pela cidade e põe a sua marca no app.',
-  },
   responsavel: {
     subject: 'O CPF do responsável não aparece no app',
     preheader: 'Basta uma pessoa responder pelo local.',
     lead: 'no passo do responsável, basta uma pessoa: quem assina o termo e com quem a Tuggi fala se precisar ajustar algo na validação. O CPF dela não aparece no app nem na ficha do local.',
-  },
-  // True for every draft at this step, with or without a free-period voucher: the claim does not carry the voucher,
-  // and with one nothing is paid, so a refund line would be false (BR-B2B-045 items 5 and 10).
-  pagamento: {
-    subject: 'No plano Experiência, você cancela quando quiser',
-    preheader: 'Falta escolher a forma de pagamento e aceitar o termo.',
-    lead: 'no plano Experiência, a cobrança é mensal, sem fidelidade nem multa, e você cancela quando quiser.',
   },
   // No validation deadline: BR-B2B-077 item 6 forbids it in the reminder.
   aceite: {

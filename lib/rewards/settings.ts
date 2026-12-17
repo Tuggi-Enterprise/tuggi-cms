@@ -150,6 +150,8 @@ export function ruleOf(key: string): string | null {
   if (key.startsWith('wallet.')) return 'BR-MONETIZACAO-089'
   // `partner_brand.days` (item 7) and, since #1482, `partner_brand.pilot_months` (item 9.g.iii).
   if (key.startsWith('partner_brand.')) return 'BR-B2B-070'
+  // #1618: the free days of the Experiência at the Portal Locais sign-up.
+  if (key.startsWith('place_trial.')) return 'BR-B2B-045'
   if (key === 'content.creator_route_full_stops') return 'BR-ROTA-009'
   // Both validities are BR-MONETIZACAO-086 (items 2.c and 2.d), not the program's rule.
   if (key === 'welcome.validity_days' || key === 'planned_trip.validity_days') return 'BR-MONETIZACAO-086'
@@ -188,6 +190,8 @@ const NAMED: Record<string, string> = {
   'partner_brand.days': 'Marca do parceiro no app: dias desde a atribuição',
   // #1482: the pilot of a partner without a place, written by the database at the approval.
   'partner_brand.pilot_months': 'Piloto do parceiro sem local: meses desde a aprovação',
+  // #1618, BR-B2B-045 item 11: the standard free period of the Experiência, in days from the acceptance.
+  'place_trial.days': 'Prazo grátis do Experiência (dias)',
   // #1522: provisional label, until the copy writes it.
   'content.creator_route_full_stops': 'Roteiro de criador: paradas completas para a conta grátis',
 }
@@ -202,6 +206,9 @@ const HINTS: Record<string, string> = {
   'planned_trip.minutes_short': 'Vale também para a viagem sem duração informada.',
   'planned_trip.interval_months':
     '0 é sem intervalo: toda viagem ganha a sua hora, salvo a que se sobrepõe a uma viagem já creditada.',
+  // #1618: the number the Portal Locais prints on the landing and in the acceptance.
+  'place_trial.days':
+    'Vale para os próximos cadastros; quem já aceitou fica com a data gravada. Os textos da landing do portal levam o número escrito: mude-os junto.',
   // #1482, BR-B2B-070 9.g.iii.
   'partner_brand.pilot_months':
     'Vale para as próximas aprovações; quem já foi aprovado fica com a data gravada. Diminuir é decisão do operador, porque muda o que a página de aceite promete.',

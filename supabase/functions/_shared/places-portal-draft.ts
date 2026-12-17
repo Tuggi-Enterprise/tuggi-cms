@@ -39,6 +39,8 @@ export const DRAFT_RPCS = [
   'portal_draft_consume_generation',
   'portal_draft_get_terms',
   'portal_draft_quote',
+  // #1618 (BR-B2B-045 item 11): the free period the acceptance of the draft would take; reads only, tries no code.
+  'portal_draft_free_trial',
   'portal_draft_photo_allowed',
   'portal_draft_request_claim',
   'portal_draft_claim',
@@ -704,6 +706,12 @@ export async function handle(deps: Deps, raw: unknown, jwt: string): Promise<Res
       const row = firstRow(r.data);
       // Zero rows = no `plan_choice` yet: an empty 200, not a 404 — the Worker clears the cookie on 404.
       return { status: 200, body: row ? { terms_version: row.terms_version, body_html: row.body_html, sha256: row.sha256, published_at: row.published_at } : {} };
+    }
+    case 'free_trial': {
+      const r = await call(deps, 'portal_draft_free_trial', { p_token_sha256: token });
+      if (!r.ok) return r.result;
+      const row = firstRow(r.data);
+      return row ? { status: 200, body: row } : { status: 502, body: { error: 'unavailable' } };
     }
     case 'quote': {
       // The same row as `core.portal_quote` (BR-B2B-045); quoting never redeems the voucher.

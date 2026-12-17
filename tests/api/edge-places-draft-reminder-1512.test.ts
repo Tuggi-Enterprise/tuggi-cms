@@ -225,10 +225,8 @@ test('BR-B2B-077 item 6: the copy of e-mail 1, with the step in the preheader an
 })
 
 test('BR-B2B-077 item 6: e-mail 2 by step, and the line that it is the last one', () => {
-  const pay = rem.reminderEmail(ORIGIN, row({ reminder_number: 2 }), 'pagamento')
-  assert.equal(pay.subject, 'No plano Experiência, você cancela quando quiser')
-  // BR-B2B-045 items 5 and 10: with a free-period voucher nothing is paid, and the claim does not carry the voucher.
-  assert.ok(!/devolv/.test(pay.text + pay.subject))
+  const pay = rem.reminderEmail(ORIGIN, row({ reminder_number: 2 }), 'responsavel')
+  assert.equal(pay.subject, 'O CPF do responsável não aparece no app')
   // BR-B2B-077 item 6: no validation deadline.
   const accept = rem.reminderEmail(ORIGIN, row({ reminder_number: 2 }), 'aceite')
   assert.ok(!/dias úteis|prazo/.test(accept.text + accept.subject))
@@ -249,11 +247,14 @@ test('BR-B2B-077 item 6: no e-mail carries a trade name, a price or an urgency',
   }
 })
 
-test('#1512: the step name follows the wizard list of the path (paid has pagamento before aceite; no_place has none)', () => {
-  assert.equal(rem.stepName({ wizardStep: '6', planChoice: 'map_and_description' }), 'pagamento')
-  assert.equal(rem.stepName({ wizardStep: '7', planChoice: 'map_and_description' }), 'aceite')
-  assert.equal(rem.stepName({ wizardStep: '6', planChoice: 'map_only' }), 'aceite')
-  // #1518: the story comes before the CNPJ and address step (portal `stepsFor`).
+test('#1618 BR-B2B-043 item 1: the step name follows the wizard list of the sign-up (no plan, no payment); a draft of the old list degrades, no_place has none', () => {
+  for (const planChoice of ['map_and_description', 'map_only']) {
+    assert.equal(rem.stepName({ wizardStep: '4', planChoice }), 'responsavel')
+    assert.equal(rem.stepName({ wizardStep: '5', planChoice }), 'aceite')
+    // The old list had up to 7 steps: what is past the new one has no name, and the e-mail goes without `{onde}`.
+    assert.equal(rem.stepName({ wizardStep: '6', planChoice }), null)
+    assert.equal(rem.stepName({ wizardStep: '7', planChoice }), null)
+  }
   assert.equal(rem.stepName({ wizardStep: '2', planChoice: null }), 'historia')
   assert.equal(rem.stepName({ wizardStep: '3', planChoice: 'map_only' }), 'endereco')
   assert.equal(rem.stepName({ wizardStep: '3', planChoice: 'map_and_description' }), 'endereco')

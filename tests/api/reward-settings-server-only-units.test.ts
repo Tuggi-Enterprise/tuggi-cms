@@ -7,7 +7,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mergeRewardReads, ruleOf } from '@/lib/rewards/settings'
+import { hintOf, labelOf, mergeRewardReads, ruleOf } from '@/lib/rewards/settings'
 
 test('BR-CONTEUDO-010: the generation limit shows with its unit, count, though get_reward_settings leaves it out', () => {
   const merged = mergeRewardReads(
@@ -30,4 +30,10 @@ test('BR-ROTA-009 item 7.g.iii (#1522): N of the creator route sample shows with
   assert.equal(sample.value, 2)
   assert.equal(sample.unit, 'count')
   assert.equal(ruleOf('content.creator_route_full_stops'), 'BR-ROTA-009')
+})
+
+test('BR-B2B-045 item 11 (#1618): the free days of the Experiência have a label, their rule and a hint the operator reads before changing the number', () => {
+  assert.equal(labelOf('place_trial.days'), 'Prazo grátis do Experiência (dias)')
+  assert.equal(ruleOf('place_trial.days'), 'BR-B2B-045')
+  assert.ok(hintOf('place_trial.days')?.includes('landing'))
 })

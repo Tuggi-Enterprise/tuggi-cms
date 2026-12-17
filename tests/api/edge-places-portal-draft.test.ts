@@ -99,6 +99,7 @@ test('#863: every database call is one of the fixed partner.portal_draft_* funct
     { action: 'save', token_sha256: TOKEN, answers: {} },
     { action: 'consume_generation', token_sha256: TOKEN, kind: 'story_preview' },
     { action: 'terms', token_sha256: TOKEN },
+    { action: 'free_trial', token_sha256: TOKEN },
     { action: 'quote', token_sha256: TOKEN, billing_period: 3, voucher_code: 'BEMVINDO' },
     { action: 'photo_list', token_sha256: TOKEN },
     { action: 'photo_sign', token_sha256: TOKEN, paths: [`${SID}/facade/33333333-2222-4333-8444-555555555555.jpg`] },
@@ -367,6 +368,18 @@ test('#863 (BR-B2B-045): quote of the anonymous draft is portal_draft_quote with
   assert.equal(g.calls.length, 0)
   const gone = await mod.handle(fake({ portal_draft_quote: { error: { code: 'TGP01' } } }).deps, { action: 'quote', token_sha256: TOKEN, billing_period: 3 }, '')
   assert.deepEqual(gone, { status: 404, body: { error: 'not_found' } })
+})
+
+test('#1618 (BR-B2B-045 item 11): free_trial of the anonymous draft is portal_draft_free_trial with the token alone; no token, no call', async () => {
+  const row = { free_until: '2027-02-16', free_trial_days: 60, standard_status: 'granted', voucher_free_until: null }
+  const f = fake({ portal_draft_free_trial: { data: [row] } })
+  assert.deepEqual(await mod.handle(f.deps, { action: 'free_trial', token_sha256: TOKEN }, ''), { status: 200, body: row })
+  assert.deepEqual(f.calls, [{ fn: 'portal_draft_free_trial', args: { p_token_sha256: TOKEN } }])
+  const g = fake()
+  assert.equal((await mod.handle(g.deps, { action: 'free_trial' }, '')).status, 400)
+  assert.equal(g.calls.length, 0)
+  assert.deepEqual(await mod.handle(fake({ portal_draft_free_trial: { error: { code: 'TGP01' } } }).deps, { action: 'free_trial', token_sha256: TOKEN }, ''), { status: 404, body: { error: 'not_found' } })
+  assert.equal((await mod.handle(fake({ portal_draft_free_trial: { data: [] } }).deps, { action: 'free_trial', token_sha256: TOKEN }, '')).status, 502)
 })
 
 // ---- #872 — aceite por link (BR-B2B-056, BR-B2B-047) -------------------------------------------
