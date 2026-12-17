@@ -18,6 +18,13 @@
  */
 
 import { ASSIST_LANGUAGES, isPlainObject, UUID_RE } from './description-assist.ts';
+import {
+  buildTipsResult,
+  effectiveKind,
+  type ImportIntent,
+  TIPS_IMPORT_PROMPT_VERSION,
+  validateTips,
+} from './tips-import.ts';
 import { type MediaKind, type MediaRef, type SocialFetcher, SocialFetchError, type SocialPlatform } from './social-fetch.ts';
 
 /** v2 (#1491): the model also gives the `area` of the source, the city a place without its own takes. */
@@ -226,6 +233,13 @@ export interface ImportJob {
   importId: string;
   source: ImportSource;
   limits: ImportLimits;
+  /**
+   * #1612, BR-ROTA-014 item 9: `tips` when the author chose "dicas", `auto` to let the model say; absent is the
+   * route. W3: ligar ao contrato (the request field that carries it is the contract of #1610).
+   */
+  intent?: ImportIntent;
+  /** BR-ROTA-013 item 3.b: the creator's activation suggests no offer and leaves out the tip with a sign of publicity. W3: ligar ao contrato. */
+  activation?: boolean;
 }
 
 export interface ClaimArgs {
@@ -335,6 +349,8 @@ export interface ValidExtraction {
   title: string | null;
   textLanguage: string | null;
   places: ValidPlace[];
+  /** For each kept place, its position in `raw.places`: what the tips import reads of the model's item (#1612). */
+  sourceIndex: number[];
   dropped: Record<string, number>;
 }
 
@@ -439,7 +455,8 @@ export function validateExtraction(raw: unknown, ctx: ExtractionContext): ValidE
   const drop = (k: string) => (dropped[k] = (dropped[k] ?? 0) + 1);
   const area = areaOf(raw.area);
   const places: ValidPlace[] = [];
-  for (const item of raw.places) {
+  const sourceIndex: number[] = [];
+  for (const [rawAt, item] of raw.places.entries()) {
     if (!isPlainObject(item)) continue;
     const fullName = str(item.name);
     if (!fullName || !nameAppearsInSource(fullName, foldedName)) {
@@ -468,6 +485,7 @@ export function validateExtraction(raw: unknown, ctx: ExtractionContext): ValidE
     // whole source is about (a heading, "three days in Florence"); the account's own city is never a fallback.
     const own = areaOf(item);
     const where = own.locality ? own : area;
+    sourceIndex.push(rawAt);
     places.push({
       index: places.length,
       name,
@@ -488,6 +506,7 @@ export function validateExtraction(raw: unknown, ctx: ExtractionContext): ValidE
     title: title ? cutAtLastSentence(title, IMPORT_TITLE_MAX_CHARS).text || null : null,
     textLanguage: ASSIST_LANGUAGES.has(lang) ? lang : null,
     places,
+    sourceIndex,
     dropped,
   };
 }
@@ -830,10 +849,11 @@ export function googleGeocoder(deps: GoogleGeocoderDeps): Geocoder & { outcomes(
 
 // ── the background work ────────────────────────────────────────────────────────────────────────
 
-export type ExtractionInput =
+export type ExtractionInput = (
   | { kind: 'text'; text: string }
   | { kind: 'pdf'; bytes: Uint8Array }
-  | { kind: 'post'; caption: string; video: MediaRef | null; images: MediaRef[]; videoMaxSeconds: number };
+  | { kind: 'post'; caption: string; video: MediaRef | null; images: MediaRef[]; videoMaxSeconds: number }
+) & { intent?: ImportIntent };
 
 export interface ExtractionOutput {
   raw: unknown;
@@ -969,7 +989,7 @@ export async function runRouteImport(job: ImportJob, deps: PipelineDeps): Promis
         // item 2.h.v: a longer video is refused before it is downloaded
         if (seconds !== null && seconds > job.limits.videoMaxSeconds) return await fail('video_too_long');
       }
-      input = { kind: 'post', caption: post.caption, video: post.video, images: post.images, videoMaxSeconds: job.limits.videoMaxSeconds };
+      input = { kind: 'post', caption: post.caption, video: post.video, images: post.images, videoMaxSeconds: job.limits.videoMaxSeconds, intent: job.intent };
       sources = [post.caption];
       isPost = true;
     } else if (src.kind === 'url') {
@@ -983,13 +1003,13 @@ export async function runRouteImport(job: ImportJob, deps: PipelineDeps): Promis
         return await fail('fetch_failed');
       }
       if (Array.from(page).length > IMPORT_PAGE_TEXT_MAX_CHARS) return await fail('too_long');
-      input = { kind: 'text', text: page };
+      input = { kind: 'text', text: page, intent: job.intent };
       sources = [page];
     } else if (src.kind === 'text') {
-      input = { kind: 'text', text: src.text };
+      input = { kind: 'text', text: src.text, intent: job.intent };
       sources = [src.text];
     } else {
-      input = { kind: 'pdf', bytes: src.bytes };
+      input = { kind: 'pdf', bytes: src.bytes, intent: job.intent };
     }
 
     await deps.setState('reading');
@@ -1012,17 +1032,27 @@ export async function runRouteImport(job: ImportJob, deps: PipelineDeps): Promis
     const transcripts = isPlainObject(out.raw) ? [str(out.raw.transcript), str(out.raw.on_screen_text)] : [];
     const valid = validateExtraction(out.raw, { sources: [...sources, ...transcripts], isPost, tipMaxChars: job.limits.tipMaxChars });
     if (!valid) return await fail('provider');
-    if (valid.places.length === 0) return await fail('no_places');
+    const tips = effectiveKind(job.intent, out.raw) === 'tips'
+      ? validateTips(out.raw, valid, { sources: [...sources, ...transcripts], isPost, tipMaxChars: job.limits.tipMaxChars, activation: job.activation === true })
+      : null;
+    if (tips) cost.promptVersion = TIPS_IMPORT_PROMPT_VERSION;
+    if (tips ? tips.placeTips.length + tips.cityTips.length === 0 && tips.looseOffers.length === 0 : valid.places.length === 0) {
+      return await fail('no_places');
+    }
 
     await deps.setState('matching');
-    const located = await deps.locate(valid.places);
+    // a tip of an event is not searched on the map (BR-EVENTO-010); the places and the city tips of a package are
+    const toLocate = tips ? tips.placeTips.filter((t) => !t.isEvent).map((t) => t.place) : valid.places;
+    const located = await deps.locate(toLocate);
     cost.geocodeCalls = located.geocodeCalls;
-    const result = {
-      title: valid.title,
-      text_language: valid.textLanguage,
-      places: located.places,
-      dropped: valid.dropped,
-    };
+    const result = tips
+      ? buildTipsResult(tips, located.places) as unknown as Record<string, unknown>
+      : {
+        title: valid.title,
+        text_language: valid.textLanguage,
+        places: located.places,
+        dropped: valid.dropped,
+      };
     try {
       await deps.finish({ state: 'ready', result, errorCode: null, ...cost });
     } catch {
@@ -1030,7 +1060,7 @@ export async function runRouteImport(job: ImportJob, deps: PipelineDeps): Promis
       return 'lost';
     }
     deps.log(
-      `${tag} outcome=ready places=${valid.places.length} geocode=${cost.geocodeCalls} ` +
+      `${tag} outcome=ready kind=${tips ? 'tips' : 'route'} places=${valid.places.length} geocode=${cost.geocodeCalls} ` +
         `geo=${formatGeocodeOutcomes(located.geocodeOutcomes, located.skippedArea)} in=${cost.tokensIn} out=${cost.tokensOut}`,
     );
     return 'ready';
