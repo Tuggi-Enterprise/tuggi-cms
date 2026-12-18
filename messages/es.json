@@ -6487,7 +6487,11 @@
       "logo": "Logo",
       "approved": "Este es el logo en línea.",
       "noLogo": "El socio todavía no tiene logo aprobado.",
-      "lastRefusal": "Último rechazo: {reason}"
+      "lastRefusal": "Último rechazo: {reason}",
+      "upload": "Subir logo (PNG, hasta 2 MB)",
+      "uploading": "Subiendo…",
+      "uploaded": "Logo subido y aprobado en nombre del socio. La app pasa a mostrar este.",
+      "uploadHint": "Para socios sin cuenta en el portal. El logo entra aprobado, con tu nombre en la auditoría."
     },
     "errors": {
       "invalid_body": "Pedido inválido. Recarga la página e inténtalo de nuevo.",
@@ -6513,7 +6517,10 @@
       "suggestion_reason_too_long": "El motivo pasa de 1000 caracteres. Acórtalo y envíalo de nuevo.",
       "suggestion_not_pending": "Alguien ya respondió esta sugerencia, o el socio la canceló. La lista se recargó.",
       "poi_not_found": "Ningún punto con este id. Revísalo e inténtalo de nuevo.",
-      "own_poi": "Este es el punto del propio socio, que ya está en su página. Vincula otro punto o rechaza la sugerencia."
+      "own_poi": "Este es el punto del propio socio, que ya está en su página. Vincula otro punto o rechaza la sugerencia.",
+      "logo_missing": "Elige el archivo del logo.",
+      "logo_not_png": "El archivo no es un PNG. Sube el logo en PNG.",
+      "logo_too_large": "El archivo pasa de 2 MB. Redúcelo y vuelve a subirlo."
     },
     "suggestions": {
       "queueTitle": "Sugerencias de lugar",
@@ -6558,6 +6565,14 @@
       "cleared": "Socio de ruta desvinculado.",
       "readFailed": "No se pudieron cargar los socios de ruta. Recarga la página.",
       "saveFailed": "No se pudo guardar. Inténtalo de nuevo."
+    },
+    "gift": {
+      "title": "Días de regalo",
+      "label": "Días de regalo para quien llegue por el @",
+      "none": "Ninguno",
+      "unit": "{days, plural, one {# día} other {# días}}",
+      "saved": "Días de regalo guardados.",
+      "cleared": "Regalo quitado."
     }
   },
   "PartnerMessages": {

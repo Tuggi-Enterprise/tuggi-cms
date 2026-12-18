@@ -6504,7 +6504,11 @@
       "logo": "Logo",
       "approved": "This is the live logo.",
       "noLogo": "The partner has no approved logo yet.",
-      "lastRefusal": "Last refusal: {reason}"
+      "lastRefusal": "Last refusal: {reason}",
+      "upload": "Upload logo (PNG, up to 2 MB)",
+      "uploading": "Uploading…",
+      "uploaded": "Logo uploaded and approved on the partner's behalf. The app now shows this one.",
+      "uploadHint": "For partners with no portal account. The logo goes in approved, with your name in the audit log."
     },
     "errors": {
       "invalid_body": "Invalid request. Reload the page and try again.",
@@ -6530,7 +6534,10 @@
       "suggestion_reason_too_long": "The reason is over 1,000 characters. Shorten it and send it again.",
       "suggestion_not_pending": "Someone already answered this suggestion, or the partner cancelled it. The queue was reloaded.",
       "poi_not_found": "No point with this id. Check it and try again.",
-      "own_poi": "This is the partner's own point, already on their page. Link to another point or refuse."
+      "own_poi": "This is the partner's own point, already on their page. Link to another point or refuse.",
+      "logo_missing": "Choose the logo file.",
+      "logo_not_png": "The file is not a PNG. Send the logo as a PNG.",
+      "logo_too_large": "The file is over 2 MB. Shrink it and send again."
     },
     "suggestions": {
       "queueTitle": "Place suggestions",
@@ -6575,6 +6582,14 @@
       "cleared": "Route partner unlinked.",
       "readFailed": "Could not load the route partners. Reload the page.",
       "saveFailed": "Could not save. Try again."
+    },
+    "gift": {
+      "title": "Gift days",
+      "label": "Gift days for whoever arrives through the @",
+      "none": "None",
+      "unit": "{days, plural, one {# day} other {# days}}",
+      "saved": "Gift days saved.",
+      "cleared": "Gift removed."
     }
   },
   "PartnerMessages": {

@@ -331,3 +331,76 @@ async function listPendingRows(db: SupabaseClient): Promise<Outcome<SuggestionRo
   }
   return { ok: true, value: (data ?? []) as SuggestionRow[] }
 }
+
+/**
+ * The admin sends the logo in the partner's name (#1620; BR-B2B-062 item 4.c, the operator's
+ * decision of 2026-12-18): the file goes to the private bucket under a new name, then the row is
+ * approved on the spot with the admin as decider. The partner's pilot and Wi-Fi are not in the
+ * payload. If the row is refused, the file is removed: no orphan in the bucket.
+ */
+export async function uploadAdminLogo(
+  db: SupabaseClient,
+  clientId: string,
+  bytes: Uint8Array,
+  actor: string
+): Promise<Outcome<{ logo_path: string }>> {
+  const path = `${clientId}/${crypto.randomUUID()}.png`
+  const bucket = db.storage.from(PARTNER_LOGO_BUCKET)
+  const up = await bucket.upload(path, bytes, { contentType: 'image/png', upsert: false })
+  if (up.error) {
+    console.error('[partner-brand] logo upload refused')
+    return failed('write_failed')
+  }
+  const now = new Date().toISOString()
+  const { data, error } = await db
+    .schema('partner')
+    .from('partner_brands')
+    .upsert(
+      {
+        client_id: clientId,
+        logo_path: path,
+        approved_logo_path: path,
+        logo_status: 'approved',
+        logo_submitted_at: now,
+        logo_use_accepted_at: now,
+        logo_decided_at: now,
+        logo_decided_by: actor,
+        logo_rejection_reason: null,
+      },
+      { onConflict: 'client_id' }
+    )
+    .select('logo_path')
+    .maybeSingle()
+  if (error || !data) {
+    console.error('[partner-brand] admin logo write refused:', error?.code ?? 'no row')
+    const removed = await bucket.remove([path])
+    if (removed.error) console.error('[partner-brand] orphan logo not removed')
+    return { ok: false, error: error ? classifyPartnerBrandError(error) : { code: 'write_failed' } }
+  }
+  return { ok: true, value: { logo_path: path } }
+}
+
+/** The gift package of the partner: only `gift_days`, `null` for none. The foreign key owns the list. */
+export async function saveGiftDays(db: SupabaseClient, clientId: string, giftDays: number | null): Promise<Outcome<{ gift_days: number | null }>> {
+  const { data, error } = await db
+    .schema('partner')
+    .from('partner_brands')
+    .upsert({ client_id: clientId, gift_days: giftDays }, { onConflict: 'client_id' })
+    .select('gift_days')
+    .maybeSingle()
+  if (error || !data) {
+    console.error('[partner-brand] gift days write refused:', error?.code ?? 'no row')
+    return { ok: false, error: error ? classifyPartnerBrandError(error) : { code: 'write_failed' } }
+  }
+  return { ok: true, value: data as { gift_days: number | null } }
+}
+
+/** The packages the curator can pick, from the database (BR-B2B-071 item 1). */
+export async function listGiftPackages(db: SupabaseClient): Promise<Outcome<GiftPackage[]>> {
+  const { data, error } = await db.schema('partner').from('gift_day_packages').select('days, price_cents, price_currency').order('days', { ascending: true })
+  if (error) {
+    console.error('[partner-brand] packages read refused:', error.code)
+    return failed('read_failed')
+  }
+  return { ok: true, value: (data ?? []) as GiftPackage[] }
+}

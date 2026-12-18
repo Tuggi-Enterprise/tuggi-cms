@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { BadgeCheck } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { parsePilot, type ClientBrand } from '@/lib/partner-brand/brand'
+import { LOGO_MAX_BYTES, parsePilot, type ClientBrand, type GiftPackage } from '@/lib/partner-brand/brand'
 import { fromLocalInput, toLocalInput } from '@/lib/format/datetime-local'
 import { Logo, PendingLogoCard } from '@/components/admin/partner-brand/PendingLogoCard'
 import { usePartnerBrandErrorText } from '@/components/admin/partner-brand/usePartnerBrandErrorText'
@@ -31,6 +31,9 @@ export function BrandTab({ clientId }: ClientEditorTabProps) {
   const [error, setError] = useState<string | null>(null)
   const [starts, setStarts] = useState('')
   const [ends, setEnds] = useState('')
+  const [packages, setPackages] = useState<GiftPackage[]>([])
+  const [uploading, setUploading] = useState(false)
+  const [giftMessage, setGiftMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
 
@@ -42,6 +45,7 @@ export function BrandTab({ clientId }: ClientEditorTabProps) {
       if (!res.ok) return setError(errorText(data.error))
       const next = data.brand as ClientBrand
       setBrand(next)
+      setPackages((data.packages ?? []) as GiftPackage[])
       setStarts(toLocalInput(next.pilot_starts_at))
       setEnds(toLocalInput(next.pilot_ends_at))
       setError(null)
@@ -72,6 +76,48 @@ export function BrandTab({ clientId }: ClientEditorTabProps) {
       void load()
     } catch {
       setMessage({ ok: false, text: errorText({ code: 'write_failed' }) })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  // #1620: the admin sends the logo and picks the gift days for the partner who has no portal account.
+  const uploadLogo = async (file: File | undefined) => {
+    if (!file) return
+    if (file.size > LOGO_MAX_BYTES) return setGiftMessage({ ok: false, text: errorText({ code: 'logo_too_large' }) })
+    setUploading(true)
+    setGiftMessage(null)
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      const res = await fetch(`/api/admin/clients/${clientId}/brand/logo`, { method: 'POST', body: form })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) return setGiftMessage({ ok: false, text: errorText(data.error) })
+      setGiftMessage({ ok: true, text: t('tab.uploaded') })
+      void load()
+    } catch {
+      setGiftMessage({ ok: false, text: errorText({ code: 'write_failed' }) })
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const saveGift = async (value: string) => {
+    const giftDays = value === '' ? null : Number(value)
+    setSaving(true)
+    setGiftMessage(null)
+    try {
+      const res = await fetch(`/api/admin/clients/${clientId}/brand/gift-days`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ gift_days: giftDays }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) return setGiftMessage({ ok: false, text: errorText(data.error) })
+      setGiftMessage({ ok: true, text: giftDays === null ? t('gift.cleared') : t('gift.saved') })
+      void load()
+    } catch {
+      setGiftMessage({ ok: false, text: errorText({ code: 'write_failed' }) })
     } finally {
       setSaving(false)
     }
@@ -121,6 +167,51 @@ export function BrandTab({ clientId }: ClientEditorTabProps) {
                   ) : null}
                 </div>
               </div>
+            )}
+            <div className="space-y-1">
+              <label className="inline-block cursor-pointer rounded-md bg-tuggi-blue px-3 py-1.5 text-sm font-semibold text-white hover:bg-tuggi-blue/90 has-[:disabled]:opacity-50">
+                {uploading ? t('tab.uploading') : t('tab.upload')}
+                <input
+                  type="file"
+                  accept="image/png"
+                  disabled={uploading}
+                  className="sr-only"
+                  onChange={(e) => {
+                    void uploadLogo(e.target.files?.[0])
+                    e.target.value = ''
+                  }}
+                />
+              </label>
+              <p className="text-xs text-gray-600">{t('tab.uploadHint')}</p>
+            </div>
+          </section>
+
+          <section aria-labelledby="brand-gift" className="space-y-3 rounded-lg border border-gray-200 bg-white p-4">
+            <h3 id="brand-gift" className="text-sm font-bold uppercase tracking-wider text-gray-700">
+              {t('gift.title')}
+            </h3>
+            <div>
+              <label htmlFor="gift-days" className="block text-xs font-semibold text-gray-700">
+                {t('gift.label')}
+              </label>
+              <select
+                id="gift-days"
+                value={brand.gift_days === null ? '' : String(brand.gift_days)}
+                disabled={saving}
+                onChange={(e) => void saveGift(e.target.value)}
+                className={INPUT}>
+                <option value="">{t('gift.none')}</option>
+                {packages.map((p) => (
+                  <option key={p.days} value={p.days}>
+                    {t('gift.unit', { days: p.days })}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {giftMessage && (
+              <p role={giftMessage.ok ? 'status' : 'alert'} className={`text-sm ${giftMessage.ok ? 'text-green-800' : 'text-red-700'}`}>
+                {giftMessage.text}
+              </p>
             )}
           </section>
 

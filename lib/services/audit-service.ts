@@ -205,6 +205,9 @@ export type AuditAction =
   // gift package. Ids and the outcome in the description, never the refusal reason.
   | 'DECIDE_PARTNER_LOGO'
   | 'SET_PARTNER_PILOT'
+  // #1620: the admin sends the logo in the partner's name (approved on the spot) and sets the gift days.
+  | 'UPLOAD_PARTNER_LOGO'
+  | 'SET_PARTNER_GIFT_DAYS'
   | 'SET_GIFT_PACKAGE_PRICE'
   // #1261, BR-B2B-073 item 3.b: the curator answers a partner's place suggestion (link, created,
   // refuse). Ids and the answer in the description, never the refusal reason.

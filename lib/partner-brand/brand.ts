@@ -87,6 +87,9 @@ export type PartnerBrandErrorCode =
   | 'suggestion_not_pending'
   | 'poi_not_found'
   | 'own_poi'
+  | 'logo_missing'
+  | 'logo_not_png'
+  | 'logo_too_large'
 
 export interface PartnerBrandError {
   code: PartnerBrandErrorCode
@@ -117,6 +120,9 @@ export const PARTNER_BRAND_ERROR_CODES: readonly PartnerBrandErrorCode[] = [
   'suggestion_not_pending',
   'poi_not_found',
   'own_poi',
+  'logo_missing',
+  'logo_not_png',
+  'logo_too_large',
 ]
 
 export function partnerBrandErrorStatus(error: PartnerBrandError): number {
@@ -127,6 +133,8 @@ export function partnerBrandErrorStatus(error: PartnerBrandError): number {
     case 'package_not_found':
     case 'poi_not_found':
       return 404
+    case 'logo_too_large':
+      return 413
     case 'logo_not_pending':
     case 'suggestion_not_pending':
     case 'own_poi':
@@ -202,6 +210,27 @@ export function parseLogoDecision(body: unknown): Parse<LogoDecision> {
   if (!reason) return refuse('reason_required')
   if (reason.length > LOGO_REASON_MAX) return refuse('reason_too_long')
   return { ok: true, value: { client_id: clientId, logo_path: b.logo_path, approve: false, reason } }
+}
+
+// ─── Logo sent by the admin, and the gift package ────────────────────────────────────────────
+
+/** The bucket limit (§3): 2 MB. The server checks the bytes, the bucket is the second wall. */
+export const LOGO_MAX_BYTES = 2 * 1024 * 1024
+
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+
+/** The eight magic bytes of a PNG: the declared type is the client's word, the bytes are the file's. */
+export function isPngBytes(bytes: Uint8Array): boolean {
+  return bytes.length >= PNG_SIGNATURE.length && PNG_SIGNATURE.every((b, i) => bytes[i] === b)
+}
+
+/** `{ gift_days }`: a whole number of days, or `null` for none. Whether the package exists is the foreign key's. */
+export function parseGiftDays(body: unknown): Parse<{ gift_days: number | null }> {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return refuse('invalid_body')
+  const days = (body as Record<string, unknown>).gift_days
+  if (days === null) return { ok: true, value: { gift_days: null } }
+  if (typeof days !== 'number' || !Number.isInteger(days) || days <= 0 || days > 32767) return refuse('invalid_package')
+  return { ok: true, value: { gift_days: days } }
 }
 
 // ─── Pilot ───────────────────────────────────────────────────────────────────────────────────
