@@ -3,8 +3,8 @@
  *
  * `POST` multipart, field `file` → `{ logo_path, logo_url }`. For the partner with no account owner in
  * the portal: the file is born approved in the admin's name (BR-B2B-062 item 4.c, operator's decision
- * of 2026-12-18; BR-B2B-070 item 2: the brand only exists with the approved logo). PNG by the magic
- * bytes, up to 2 MB, new file every time. `404 client_not_found` when the client does not exist.
+ * of 2026-12-18; BR-B2B-070 item 2: the brand only exists with the approved logo). PNG or JPEG by the magic
+ * bytes, up to 2 MB, always stored as PNG (re-encoded without metadata), new file every time. `404 client_not_found` when the client does not exist.
  *
  * Gate: `withAuth({ roles: ['admin'] })`, then the service role.
  */
@@ -14,7 +14,8 @@ import { withAuth } from '@/lib/auth-middleware'
 import { getSupabaseService } from '@/lib/core/supabase-client'
 import { logAuditEvent } from '@/lib/services/audit-service'
 import { loadClientBrand, uploadAdminLogo } from '@/lib/services/partner-brand-service'
-import { LOGO_MAX_BYTES, isPngBytes, isUuid, partnerBrandErrorStatus, type PartnerBrandError } from '@/lib/partner-brand/brand'
+import { logoToPng } from '@/lib/partner-brand/logo-png'
+import { LOGO_MAX_BYTES, isJpegBytes, isPngBytes, isUuid, partnerBrandErrorStatus, type PartnerBrandError } from '@/lib/partner-brand/brand'
 
 function refuse(error: PartnerBrandError): NextResponse {
   return NextResponse.json({ error }, { status: partnerBrandErrorStatus(error) })
@@ -35,10 +36,14 @@ export const POST = withAuth<{ clientId: string }>({ roles: ['admin'] }, async (
   if (!(file instanceof Blob) || file.size === 0) return refuse({ code: 'logo_missing' })
   if (file.size > LOGO_MAX_BYTES) return refuse({ code: 'logo_too_large' })
   const bytes = new Uint8Array(await file.arrayBuffer())
-  if (!isPngBytes(bytes)) return refuse({ code: 'logo_not_png' })
+  if (!isPngBytes(bytes) && !isJpegBytes(bytes)) return refuse({ code: 'logo_invalid_type' })
+  // The database and the bucket only take PNG: JPEG is converted, and a PNG is re-encoded to drop trailing bytes.
+  const png = await logoToPng(bytes)
+  if (!png) return refuse({ code: 'logo_invalid_type' })
+  if (png.length > LOGO_MAX_BYTES) return refuse({ code: 'logo_too_large' })
 
   const db = getSupabaseService()
-  const saved = await uploadAdminLogo(db, clientId, bytes, auth.user.id)
+  const saved = await uploadAdminLogo(db, clientId, png, auth.user.id)
   if (!saved.ok) return refuse(saved.error)
 
   await logAuditEvent({

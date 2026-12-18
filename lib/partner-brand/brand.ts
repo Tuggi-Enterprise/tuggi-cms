@@ -88,7 +88,7 @@ export type PartnerBrandErrorCode =
   | 'poi_not_found'
   | 'own_poi'
   | 'logo_missing'
-  | 'logo_not_png'
+  | 'logo_invalid_type'
   | 'logo_too_large'
 
 export interface PartnerBrandError {
@@ -121,7 +121,7 @@ export const PARTNER_BRAND_ERROR_CODES: readonly PartnerBrandErrorCode[] = [
   'poi_not_found',
   'own_poi',
   'logo_missing',
-  'logo_not_png',
+  'logo_invalid_type',
   'logo_too_large',
 ]
 
@@ -222,6 +222,11 @@ const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 /** The eight magic bytes of a PNG: the declared type is the client's word, the bytes are the file's. */
 export function isPngBytes(bytes: Uint8Array): boolean {
   return bytes.length >= PNG_SIGNATURE.length && PNG_SIGNATURE.every((b, i) => bytes[i] === b)
+}
+
+/** The three magic bytes of a JPEG (`FF D8 FF`). The server converts it to PNG before it reaches the bucket. */
+export function isJpegBytes(bytes: Uint8Array): boolean {
+  return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
 }
 
 /** `{ gift_days }`: a whole number of days, or `null` for none. Whether the package exists is the foreign key's. */

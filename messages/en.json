@@ -6505,7 +6505,7 @@
       "approved": "This is the live logo.",
       "noLogo": "The partner has no approved logo yet.",
       "lastRefusal": "Last refusal: {reason}",
-      "upload": "Upload logo (PNG, up to 2 MB)",
+      "upload": "Upload logo (PNG or JPG, up to 2 MB)",
       "uploading": "Uploading…",
       "uploaded": "Logo uploaded and approved on the partner's behalf. The app now shows this one.",
       "uploadHint": "For partners with no portal account. The logo goes in approved, with your name in the audit log."
@@ -6536,7 +6536,7 @@
       "poi_not_found": "No point with this id. Check it and try again.",
       "own_poi": "This is the partner's own point, already on their page. Link to another point or refuse.",
       "logo_missing": "Choose the logo file.",
-      "logo_not_png": "The file is not a PNG. Send the logo as a PNG.",
+      "logo_invalid_type": "The file is not a valid PNG or JPG. Send the logo as a PNG or JPG.",
       "logo_too_large": "The file is over 2 MB. Shrink it and send again."
     },
     "suggestions": {

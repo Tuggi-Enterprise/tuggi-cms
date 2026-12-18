@@ -17,6 +17,7 @@ import { test, before, beforeEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import sharp from 'sharp'
 import { createTranslator } from 'next-intl'
 import type { NextRequest } from 'next/server'
 
@@ -202,7 +203,10 @@ const json = (method: string, body?: unknown) =>
 const noCtx = { params: Promise.resolve({}) }
 const clientCtx = { params: Promise.resolve({ clientId: CLIENT_ID }) }
 
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
+// A real 1x1 PNG: the route decodes the file, so a signature with junk behind it is refused.
+const PNG = new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'))
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+const startsWithPng = (b: Uint8Array) => PNG_SIGNATURE.every((v, i) => b[i] === v)
 const upload = (bytes: Uint8Array, name = 'logo.png') => {
   const form = new FormData()
   form.append('file', new Blob([bytes as BlobPart], { type: 'image/png' }), name)
@@ -459,7 +463,7 @@ test('#1620 BR-B2B-070 item 2, BR-B2B-062 item 4.c: the admin logo goes to a new
 
 test('#1620 BR-B2B-070 item 2: not a PNG by the bytes, empty or over 2 MB never reaches the bucket nor the database', async () => {
   const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>')
-  assert.deepEqual((await (await logoRoute.POST(upload(svg, 'logo.png'), clientCtx)).json()).error, { code: 'logo_not_png' })
+  assert.deepEqual((await (await logoRoute.POST(upload(svg, 'logo.png'), clientCtx)).json()).error, { code: 'logo_invalid_type' })
   const big = new Uint8Array(lib.LOGO_MAX_BYTES + 1)
   big.set(PNG)
   const tooBig = await logoRoute.POST(upload(big), clientCtx)
@@ -470,6 +474,41 @@ test('#1620 BR-B2B-070 item 2: not a PNG by the bytes, empty or over 2 MB never 
   assert.deepEqual((await bad.json()).error, { code: 'invalid_client' })
   assert.deepEqual(uploads, [])
   assert.deepEqual(ops, [])
+})
+
+test('#1620 BR-B2B-070 item 2: a valid JPG is accepted and goes to the bucket as PNG, under a .png path', async () => {
+  const jpg = new Uint8Array(await sharp({ create: { width: 8, height: 8, channels: 3, background: '#cc3300' } }).jpeg().toBuffer())
+  assert.equal(lib.isJpegBytes(jpg), true)
+  const res = await logoRoute.POST(upload(jpg, 'logo.jpg'), clientCtx)
+  assert.equal(res.status, 200)
+  assert.equal(uploads.length, 1)
+  assert.equal(startsWithPng(uploads[0].bytes), true)
+  assert.ok(uploads[0].path.endsWith('.png') && lib.isPartnerLogoPath(CLIENT_ID, uploads[0].path), uploads[0].path)
+  assert.deepEqual(uploads[0].options, { contentType: 'image/png', upsert: false })
+})
+
+test('#1620 BR-B2B-070 item 2: a corrupted JPG or PNG is refused and the bucket is not touched', async () => {
+  const jpg = new Uint8Array(await sharp({ create: { width: 64, height: 64, channels: 3, background: '#003399' } }).jpeg().toBuffer())
+  const cut = jpg.slice(0, Math.floor(jpg.length / 2))
+  assert.deepEqual((await (await logoRoute.POST(upload(cut, 'logo.jpg'), clientCtx)).json()).error, { code: 'logo_invalid_type' })
+  const onlyMagic = new Uint8Array([0xff, 0xd8, 0xff, 0, 0, 0, 0])
+  assert.deepEqual((await (await logoRoute.POST(upload(onlyMagic, 'logo.jpg'), clientCtx)).json()).error, { code: 'logo_invalid_type' })
+  const junkPng = new Uint8Array([...PNG_SIGNATURE, 1, 2, 3])
+  assert.deepEqual((await (await logoRoute.POST(upload(junkPng), clientCtx)).json()).error, { code: 'logo_invalid_type' })
+  assert.deepEqual(uploads, [])
+  assert.deepEqual(ops, [])
+})
+
+test('#1620 BR-B2B-070 item 2: a PNG with extra bytes at the end leaves clean', async () => {
+  const tail = new TextEncoder().encode('<script>polyglot</script>')
+  const dirty = new Uint8Array(PNG.length + tail.length)
+  dirty.set(PNG)
+  dirty.set(tail, PNG.length)
+  const res = await logoRoute.POST(upload(dirty), clientCtx)
+  assert.equal(res.status, 200)
+  const sent = uploads[0].bytes
+  assert.equal(startsWithPng(sent), true)
+  assert.equal(Buffer.from(sent).includes(Buffer.from('polyglot')), false)
 })
 
 test('#1620: when the row is refused the new file is removed from the bucket, and the client that does not exist is 404', async () => {

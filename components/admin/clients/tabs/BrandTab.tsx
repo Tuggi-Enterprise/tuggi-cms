@@ -173,7 +173,7 @@ export function BrandTab({ clientId }: ClientEditorTabProps) {
                 {uploading ? t('tab.uploading') : t('tab.upload')}
                 <input
                   type="file"
-                  accept="image/png"
+                  accept="image/png,image/jpeg"
                   disabled={uploading}
                   className="sr-only"
                   onChange={(e) => {
