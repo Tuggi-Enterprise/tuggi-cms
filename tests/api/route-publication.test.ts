@@ -165,3 +165,12 @@ test('BR-ROTA-004 item 3.b (#1623): the API completes the end the body left out 
   assert.ok(!needsCurrentValidity(both.params), 'both ends in the body need no read')
   assert.deepEqual(completeValidity({ p_visibility: 'public' }, current), { p_visibility: 'public' })
 })
+
+test('BR-ROTA-004 3.b: writing only the start completes the end with cms_valid_until, and with valid_until while it is null', () => {
+  const parsed = parseRoutePublication({ valid_from: '2026-12-05T03:00:00.000Z' })
+  assert.ok('params' in parsed)
+  const row = { valid_from: '2026-12-01T03:00:00.000Z', valid_until: '2026-12-31T02:59:59.999Z' }
+  assert.equal(completeValidity(parsed.params, { ...row, cms_valid_until: '2026-12-20T02:59:59.999Z' }).p_valid_until, '2026-12-20T02:59:59.999Z')
+  assert.equal(completeValidity(parsed.params, { ...row, cms_valid_until: null }).p_valid_until, row.valid_until)
+  assert.equal(completeValidity(parsed.params, row).p_valid_until, row.valid_until)
+})

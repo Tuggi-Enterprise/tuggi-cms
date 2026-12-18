@@ -106,7 +106,7 @@ export const PUT = withAuth<Params>({ roles: ['admin', 'client'] }, async (reque
     // BR-ROTA-004 item 3.b (#1623): one end in the body keeps the other as the row has it; the end sent back unchanged is not an edit
     if (needsCurrentValidity(publication.params)) {
       const { data: current, error: currentError } = await (supabaseAuth as any)
-        .schema('core').from('custom_routes').select('valid_from, valid_until').eq('id', id).maybeSingle()
+        .schema('core').from('custom_routes').select('valid_from, valid_until, cms_valid_until').eq('id', id).maybeSingle()
       if (currentError || !current) throw new Error(`Failed to read route validity: ${currentError?.message ?? 'not found'}`)
       publication.params = completeValidity(publication.params, current)
     }

@@ -172,17 +172,18 @@ export function parseRoutePublication(
  * BR-ROTA-004 item 3.b (#1623): the trigger reads any `valid_until` that differs from the stored one as the curator
  * editing the end, and that end becomes a ceiling an event no longer extends. Writing the start alone must then send
  * the end the row already has (writing the same value is not an edit, contract 18.6), and writing the end alone must
- * keep the start. The ends the body did not carry come from the row, untouched.
+ * keep the start. The ends the body did not carry come from the row, untouched. The end is the curator's
+ * (`cms_valid_until`, contract 18.6); `valid_until` is only the effective end and serves while the curator's is null.
  */
 export function completeValidity(
   params: PublicationParams,
-  current: { valid_from: string | null; valid_until: string | null },
+  current: { valid_from: string | null; valid_until: string | null; cms_valid_until?: string | null },
 ): PublicationParams {
   if (!params.p_set_validity) return params
   return {
     ...params,
     p_valid_from: 'p_valid_from' in params ? params.p_valid_from : current.valid_from,
-    p_valid_until: 'p_valid_until' in params ? params.p_valid_until : current.valid_until,
+    p_valid_until: 'p_valid_until' in params ? params.p_valid_until : (current.cms_valid_until ?? current.valid_until),
   }
 }
 
