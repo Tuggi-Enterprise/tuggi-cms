@@ -47,7 +47,7 @@ export type Outcome<T> = { ok: true; value: T } | { ok: false; error: PartnerBra
 const QUEUE_LIMIT = 200
 
 const BRAND_COLUMNS =
-  'client_id, logo_path, logo_status, logo_submitted_at, logo_decided_at, logo_rejection_reason, approved_logo_path, pilot_starts_at, pilot_ends_at, gift_days'
+  'client_id, logo_path, logo_status, logo_submitted_at, logo_decided_at, logo_rejection_reason, approved_logo_path, pilot_starts_at, pilot_ends_at, gift_days, brand_color, brand_ink, brand_color_refusal'
 
 const failed = (code: PartnerBrandError['code']): { ok: false; error: PartnerBrandError } => ({ ok: false, error: { code } })
 
@@ -123,6 +123,9 @@ export async function loadClientBrand(db: SupabaseClient, clientId: string): Pro
         pilot_starts_at: null,
         pilot_ends_at: null,
         gift_days: null,
+        brand_color: null,
+        brand_ink: null,
+        brand_color_refusal: null,
       },
     }
   }
@@ -403,4 +406,31 @@ export async function listGiftPackages(db: SupabaseClient): Promise<Outcome<Gift
     return failed('read_failed')
   }
   return { ok: true, value: (data ?? []) as GiftPackage[] }
+}
+
+export interface SavedBrandColor {
+  brand_color: string | null
+  brand_ink: string | null
+  brand_color_refusal: ClientBrand['brand_color_refusal']
+}
+
+/**
+ * The partner's color through `partner.cms_set_partner_brand_color` (#1620; the database pairs the ink,
+ * DS-MARCA-002, and writes the audit row: the route does not log again). A refused color comes back
+ * without error, with `brand_color_refusal`. `42883` / `PGRST202`: the function is not there yet.
+ */
+export async function saveBrandColor(db: SupabaseClient, clientId: string, color: string | null, actor: string): Promise<Outcome<SavedBrandColor>> {
+  const { data, error } = await db
+    .schema('partner')
+    .rpc('cms_set_partner_brand_color', { p_client_id: clientId, p_color: color, p_actor: actor })
+  if (error) {
+    console.error('[partner-brand] color write refused:', error.code)
+    if (error.code === '42883' || error.code === 'PGRST202') return failed('color_unavailable')
+    if (error.code === 'TGP22') return failed('invalid_color')
+    if (error.code === '22023') return failed(error.details === 'client' ? 'client_not_found' : 'invalid_value')
+    return failed('write_failed')
+  }
+  const row = (Array.isArray(data) ? data[0] : data) as SavedBrandColor | null | undefined
+  if (!row) return failed('write_failed')
+  return { ok: true, value: { brand_color: row.brand_color, brand_ink: row.brand_ink, brand_color_refusal: row.brand_color_refusal } }
 }

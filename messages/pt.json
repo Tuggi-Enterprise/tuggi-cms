@@ -8541,7 +8541,8 @@
       "reasonLabel": "Motivo (o parceiro lê no portal)",
       "reasonPlaceholder": "Ex.: o logo está cortado nas bordas. Envie a versão inteira, com fundo transparente.",
       "done_approved": "Logo aprovado. O app passa a mostrar este.",
-      "done_rejected": "Logo recusado. O parceiro vê o motivo no portal."
+      "done_rejected": "Logo recusado. O parceiro vê o motivo no portal.",
+      "checker": "Logo sobre fundo quadriculado, para ver a transparência"
     },
     "term": {
       "label": "Prazo da marca no app",
@@ -8602,7 +8603,14 @@
       "upload": "Enviar logo (PNG ou JPG, até 2 MB)",
       "uploading": "Enviando…",
       "uploaded": "Logo enviado e aprovado em seu nome. O app passa a mostrar este.",
-      "uploadHint": "Para parceiro sem conta no portal. O logo entra aprovado, com seu nome na auditoria."
+      "uploadHint": "Para parceiro sem conta no portal. O logo entra aprovado, com seu nome na auditoria.",
+      "preview": "Prévia no app",
+      "previewBadge": "Selo",
+      "previewButton": "Botão do guia",
+      "previewGuide": "Iniciar Guia",
+      "previewWith": "com {name}",
+      "previewBy": "by Tuggi",
+      "previewNeutral": "Sem cor, ou com a cor recusada, o app mostra o neutro."
     },
     "errors": {
       "invalid_body": "Pedido inválido. Recarregue a página e tente de novo.",
@@ -8631,7 +8639,9 @@
       "own_poi": "Este é o ponto do próprio parceiro, que já está na página dele. Ligue a outro ponto ou recuse.",
       "logo_missing": "Escolha o arquivo do logo.",
       "logo_invalid_type": "O arquivo não é um PNG nem um JPG válido. Envie o logo em PNG ou JPG.",
-      "logo_too_large": "O arquivo passa de 2 MB. Reduza e envie de novo."
+      "logo_too_large": "O arquivo passa de 2 MB. Reduza e envie de novo.",
+      "invalid_color": "Use uma cor no formato #RRGGBB.",
+      "color_unavailable": "A cor ainda não está disponível no banco. Tente de novo mais tarde."
     },
     "suggestions": {
       "queueTitle": "Sugestões de local",
@@ -8684,6 +8694,21 @@
       "unit": "{days, plural, one {# dia} other {# dias}}",
       "saved": "Dias de presente salvos.",
       "cleared": "Presente removido."
+    },
+    "color": {
+      "title": "Cor",
+      "label": "Cor da marca",
+      "hex": "Código da cor (#RRGGBB)",
+      "pick": "Escolher a cor",
+      "save": "Salvar cor",
+      "clear": "Apagar cor",
+      "saved": "Cor salva. A prévia mostra como fica.",
+      "cleared": "Cor apagada.",
+      "hint": "Aparece no selo e no botão do guia. O app só mostra a cor com a chave Cor do parceiro ligada.",
+      "refusal": {
+        "contrast": "Esta cor não dá leitura nem com texto branco nem com texto escuro, então o app usa o neutro.",
+        "too_close_to_tuggi": "Esta cor fica parecida demais com as cores da Tuggi, então o app usa o neutro."
+      }
     }
   },
   "PartnerMessages": {

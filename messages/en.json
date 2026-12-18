@@ -6447,7 +6447,8 @@
       "reasonLabel": "Reason (the partner reads it in the portal)",
       "reasonPlaceholder": "E.g. the logo is cut at the edges. Send the whole version, with a transparent background.",
       "done_approved": "Logo approved. The app now shows this one.",
-      "done_rejected": "Logo refused. The partner sees the reason in the portal."
+      "done_rejected": "Logo refused. The partner sees the reason in the portal.",
+      "checker": "Logo on a checkered background, to see the transparency"
     },
     "term": {
       "label": "Brand term in the app",
@@ -6508,7 +6509,14 @@
       "upload": "Upload logo (PNG or JPG, up to 2 MB)",
       "uploading": "Uploading…",
       "uploaded": "Logo uploaded and approved on the partner's behalf. The app now shows this one.",
-      "uploadHint": "For partners with no portal account. The logo goes in approved, with your name in the audit log."
+      "uploadHint": "For partners with no portal account. The logo goes in approved, with your name in the audit log.",
+      "preview": "Preview in the app",
+      "previewBadge": "Badge",
+      "previewButton": "Guide button",
+      "previewGuide": "Start Guide",
+      "previewWith": "with {name}",
+      "previewBy": "by Tuggi",
+      "previewNeutral": "With no color, or a refused one, the app shows the neutral."
     },
     "errors": {
       "invalid_body": "Invalid request. Reload the page and try again.",
@@ -6537,7 +6545,9 @@
       "own_poi": "This is the partner's own point, already on their page. Link to another point or refuse.",
       "logo_missing": "Choose the logo file.",
       "logo_invalid_type": "The file is not a valid PNG or JPG. Send the logo as a PNG or JPG.",
-      "logo_too_large": "The file is over 2 MB. Shrink it and send again."
+      "logo_too_large": "The file is over 2 MB. Shrink it and send again.",
+      "invalid_color": "Use a color in the #RRGGBB format.",
+      "color_unavailable": "The color is not available in the database yet. Try again later."
     },
     "suggestions": {
       "queueTitle": "Place suggestions",
@@ -6590,6 +6600,21 @@
       "unit": "{days, plural, one {# day} other {# days}}",
       "saved": "Gift days saved.",
       "cleared": "Gift removed."
+    },
+    "color": {
+      "title": "Color",
+      "label": "Brand color",
+      "hex": "Color code (#RRGGBB)",
+      "pick": "Pick the color",
+      "save": "Save color",
+      "clear": "Clear color",
+      "saved": "Color saved. The preview shows how it looks.",
+      "cleared": "Color cleared.",
+      "hint": "Shows on the badge and the guide button. The app only shows it with the Partner color switch on.",
+      "refusal": {
+        "contrast": "This color is not readable with white or dark text, so the app uses the neutral.",
+        "too_close_to_tuggi": "This color is too close to the Tuggi colors, so the app uses the neutral."
+      }
     }
   },
   "PartnerMessages": {

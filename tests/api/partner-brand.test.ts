@@ -158,6 +158,7 @@ let packagesRoute: any
 let brandRoute: any
 let logoRoute: any
 let giftRoute: any
+let colorRoute: any
 let lib: any
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
@@ -182,6 +183,7 @@ before(async () => {
   brandRoute = await import('@/app/api/admin/clients/[clientId]/brand/route')
   logoRoute = await import('@/app/api/admin/clients/[clientId]/brand/logo/route')
   giftRoute = await import('@/app/api/admin/clients/[clientId]/brand/gift-days/route')
+  colorRoute = await import('@/app/api/admin/clients/[clientId]/brand/color/route')
   lib = await import('@/lib/partner-brand/brand')
 })
 
@@ -228,6 +230,7 @@ test('#1257: without a CMS admin session every partner brand door refuses, and n
     await brandRoute.PATCH(json('PATCH', PILOT), clientCtx),
     await logoRoute.POST(upload(PNG), clientCtx),
     await giftRoute.PATCH(json('PATCH', { gift_days: 3 }), clientCtx),
+    await colorRoute.PATCH(json('PATCH', { color: '#112233' }), clientCtx),
   ]
   for (const r of ['editor', 'viewer', 'client']) {
     role = r
@@ -546,4 +549,71 @@ test('#1620 BR-B2B-071 item 1: gift days are one of the packages of the database
 test('#1620: the brand read also carries the packages of the database for the select', async () => {
   const res = await brandRoute.GET(json('GET'), clientCtx)
   assert.deepEqual((await res.json()).packages, [{ days: 1, price_cents: null, price_currency: null }])
+})
+
+// ─── Brand color (#1620) ─────────────────────────────────────────────────────────────────────
+
+const COLOR_OK = { brand_color: '#112233', brand_ink: '#FFFFFF', brand_color_refusal: null }
+const colorRpc = () => ops.filter((o) => o.rpc === 'cms_set_partner_brand_color')
+
+test('#1620 BR-B2B-070 item 2 DS-MARCA-002: the color goes by the function with the session user as actor, and the route does not audit twice', async () => {
+  respond = (op) => (op.rpc === 'cms_set_partner_brand_color' ? { data: [COLOR_OK] } : defaultAnswer(op))
+  const res = await colorRoute.PATCH(json('PATCH', { color: '#112233', p_actor: 'someone-else' }), clientCtx)
+  assert.equal(res.status, 200)
+  assert.deepEqual(await res.json(), COLOR_OK)
+  assert.deepEqual(colorRpc().map((o) => [o.schema, o.payload]), [['partner', { p_client_id: CLIENT_ID, p_color: '#112233', p_actor: SESSION_UID }]])
+  assert.equal(ops.some((o) => o.table === 'audit_logs'), false)
+
+  ops = []
+  const cleared = await colorRoute.PATCH(json('PATCH', { color: null }), clientCtx)
+  assert.equal(cleared.status, 200)
+  assert.deepEqual((colorRpc()[0].payload as { p_color: unknown }).p_color, null)
+})
+
+test('#1620 DS-MARCA-002: a refused color comes back 200 with the reason, and the ink is the database\'s', async () => {
+  respond = (op) =>
+    op.rpc === 'cms_set_partner_brand_color' ? { data: [{ brand_color: '#777777', brand_ink: null, brand_color_refusal: 'contrast' }] } : defaultAnswer(op)
+  const res = await colorRoute.PATCH(json('PATCH', { color: '#777777' }), clientCtx)
+  assert.equal(res.status, 200)
+  assert.deepEqual(await res.json(), { brand_color: '#777777', brand_ink: null, brand_color_refusal: 'contrast' })
+})
+
+test('#1620: a bad color never reaches the database (422), TGP22 from the function is 422, an unknown client is 404', async () => {
+  for (const body of [{ color: 'red' }, { color: '#12345' }, { color: '#GG0000' }, { color: 5 }]) {
+    const res = await colorRoute.PATCH(json('PATCH', body), clientCtx)
+    assert.equal(res.status, 422, JSON.stringify(body))
+    assert.deepEqual((await res.json()).error, { code: 'invalid_color' })
+  }
+  assert.equal((await colorRoute.PATCH(json('PATCH', {}), clientCtx)).status, 400)
+  assert.equal(colorRpc().length, 0)
+
+  respond = (op) => (op.rpc ? { error: { code: 'TGP22', message: 'x' } } : defaultAnswer(op))
+  assert.equal((await colorRoute.PATCH(json('PATCH', { color: '#112233' }), clientCtx)).status, 422)
+  respond = (op) => (op.rpc ? { error: { code: '22023', message: 'x', details: 'client' } as never } : defaultAnswer(op))
+  assert.equal((await colorRoute.PATCH(json('PATCH', { color: '#112233' }), clientCtx)).status, 404)
+  respond = (op) => (op.rpc ? { error: { code: '42501', message: 'x' } } : defaultAnswer(op))
+  assert.equal((await colorRoute.PATCH(json('PATCH', { color: '#112233' }), clientCtx)).status, 500)
+})
+
+test('#1620: while the function is not in the database the door answers 503 color_unavailable', async () => {
+  for (const code of ['42883', 'PGRST202']) {
+    respond = (op) => (op.rpc ? { error: { code, message: 'missing' } } : defaultAnswer(op))
+    const res = await colorRoute.PATCH(json('PATCH', { color: '#112233' }), clientCtx)
+    assert.equal(res.status, 503, code)
+    assert.deepEqual((await res.json()).error, { code: 'color_unavailable' })
+  }
+})
+
+test('#1620: the brand read carries the color, the ink and the refusal; the new errors have a sentence in pt, en and es', async () => {
+  respond = (op) =>
+    op.table === 'partner_brands' && op.op === 'select'
+      ? { data: { client_id: CLIENT_ID, logo_path: null, approved_logo_path: null, brand_color: '#112233', brand_ink: '#FFFFFF', brand_color_refusal: null } }
+      : defaultAnswer(op)
+  const { brand } = await (await brandRoute.GET(json('GET'), clientCtx)).json()
+  assert.equal(brand.brand_color, '#112233')
+  assert.equal(brand.brand_ink, '#FFFFFF')
+  for (const l of ['pt', 'en', 'es']) {
+    for (const k of ['invalid_color', 'color_unavailable']) assert.ok(messages[l].PartnerBrand.errors[k], `${l} ${k}`)
+    for (const k of ['contrast', 'too_close_to_tuggi']) assert.ok(messages[l].PartnerBrand.color.refusal[k], `${l} ${k}`)
+  }
 })

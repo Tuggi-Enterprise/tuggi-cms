@@ -6430,7 +6430,8 @@
       "reasonLabel": "Motivo (el socio lo lee en el portal)",
       "reasonPlaceholder": "Ej.: el logo está cortado en los bordes. Envía la versión entera, con fondo transparente.",
       "done_approved": "Logo aprobado. La app pasa a mostrar este.",
-      "done_rejected": "Logo rechazado. El socio ve el motivo en el portal."
+      "done_rejected": "Logo rechazado. El socio ve el motivo en el portal.",
+      "checker": "Logo sobre fondo de cuadros, para ver la transparencia"
     },
     "term": {
       "label": "Plazo de la marca en la app",
@@ -6491,7 +6492,14 @@
       "upload": "Subir logo (PNG o JPG, hasta 2 MB)",
       "uploading": "Subiendo…",
       "uploaded": "Logo subido y aprobado en nombre del socio. La app pasa a mostrar este.",
-      "uploadHint": "Para socios sin cuenta en el portal. El logo entra aprobado, con tu nombre en la auditoría."
+      "uploadHint": "Para socios sin cuenta en el portal. El logo entra aprobado, con tu nombre en la auditoría.",
+      "preview": "Vista previa en la app",
+      "previewBadge": "Sello",
+      "previewButton": "Botón de la guía",
+      "previewGuide": "Iniciar Guía",
+      "previewWith": "con {name}",
+      "previewBy": "by Tuggi",
+      "previewNeutral": "Sin color, o con el color rechazado, la app muestra el neutro."
     },
     "errors": {
       "invalid_body": "Pedido inválido. Recarga la página e inténtalo de nuevo.",
@@ -6520,7 +6528,9 @@
       "own_poi": "Este es el punto del propio socio, que ya está en su página. Vincula otro punto o rechaza la sugerencia.",
       "logo_missing": "Elige el archivo del logo.",
       "logo_invalid_type": "El archivo no es un PNG ni un JPG válido. Sube el logo en PNG o JPG.",
-      "logo_too_large": "El archivo pasa de 2 MB. Redúcelo y vuelve a subirlo."
+      "logo_too_large": "El archivo pasa de 2 MB. Redúcelo y vuelve a subirlo.",
+      "invalid_color": "Usa un color con el formato #RRGGBB.",
+      "color_unavailable": "El color aún no está disponible en la base. Inténtalo más tarde."
     },
     "suggestions": {
       "queueTitle": "Sugerencias de lugar",
@@ -6573,6 +6583,21 @@
       "unit": "{days, plural, one {# día} other {# días}}",
       "saved": "Días de regalo guardados.",
       "cleared": "Regalo quitado."
+    },
+    "color": {
+      "title": "Color",
+      "label": "Color de la marca",
+      "hex": "Código del color (#RRGGBB)",
+      "pick": "Elegir el color",
+      "save": "Guardar color",
+      "clear": "Borrar color",
+      "saved": "Color guardado. La vista previa muestra cómo queda.",
+      "cleared": "Color borrado.",
+      "hint": "Aparece en el sello y en el botón de la guía. La app solo lo muestra con la clave Color del socio activada.",
+      "refusal": {
+        "contrast": "Este color no se lee ni con texto blanco ni con texto oscuro, así que la app usa el neutro.",
+        "too_close_to_tuggi": "Este color se parece demasiado a los colores de Tuggi, así que la app usa el neutro."
+      }
     }
   },
   "PartnerMessages": {

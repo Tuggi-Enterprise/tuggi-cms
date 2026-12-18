@@ -90,6 +90,8 @@ export type PartnerBrandErrorCode =
   | 'logo_missing'
   | 'logo_invalid_type'
   | 'logo_too_large'
+  | 'invalid_color'
+  | 'color_unavailable'
 
 export interface PartnerBrandError {
   code: PartnerBrandErrorCode
@@ -123,6 +125,8 @@ export const PARTNER_BRAND_ERROR_CODES: readonly PartnerBrandErrorCode[] = [
   'logo_missing',
   'logo_invalid_type',
   'logo_too_large',
+  'invalid_color',
+  'color_unavailable',
 ]
 
 export function partnerBrandErrorStatus(error: PartnerBrandError): number {
@@ -139,9 +143,13 @@ export function partnerBrandErrorStatus(error: PartnerBrandError): number {
     case 'suggestion_not_pending':
     case 'own_poi':
       return 409
+    case 'invalid_color':
+      return 422
     case 'read_failed':
     case 'write_failed':
       return 500
+    case 'color_unavailable':
+      return 503
     default:
       return 400
   }
@@ -341,7 +349,13 @@ export interface ClientBrand {
   pilot_starts_at: string | null
   pilot_ends_at: string | null
   gift_days: number | null
+  /** #1620: the color the curator set, the ink the database paired with it, and why it refused. */
+  brand_color: string | null
+  brand_ink: string | null
+  brand_color_refusal: BrandColorRefusal | null
 }
+
+export type BrandColorRefusal = 'contrast' | 'too_close_to_tuggi'
 
 export interface PartnerSwitch {
   key: PartnerSwitchKey
@@ -370,4 +384,17 @@ export function pickPartnerSwitches(rows: unknown): PartnerSwitch[] {
     if (!row || typeof row.is_on !== 'boolean') return []
     return [{ key, is_on: row.is_on, updated_at: typeof row.updated_at === 'string' ? row.updated_at : null }]
   })
+}
+
+// ─── Brand color (#1620) ─────────────────────────────────────────────────────────────────────
+
+const COLOR_FORMAT = /^#[0-9a-fA-F]{6}$/
+
+/** `{ color: '#RRGGBB' | null }`; `null` clears. The database normalises the case and pairs the ink. */
+export function parseBrandColor(body: unknown): Parse<{ color: string | null }> {
+  if (!body || typeof body !== 'object' || !('color' in body)) return refuse('invalid_body')
+  const color = (body as { color: unknown }).color
+  if (color === null) return { ok: true, value: { color: null } }
+  if (typeof color !== 'string' || !COLOR_FORMAT.test(color)) return refuse('invalid_color')
+  return { ok: true, value: { color } }
 }
