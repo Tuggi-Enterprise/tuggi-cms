@@ -3672,7 +3672,7 @@
           "places": "Places",
           "events": "Events",
           "misc": "Misc",
-          "publicity": "Advertising"
+          "ads": "Advertising"
         },
         "destination": {
           "already_poi": "Already a Tuggi point",

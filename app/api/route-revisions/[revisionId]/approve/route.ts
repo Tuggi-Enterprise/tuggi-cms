@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { withAuth } from '@/lib/auth-middleware'
 import { isUuid } from '@/lib/routes/route-revisions'
 import { approveRevision } from '@/lib/services/route-revision-service'
+import { eventsWithoutDecision, readRouteEvents } from '@/lib/services/revision-review-service'
 import { approveTipsRevision, parseDecisions } from '@/lib/services/tips-service'
 
 export const dynamic = 'force-dynamic'
@@ -26,6 +27,11 @@ export const POST = withAuth<Params>({ roles: ['admin'] }, async (req, ctx, auth
   const body = (await req.json().catch(() => ({}))) as { decisions?: unknown } | null
   const decisions = parseDecisions(body?.decisions)
   if (!decisions) return NextResponse.json({ error: 'invalid_decisions' }, { status: 400 })
+  // BR-EVENTO-010 item 2.d: the screen does not reach here with an event unchecked, and a direct call does not either.
+  // A failed read is never "no events" (503, as in the read of the version).
+  const read = await readRouteEvents(auth.supabase, revisionId)
+  if (!read.ok) return NextResponse.json({ error: 'events_unavailable' }, { status: 503 })
+  if (eventsWithoutDecision(read.data.events, decisions).length > 0) return NextResponse.json({ error: 'event_decision_missing' }, { status: 409 })
   if (decisions.length > 0) {
     const tips = await approveTipsRevision(auth.supabase, revisionId, decisions, session?.access_token ?? null)
     if (!tips.ok) return NextResponse.json({ error: tips.error }, { status: tips.status })

@@ -7,7 +7,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   approveTipsRevision,
-  classifyTipsError,
   createTuggiOffer,
   decideOfferVersion,
   listOfferQueue,
@@ -17,6 +16,7 @@ import {
   parseNewOffer,
   validUntilInstant,
 } from '../../lib/services/tips-service'
+import { classifyReviewError } from '../../lib/services/revision-review-service'
 import { packageState } from '../../lib/tips/tips-mapper'
 import { destinationOf, type NewTuggiOffer } from '../../lib/tips/tips'
 
@@ -207,12 +207,12 @@ test('BR-B2B-079 items 2.c, 4.b and 8, BR-B2B-080 item 2 (#1612): an offer of th
 })
 
 test('portal-roteiros.md 17 (#1612): the codes of the database become the answer the screen reads', () => {
-  assert.equal(classifyTipsError({ code: '42501' }).status, 403)
-  assert.equal(classifyTipsError({ code: 'TGW18' }).error, 'already_decided')
-  assert.deepEqual(classifyTipsError({ code: 'TGK04', details: 'instruction' }), { ok: false, status: 400, error: 'invalid', field: 'instruction' })
-  assert.equal(classifyTipsError({ code: 'TGK06' }).error, 'state_refused')
-  assert.equal(classifyTipsError({ code: 'PGRST202' }).error, 'not_available', 'the migration is not applied')
-  assert.equal(classifyTipsError({ code: 'XX000' }).status, 500)
+  assert.equal(classifyReviewError({ code: '42501' }).status, 403)
+  assert.equal(classifyReviewError({ code: 'TGW18' }).error, 'already_decided')
+  assert.deepEqual(classifyReviewError({ code: 'TGK04', details: 'instruction' }), { ok: false, status: 400, error: 'invalid', field: 'instruction' })
+  assert.equal(classifyReviewError({ code: 'TGK06' }).error, 'state_refused')
+  assert.equal(classifyReviewError({ code: 'PGRST202' }).error, 'not_available', 'the migration is not applied')
+  assert.equal(classifyReviewError({ code: 'XX000' }).status, 500)
 })
 
 test('BR-ROTA-006 items 5 and 6, BR-ROTA-014 item 8 (#1612): the list of packs counts the tips and the offers of the version that counts, and links the page only when it is on the air', async () => {

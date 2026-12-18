@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { withAuth } from '@/lib/auth-middleware'
 import { isUuid } from '@/lib/routes/route-revisions'
 import { getRevisionDetail } from '@/lib/services/route-revision-service'
-import { readRouteEvents } from '@/lib/services/tips-service'
+import { readRouteEvents } from '@/lib/services/revision-review-service'
 
 export const dynamic = 'force-dynamic'
 

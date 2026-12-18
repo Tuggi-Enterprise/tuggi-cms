@@ -3,15 +3,15 @@
  * they are not the contract of the database (W3, #1610), and no name here is a column or a function. The data layer
  * (`tips-gateway.ts`) is the one place that will turn the contract into these.
  *
- * BR-ROTA-014 item 6: the category is derived from the anchor and never chosen; Publicity wins over the others.
- * BR-ROTA-014 item 7: 50 items per package, offers alone included.
+ * BR-ROTA-014 item 6: the category is derived by the database (`core.tip_category`) and never chosen or recomputed here.
+ * BR-ROTA-014 item 7: the cap of items is the database's (`core.tips_pack_max_items()`); the CMS has no copy of it.
  */
 
 /** BR-ROTA-015 item 1: the four anchors of a tip. */
 export type TipAnchor = 'catalog_point' | 'event' | 'new_place' | 'city'
 
-/** BR-ROTA-014 item 6: closed list. */
-export type TipCategory = 'places' | 'events' | 'misc' | 'publicity'
+/** BR-ROTA-014 item 6: closed list, as `core.get_tips_revision_v1` says it per item (`ads` is the Publicity). */
+export type TipCategory = 'ads' | 'places' | 'events' | 'misc'
 
 /** What the approval does with a tip (spec 1609 decision 19). */
 export type TipDestination =
@@ -86,6 +86,8 @@ export interface ReviewTip {
   /** What the approval does with it, as the database says; absent in a fixture, then derived from the anchor. */
   outcome?: TipOutcome
   anchor: TipAnchor
+  /** The category of the item, read from the database (BR-ROTA-014 item 6); never derived in the CMS. */
+  category: TipCategory
   /** The place, the event or the title of a city tip; null for an offer alone. */
   name: string | null
   text: string
@@ -157,22 +159,6 @@ export interface OfferQueueItem {
   isEdit: boolean
 }
 
-/** BR-ROTA-014 item 7. */
-export const PACKAGE_MAX_ITEMS = 50
-
-/** BR-ROTA-014 item 6: derived from the anchor; the offer wins ("a dica de um lugar com oferta é Publicidade"). */
-export function categoryOf(tip: Pick<ReviewTip, 'anchor' | 'offer'>): TipCategory {
-  if (tip.offer) return 'publicity'
-  if (tip.anchor === 'event') return 'events'
-  if (tip.anchor === 'city') return 'misc'
-  return 'places'
-}
-
-/** An offer alone in the package has no anchor of its own: it is a city anchor without a name. */
-export function isOfferAlone(tip: Pick<ReviewTip, 'anchor' | 'name' | 'offer'>): boolean {
-  return tip.offer !== null && tip.anchor === 'city' && tip.name === null
-}
-
 /** What approving does with this tip, in one word (BR-ROTA-015 item 3, BR-EVENTO-010 item 5, BR-ROTA-015 item 5.b). */
 const DESTINATION_OF_OUTCOME: Record<TipOutcome, TipDestination> = {
   already_poi: 'already_poi', becomes_poi: 'becomes_poi', stays_marked: 'stays_marked', becomes_event: 'event_new',
@@ -181,7 +167,8 @@ const DESTINATION_OF_OUTCOME: Record<TipOutcome, TipDestination> = {
 
 export function destinationOf(tip: ReviewTip): TipDestination {
   if (tip.outcome) return DESTINATION_OF_OUTCOME[tip.outcome]
-  if (isOfferAlone(tip)) return 'offer_alone'
+  // fixture without outcome: an offer alone is a city anchor without a name
+  if (tip.offer !== null && tip.anchor === 'city' && tip.name === null) return 'offer_alone'
   if (tip.anchor === 'event') return 'event_new'
   if (tip.anchor === 'city') return 'city_tip'
   if (tip.anchor === 'catalog_point' || tip.alreadyPoi) return 'already_poi'
@@ -239,11 +226,6 @@ export function eventEndProblem(e: Pick<CreatorEvent, 'startsAt' | 'endsAt'>, no
   const end = Date.parse(e.endsAt)
   if (!(end > start)) return 'before_start'
   return end < now.getTime() ? 'past' : null
-}
-
-/** BR-ROTA-014 item 7: the 50 count the offers alone. */
-export function isOverCap(tips: ReviewTip[]): boolean {
-  return tips.length > PACKAGE_MAX_ITEMS
 }
 
 /** The "Tuggi offer" cannot promise what BR-B2B-079 item 7 forbids first among all: hours, pass, subscription or access. */

@@ -68,7 +68,7 @@ import { PromoteForm, type PromoteValues } from './PromoteForm'
 import { RevisionMap } from './RevisionMap'
 import { PlaceDetailsList, RouteGoodFor } from './PlaceDetails'
 import { categoryLabel } from '@/lib/shared/poi-taxonomy'
-import { EventBox } from '@/components/admin/tips/TipsReview'
+import { EventBox } from '@/components/admin/review/EventBox'
 import type { EventChoice } from '@/lib/tips/tips-gateway'
 import { canApprovePackage, DEFAULT_EVENT_DECISION, type EventDecision } from '@/lib/tips/tips'
 

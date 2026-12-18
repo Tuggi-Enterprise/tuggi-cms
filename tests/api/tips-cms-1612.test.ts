@@ -11,10 +11,8 @@ import {
   tuggiOfferProblem,
   type NewTuggiOffer,
   canApprovePackage,
-  categoryOf,
   destinationOf,
   eventEndProblem,
-  isOfferAlone,
   offerPromisesAccess,
   whatsappHref,
   type CreatorEvent,
@@ -22,7 +20,7 @@ import {
 } from '../../lib/tips/tips'
 
 const tip = (over: Partial<ReviewTip>): ReviewTip => ({
-  id: 't', anchor: 'new_place', name: 'Praia', text: 'x', photoUrls: [], alreadyPoi: false, event: null, offer: null, photoFlagged: false, ...over,
+  id: 't', anchor: 'new_place', category: 'places', name: 'Praia', text: 'x', photoUrls: [], alreadyPoi: false, event: null, offer: null, photoFlagged: false, ...over,
 })
 const event: CreatorEvent = {
   name: 'Festival de Verão', photoUrl: null, startsAt: '2027-01-14T20:00:00-03:00', endsAt: '2027-01-16T23:00:00-03:00', isFree: false,
@@ -31,15 +29,6 @@ const event: CreatorEvent = {
 }
 const offer = { title: '10% no passeio', seal: 'paid_partnership' as const, owner: '@ana', contact: { code: null, link: null, phone: null, whatsapp: null } }
 
-test('BR-ROTA-014 item 6 (#1612): the category comes from the anchor, and the offer wins over the others', () => {
-  assert.equal(categoryOf(tip({ anchor: 'catalog_point' })), 'places')
-  assert.equal(categoryOf(tip({ anchor: 'new_place' })), 'places')
-  assert.equal(categoryOf(tip({ anchor: 'event', event })), 'events')
-  assert.equal(categoryOf(tip({ anchor: 'city', name: 'Internet' })), 'misc')
-  assert.equal(categoryOf(tip({ anchor: 'catalog_point', offer })), 'publicity')
-  assert.equal(categoryOf(tip({ anchor: 'event', event, offer })), 'publicity')
-})
-
 test('BR-ROTA-015 items 3 and 5.b, BR-EVENTO-010 item 5 (#1612): what the approval does with each tip', () => {
   assert.equal(destinationOf(tip({ anchor: 'new_place' })), 'becomes_poi')
   assert.equal(destinationOf(tip({ anchor: 'new_place', offer })), 'stays_marked', 'a new place of a tip with offer is not born a POI')
@@ -47,7 +36,6 @@ test('BR-ROTA-015 items 3 and 5.b, BR-EVENTO-010 item 5 (#1612): what the approv
   assert.equal(destinationOf(tip({ anchor: 'event', event })), 'event_new')
   assert.equal(destinationOf(tip({ anchor: 'city', name: 'Internet' })), 'city_tip')
   const alone = tip({ anchor: 'city', name: null, text: '', offer })
-  assert.ok(isOfferAlone(alone))
   assert.equal(destinationOf(alone), 'offer_alone')
 })
 

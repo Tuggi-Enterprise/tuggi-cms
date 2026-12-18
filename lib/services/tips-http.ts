@@ -3,7 +3,7 @@
  * service on failure. One place, so the client gateway reads one shape.
  */
 import { NextResponse } from 'next/server'
-import type { Result } from '@/lib/services/tips-service'
+import type { Result } from '@/lib/services/revision-review-service'
 
 export function answer<T>(result: Result<T>, shape: (data: T) => Record<string, unknown> = (d) => ({ data: d })) {
   if (!result.ok) return NextResponse.json({ error: result.error, ...(result.field ? { field: result.field } : {}) }, { status: result.status })

@@ -14,6 +14,7 @@ import {
   type RedeemWay,
   type ReviewTip,
   type TipAnchor,
+  type TipCategory,
   type TipOffer,
   type TipOutcome,
   type TipsPackageRow,
@@ -33,6 +34,8 @@ const WAYS: readonly RedeemWay[] = ['spoken_code', 'link', 'call', 'whatsapp']
 const OUTCOMES: readonly TipOutcome[] = [
   'already_poi', 'becomes_poi', 'stays_marked', 'becomes_event', 'updates_event', 'no_event', 'city_tip', 'offer_alone',
 ]
+
+const CATEGORIES: readonly TipCategory[] = ['ads', 'places', 'events', 'misc']
 
 const sealOf = (v: unknown): OfferSeal => (SEALS.includes(v as OfferSeal) ? (v as OfferSeal) : 'paid_partnership')
 
@@ -112,6 +115,8 @@ export function toReviewTip(item: Doc, urls: ReadonlyMap<string, string>, revisi
     id: String(item.ref ?? ''),
     outcome,
     anchor: anchorOf(kind),
+    // BR-ROTA-014 item 6: the database derives it (`core.tip_category`); an answer out of the list is the neutral one, never a guess
+    category: CATEGORIES.includes(item.category as TipCategory) ? (item.category as TipCategory) : 'misc',
     name,
     text: text(item.description) ?? '',
     photoUrls,

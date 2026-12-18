@@ -242,6 +242,7 @@ function client(kind: Call['client']) {
       from: (table: string) => query(kind, table),
       rpc: async (fn: string, args: Record<string, unknown>) => {
         scenario.calls.push({ client: kind, target: fn, op: 'rpc', args })
+        if (fn === 'get_tips_revision_v1') return { data: { revision_id: args.p_revision_id, route_kind: 'route', author_valid_until: null, items: [] }, error: null }
         if (fn === 'approve_route_revision') return scenario.approve
         if (fn === 'reject_route_revision') return scenario.reject
         if (fn === 'promote_annotation_to_poi') return { data: [{ attraction_id: 'poi-1', created: true }], error: null }
@@ -324,7 +325,8 @@ test('BR-ROTA-006 item 3: a refusal with a reason calls reject_route_revision wi
 test('BR-ROTA-006 item 3: approving calls only approve_route_revision, never upsert_custom_route', async () => {
   const res = await approve.POST(request(), ctx)
   assert.equal(res.status, 200)
-  assert.deepEqual(rpcCalls(), ['approve_route_revision'])
+  // BR-EVENTO-010 item 2.d (#1623): the only read before it is the one that looks for event stops without a decision
+  assert.deepEqual(rpcCalls(), ['get_tips_revision_v1', 'approve_route_revision'])
   const call = scenario.calls.find((c) => c.target === 'approve_route_revision')!
   assert.deepEqual(call.args, { p_revision_id: REVISION_ID })
   assert.equal(call.client, 'operator', 'is_caller_platform_admin reads the curator JWT')
@@ -384,7 +386,7 @@ test('BR-ROTA-006 item 3 (#1120): a failed push does not undo the decision and d
     const approved = await approve.POST(request(), ctx)
     assert.equal(approved.status, 200, JSON.stringify(push))
     assert.deepEqual(await approved.json(), baselineApprove)
-    assert.ok(!scenario.calls.some((c) => c.op === 'rpc' && c.target !== 'approve_route_revision'), 'nothing reverts the approval')
+    assert.ok(!scenario.calls.some((c) => c.op === 'rpc' && c.target !== 'approve_route_revision' && c.target !== 'get_tips_revision_v1'), 'nothing reverts the approval')
     scenario = fresh()
     scenario.push = push
     const rejected = await reject.POST(request({ reason: 'Ajuste.' }), ctx)

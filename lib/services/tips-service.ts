@@ -19,6 +19,15 @@ import {
   isUuid,
   photoContentType,
 } from '@/lib/routes/route-revisions'
+import {
+  classifyReviewError,
+  fail,
+  itemsOf,
+  readRevisionDoc,
+  signPhotos,
+  type Fail,
+  type Result,
+} from '@/lib/services/revision-review-service'
 import { approveRevision, rejectRevision, type ApprovalOutcome } from '@/lib/services/route-revision-service'
 import {
   isDoc,
@@ -47,55 +56,6 @@ import {
 
 type Db = SupabaseClient
 
-export type TipsServiceError =
-  | 'not_admin' | 'not_found' | 'already_decided' | 'invalid' | 'state_refused' | 'not_available' | 'failed'
-export type Fail = { ok: false; status: number; error: TipsServiceError; field?: string }
-export type Result<T> = { ok: true; data: T } | Fail
-
-type PgError = { code?: string; details?: string | null } | null | undefined
-
-/** The codes of the contract (42501, TGW08, TGW18, TGK03 to TGK06, 22023) to an HTTP answer. */
-export function classifyTipsError(error: PgError): Fail {
-  const code = error?.code
-  const detail = typeof error?.details === 'string' ? error.details.replace(/^.*?:\s*/, '') : undefined
-  switch (code) {
-    case '42501': return { ok: false, status: 403, error: 'not_admin' }
-    case 'TGW08':
-    case 'TGK03': return { ok: false, status: 404, error: 'not_found' }
-    case 'TGW18': return { ok: false, status: 409, error: 'already_decided' }
-    case 'TGK04':
-    case 'TGK05':
-    case '22023': return { ok: false, status: 400, error: 'invalid', field: detail }
-    case 'TGK06': return { ok: false, status: 409, error: 'state_refused' }
-    case 'PGRST202': case '42883': case '42703': case 'PGRST205': case '42P01': return { ok: false, status: 503, error: 'not_available' }
-    default: return { ok: false, status: 500, error: 'failed' }
-  }
-}
-
-const fail = (error: PgError, tag: string): Fail => {
-  console.error(`[tips] ${tag} refused:`, error?.code)
-  return classifyTipsError(error)
-}
-
-/** Signs the diary photos of the versions for the review screen. A failed signature leaves the tip without the photo. */
-async function signPhotos(db: Db, keys: string[]): Promise<Map<string, string>> {
-  const urls = new Map<string, string>()
-  if (keys.length === 0) return urls
-  const signed = await db.storage.from(DIARY_PHOTO_BUCKET).createSignedUrls(keys, REVIEW_PHOTO_URL_TTL_S)
-  if (signed.error) console.error('[tips] sign failed')
-  for (const s of signed.data ?? []) if (s.path && s.signedUrl) urls.set(s.path, s.signedUrl)
-  return urls
-}
-
-// ── the queue and the review ──────────────────────────────────────────────────────────────────
-
-async function readRevisionDoc(db: Db, revisionId: string): Promise<Result<Record<string, unknown>>> {
-  const { data, error } = await db.schema('core').rpc('get_tips_revision_v1', { p_revision_id: revisionId })
-  if (error) return fail(error, 'revision read')
-  if (!isDoc(data)) return { ok: false, status: 404, error: 'not_found' }
-  return { ok: true, data }
-}
-
 /** `core.list_pending_tips_revisions` and, per version, `core.get_tips_revision_v1`: the outcome of each item and the offers with their contact. */
 export async function listTipsQueue(db: Db): Promise<Result<TipsQueueItem[]>> {
   const { data, error } = await db.schema('core').rpc('list_pending_tips_revisions')
@@ -109,33 +69,6 @@ export async function listTipsQueue(db: Db): Promise<Result<TipsQueueItem[]>> {
   return { ok: true, data: rows.map((r, i) => toQueueItem(r, revisions[i], urls)) }
 }
 
-export interface RouteEventsReview {
-  /** The event stops of the version, as the curator reads an event tip (BR-ROTA-006 item 2.i, BR-EVENTO-010 items 2.d and 4.a). */
-  events: ReviewTip[]
-  /** The end the author asked for, or `null` (BR-ROTA-004 item 3.b). */
-  authorValidUntil: string | null
-}
-
-/**
- * BR-ROTA-006 item 2.i: the event stops of a route version, from the same `core.get_tips_revision_v1` that serves the
- * packages. A version without event stops answers an empty list, and so does a database without the function
- * (`PGRST202`, before the migration of #1623). Any other failure is a failure, never "no events": the curator would
- * approve a version whose event stops he did not see, and the route would lose the extension of its end (BR-ROTA-004
- * item 3.b). The end the author asked for is read before the filter, so it shows on a route without events too.
- */
-export async function readRouteEvents(db: Db, revisionId: string): Promise<Result<RouteEventsReview>> {
-  const { data, error } = await db.schema('core').rpc('get_tips_revision_v1', { p_revision_id: revisionId })
-  if (error?.code === 'PGRST202') return { ok: true, data: { events: [], authorValidUntil: null } }
-  if (error) return fail(error, 'revision read')
-  if (!isDoc(data)) return { ok: false, status: 404, error: 'not_found' }
-  const until = data.author_valid_until
-  const authorValidUntil = typeof until === 'string' ? until : null
-  const items = itemsOf(data).filter((i) => i.kind === 'event')
-  if (items.length === 0) return { ok: true, data: { events: [], authorValidUntil } }
-  const urls = await signPhotos(db, photoKeysOf(items))
-  return { ok: true, data: { events: items.map((i) => toReviewTip(i, urls, false)), authorValidUntil } }
-}
-
 export interface TipsApproval {
   approval: ApprovalOutcome
   /** What happened to the posters of the events the approval made (BR-EVENTO-010 item 4). */
@@ -147,9 +80,12 @@ export interface ParsedDecision extends EventDecision {
 }
 
 /** The body of the approval: the curator's choice per event tip. Out of shape is `null`. */
+/** BR-ROTA-014 item 7: the cap of a package is the database's (`core.tips_pack_max_items()`); a body with more decisions than items is out of shape. */
+const MAX_DECISIONS = 50
+
 export function parseDecisions(value: unknown): ParsedDecision[] | null {
   if (value === undefined) return []
-  if (!Array.isArray(value) || value.length > 50) return null
+  if (!Array.isArray(value) || value.length > MAX_DECISIONS) return null
   const out: ParsedDecision[] = []
   for (const d of value) {
     if (!isDoc(d) || !isUuid(d.itemRef) || typeof d.linkVenue !== 'boolean') return null
@@ -193,8 +129,6 @@ export async function approveTipsRevision(
   const posters = decided.ok && after.ok ? await copyEventPosters(db, store, decided.data, after.data) : 'failed'
   return { ok: true, data: { approval: approved.data, posters } }
 }
-
-const itemsOf = (doc: Record<string, unknown>): Array<Record<string, unknown>> => (Array.isArray(doc.items) ? doc.items.filter(isDoc) : [])
 
 /** The poster of the event the tip made: the first photo of the tip, copied to the public bucket, set as the image when there is none. */
 async function copyEventPosters(db: Db, store: Db, before: Record<string, unknown>, after: Record<string, unknown>): Promise<TipsApproval['posters']> {
