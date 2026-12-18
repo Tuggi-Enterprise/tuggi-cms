@@ -1414,6 +1414,7 @@ test('#1484: import-route-draft in the view takes only the body of contract §13
         importBody(pastedRoute, { ownContent: 'true' }),
         importBody(pastedRoute, { importId: 'abc' }),
         importBody(pastedRoute, { userId: OTHER }),
+        importBody(pastedRoute, { intent: 'offers' }),
         { ownContent: true, source: pastedRoute },
         importBody({ kind: 'text', text: 'x', url: 'https://www.tiktok.com/@a/video/1' }),
         importBody({ kind: 'url', text: 'x' }),
@@ -1438,6 +1439,10 @@ test('#1484: import-route-draft in the view takes only the body of contract §13
         importBody({ kind: 'pdf', pdfBase64: 'JVBERi0xLjQK' }),
         importBody(pastedRoute),
       ])
+      // #1612: the optional intent of the import goes through, and only the three the function knows
+      const tips = await view({ action: 'call_function', session, fn: 'import-route-draft', body: importBody(pastedRoute, { intent: 'tips' }) })
+      assert.equal(tips.status, 200)
+      assert.deepEqual(fns.calls[fns.calls.length - 1]?.body, importBody(pastedRoute, { intent: 'tips' }))
     } finally {
       fns.restore()
     }

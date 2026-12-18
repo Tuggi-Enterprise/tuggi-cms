@@ -195,6 +195,18 @@ async function probe(body: unknown): Promise<Response> {
   return json(200, { provider: forced ?? 'per_network', results });
 }
 
+/**
+ * BR-ROTA-013 item 3.b: the owner of the import is a creator's activation record (`partner.clients.unclaimed`) when
+ * nobody declares the relation for her; then the tips import suggests no offer. Only the tips ask. A read that fails
+ * counts as activation: the safe side is no suggestion.
+ */
+async function withActivation(db: Admin, job: ImportJob): Promise<ImportJob> {
+  if (!job.intent || job.intent === 'route') return job;
+  const { data, error } = await db.schema('partner').from('clients').select('id').eq('owner_user_id', job.userId).eq('unclaimed', true).limit(1);
+  if (error) console.warn(`${TAG} import=${job.importId} activation_read_failed code=${error.code ?? ''}`);
+  return { ...job, activation: error ? true : (data ?? []).length > 0 };
+}
+
 Deno.serve(async (req: Request) => {
   // The Portal calls from the browser (tuggi-places auth-client postImport), like route-preview.
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -244,7 +256,7 @@ Deno.serve(async (req: Request) => {
       return parseClaimRow(data) ?? { error: null };
     },
     startWork: (job) => {
-      const work = runRouteImport(job, pipeline(db, job, apiKey));
+      const work = withActivation(db, job).then((j) => runRouteImport(j, pipeline(db, j, apiKey)));
       if (typeof EdgeRuntime !== 'undefined') EdgeRuntime.waitUntil(work);
     },
   });

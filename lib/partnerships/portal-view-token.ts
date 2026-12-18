@@ -651,12 +651,14 @@ export function portalViewFunctionCall(
   }
   if (fn === 'import-route-draft') {
     // #1484: the shape of §13.11, rebuilt; what the source says (empty, too long, which link) is the function's to judge.
-    if (Object.keys(body).some((k) => k !== 'importId' && k !== 'ownContent' && k !== 'source')) return null
+    if (Object.keys(body).some((k) => k !== 'importId' && k !== 'ownContent' && k !== 'source' && k !== 'intent')) return null
+    // #1612: the optional intent of the import (route, tips or auto); the function judges the rest
+    if (body.intent !== undefined && body.intent !== 'route' && body.intent !== 'tips' && body.intent !== 'auto') return null
     if (!isUuid(body.importId) || body.ownContent !== true || !isObject(body.source)) return null
     const kind = body.source.kind
     const field = kind === 'url' || kind === 'text' || kind === 'pdf' ? IMPORT_SOURCE_FIELD[kind] : null
     if (!field || Object.keys(body.source).some((k) => k !== 'kind' && k !== field) || typeof body.source[field] !== 'string') return null
-    const rebuilt = { importId: (body.importId as string).toLowerCase(), ownContent: true, source: { kind, [field]: body.source[field] } }
+    const rebuilt = { importId: (body.importId as string).toLowerCase(), ownContent: true, source: { kind, [field]: body.source[field] }, ...(body.intent ? { intent: body.intent } : {}) }
     if (new TextEncoder().encode(JSON.stringify(rebuilt)).length > IMPORT_VIEW_BODY_MAX_BYTES) return null
     return { fn, body: rebuilt, fields: ['route_import'] }
   }

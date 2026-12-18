@@ -21,6 +21,7 @@ import { ASSIST_LANGUAGES, isPlainObject, UUID_RE } from './description-assist.t
 import {
   buildTipsResult,
   effectiveKind,
+  IMPORT_INTENTS,
   type ImportIntent,
   TIPS_IMPORT_PROMPT_VERSION,
   validateTips,
@@ -57,6 +58,8 @@ export type ImportSource =
 export interface ImportRequest {
   importId: string;
   source: ImportSource;
+  /** Optional `intent` of the body (portal-roteiros.md section 13.1): absent is the route. */
+  intent?: ImportIntent;
 }
 
 export type RefusalReason = 'empty' | 'too_long' | 'unsupported_url';
@@ -160,6 +163,8 @@ export function parseImportRequest(body: unknown): ParsedRequest {
   if (!isPlainObject(body) || body.ownContent !== true) return invalid();
   if (typeof body.importId !== 'string' || !UUID_RE.test(body.importId)) return invalid();
   const importId = body.importId.toLowerCase();
+  if (body.intent !== undefined && !(typeof body.intent === 'string' && IMPORT_INTENTS.includes(body.intent as ImportIntent))) return invalid();
+  const intent = body.intent as ImportIntent | undefined;
   const src = body.source;
   if (!isPlainObject(src)) return invalid();
   const fields = ['url', 'text', 'pdfBase64'].filter((k) => src[k] !== undefined && src[k] !== null);
@@ -171,7 +176,7 @@ export function parseImportRequest(body: unknown): ParsedRequest {
     const text = value.trim();
     if (!text) return refused('empty');
     if (Array.from(text).length > IMPORT_TEXT_MAX_CHARS) return refused('too_long');
-    return { ok: true, request: { importId, source: { kind: 'text', text } } };
+    return { ok: true, request: { importId, source: { kind: 'text', text }, intent } };
   }
   if (src.kind === 'pdf') {
     if (!value.trim()) return refused('empty');
@@ -180,13 +185,13 @@ export function parseImportRequest(body: unknown): ParsedRequest {
     if (bytes.length === 0) return refused('empty');
     if (bytes.length > IMPORT_PDF_MAX_BYTES) return refused('too_long');
     if (new TextDecoder().decode(bytes.subarray(0, 5)) !== '%PDF-') return invalid();
-    return { ok: true, request: { importId, source: { kind: 'pdf', bytes } } };
+    return { ok: true, request: { importId, source: { kind: 'pdf', bytes }, intent } };
   }
   const url = value.trim();
   if (!url) return refused('empty');
   const known = classifySourceUrl(url);
   if (!known) return refused('unsupported_url');
-  return { ok: true, request: { importId, source: { kind: 'url', ...known } } };
+  return { ok: true, request: { importId, source: { kind: 'url', ...known }, intent } };
 }
 
 // ── the claim and the answer ───────────────────────────────────────────────────────────────────
@@ -235,10 +240,11 @@ export interface ImportJob {
   limits: ImportLimits;
   /**
    * #1612, BR-ROTA-014 item 9: `tips` when the author chose "dicas", `auto` to let the model say; absent is the
-   * route. W3: ligar ao contrato (the request field that carries it is the contract of #1610).
+   * route. It comes from the optional `intent` of the request body (portal-roteiros.md section 13.1).
    */
   intent?: ImportIntent;
-  /** BR-ROTA-013 item 3.b: the creator's activation suggests no offer and leaves out the tip with a sign of publicity. W3: ligar ao contrato. */
+  /** BR-ROTA-013 item 3.b: the creator's activation suggests no offer and leaves out the tip with a sign of publicity.
+   * Set by the Edge Function from the owner's `unclaimed` record, never by the request. */
   activation?: boolean;
 }
 
@@ -284,7 +290,7 @@ export async function handleImportRequest(rawBody: string | null, userId: string
   }
   const parsed = parseImportRequest(body);
   if (!parsed.ok) return { status: parsed.status, body: parsed.body, outcome: parsed.status === 400 ? 'invalid_body' : 'refused' };
-  const { importId, source } = parsed.request;
+  const { importId, source, intent } = parsed.request;
 
   const claim = await deps.claim(userId, {
     importId,
@@ -297,7 +303,7 @@ export async function handleImportRequest(rawBody: string | null, userId: string
 
   if (claim.allowed) {
     if (claim.isNew) {
-      deps.startWork({ userId, importId, source, limits: claim.limits });
+      deps.startWork({ userId, importId, source, limits: claim.limits, intent });
       return { status: 202, body: { importId, state: 'queued' }, outcome: 'started' };
     }
     return { status: 200, body: { importId, state: claim.state ?? 'queued' }, outcome: 'again' };

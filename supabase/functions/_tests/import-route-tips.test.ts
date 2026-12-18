@@ -17,6 +17,7 @@ import {
   ROUTE_IMPORT_PROMPT_VERSION,
   runRouteImport,
 } from '../_shared/route-import.ts';
+import { parseImportRequest } from '../_shared/route-import.ts';
 import { detectPromoSignal, readPromo, TIPS_IMPORT_PROMPT_VERSION, TIPS_MAX, type TipsImportResult } from '../_shared/tips-import.ts';
 
 const CAPTION = [
@@ -103,7 +104,7 @@ Deno.test('BR-ROTA-014 item 9 (#1612): a post of tips returns the package: place
   const { outcome, trail, result } = await run({ intent: 'tips' });
   assertEquals(outcome, 'ready');
   assertEquals(result.kind, 'tips');
-  assertEquals(result.tips.map((t) => [t.position, t.anchor, t.name]), [
+  assertEquals(result.places.map((t) => [t.position, t.anchor, t.name]), [
     [0, 'new_place', 'Restaurante do Gabi'],
     [1, 'event', 'Festival de Verão de Búzios'],
     [2, 'catalog_point', 'Praia da Azeda'],
@@ -114,24 +115,24 @@ Deno.test('BR-ROTA-014 item 9 (#1612): a post of tips returns the package: place
   assertEquals(trail.located[0].map((p) => (p as { name: string }).name), ['Restaurante do Gabi', 'Praia da Azeda'], 'an event is not searched on the map');
   assertEquals(trail.finishes[0].promptVersion, TIPS_IMPORT_PROMPT_VERSION);
   // the city tip waits for the author's city (item 9.b); the event has nothing certain until he fills it in
-  assertEquals(result.tips.filter((t) => t.confirmed).map((t) => t.name), ['Restaurante do Gabi', 'Praia da Azeda']);
+  assertEquals(result.places.filter((t) => t.confirmed).map((t) => t.name), ['Restaurante do Gabi', 'Praia da Azeda']);
 });
 
 Deno.test('BR-ROTA-014 item 9.c (#1612): the sign of coupon becomes a suggestion with the code and the link, no seal; the loose one is its own line', async () => {
   const { result } = await run({ intent: 'tips' });
-  const beach = result.tips.find((t) => t.name === 'Praia da Azeda')!;
+  const beach = result.places.find((t) => t.name === 'Praia da Azeda')!;
   assertEquals(beach.offer_suggestion, { code: 'BUZIOS10', link: 'https://barco.test/buzios', marker: 'Cupom' });
   assert(!('seal' in (beach.offer_suggestion as object)), 'the author picks the seal (BR-B2B-079 item 4.b)');
   assertEquals(result.loose_offers, [{ code: 'VERAO15', link: null, marker: 'Publi' }]);
-  assertEquals(result.tips.find((t) => t.name === 'Restaurante do Gabi')!.offer_suggestion, null);
-  assertEquals(beach.text.includes('BUZIOS10'), true, 'the text stays literal; the author takes the sale out (item 10)');
+  assertEquals(result.places.find((t) => t.name === 'Restaurante do Gabi')!.offer_suggestion, null);
+  assertEquals(beach.description.includes('BUZIOS10'), true, 'the text stays literal; the author takes the sale out (item 10)');
 });
 
 Deno.test('BR-ROTA-013 item 3.b, BR-ROTA-014 item 9.d (#1612): the activation suggests no offer and leaves out the tip with a sign of publicity', async () => {
   const { result } = await run({ intent: 'tips', activation: true });
-  assertEquals(result.tips.map((t) => t.name), ['Restaurante do Gabi', 'Festival de Verão de Búzios', 'Internet']);
+  assertEquals(result.places.map((t) => t.name), ['Restaurante do Gabi', 'Festival de Verão de Búzios', 'Internet']);
   assertEquals(result.loose_offers, []);
-  assert(result.tips.every((t) => t.offer_suggestion === null));
+  assert(result.places.every((t) => t.offer_suggestion === null));
   assertEquals(result.dropped.promo_in_activation, 1);
 });
 
@@ -150,8 +151,8 @@ Deno.test('BR-ROTA-014 item 7 (#1612): the package stops at 50 and the rest stay
   const { outcome, result } = await run({ intent: 'tips', text: names.join('. '), raw: { title: 't', text_language: 'pt-br', looks_like: 'tips', places } });
   assertEquals(outcome, 'ready');
   assertEquals(TIPS_MAX, 50);
-  assertEquals(result.tips.length, 52);
-  assertEquals(result.tips.filter((t) => t.over_cap).map((t) => t.position), [50, 51]);
+  assertEquals(result.places.length, 52);
+  assertEquals(result.places.filter((t) => t.over_cap).map((t) => t.position), [50, 51]);
 });
 
 Deno.test('BR-ROTA-006 item 2.h (#1612): the route is untouched: no intent gives the route result, `auto` follows the model', async () => {
@@ -172,4 +173,30 @@ Deno.test('BR-ROTA-014 item 9 (#1612): the model is asked for the tips only when
   assert(extractionSchemaFor(tips).properties.city_tips !== undefined);
   assert(!buildInstructions(route).includes('city_tips'));
   assert(buildInstructions(tips).includes('city_tips'));
+});
+
+Deno.test('BR-ROTA-014 item 9 (#1612): the stored result has what drive.route_import_result_problem reads of a place (name 1..60, description, the two truncation flags, evidence, match)', async () => {
+  const { result } = await run({ intent: 'tips' });
+  assert(result.places.length > 0);
+  for (const p of result.places) {
+    assert(p.name.length >= 1 && p.name.length <= 60);
+    assertEquals(typeof p.description, 'string');
+    assertEquals(typeof p.name_truncated, 'boolean');
+    assertEquals(typeof p.description_truncated, 'boolean');
+    assert(['text', 'caption', 'speech', 'on_screen'].includes(p.evidence));
+    assert(['poi', 'geocoded', 'none'].includes(String(p.match.kind)));
+    assertEquals(p.index, p.position);
+  }
+});
+
+Deno.test('portal-roteiros.md section 13.1 (#1612): the request takes an optional intent, route, tips or auto, and refuses another', () => {
+  const base = { ownContent: true, importId: '3c2a0000-1479-4147-8147-000000001479', source: { kind: 'text', text: 'Praia da Azeda' } };
+  for (const intent of ['route', 'tips', 'auto']) {
+    const r = parseImportRequest({ ...base, intent });
+    assert(r.ok && r.request.intent === intent);
+  }
+  const none = parseImportRequest(base);
+  assert(none.ok && none.request.intent === undefined);
+  assertEquals(parseImportRequest({ ...base, intent: 'offers' }).ok, false);
+  assertEquals(parseImportRequest({ ...base, intent: 7 }).ok, false);
 });

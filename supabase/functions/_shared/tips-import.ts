@@ -29,6 +29,7 @@ import {
 
 /** `route` is what the import always was; `tips` is the author's choice "dicas" (item 9); `auto` lets the model say. */
 export type ImportIntent = 'route' | 'tips' | 'auto';
+export const IMPORT_INTENTS: readonly ImportIntent[] = ['route', 'tips', 'auto'];
 
 /** The version of the prompt of the tips import; the route keeps `route-import-v2`. */
 export const TIPS_IMPORT_PROMPT_VERSION = 'route-import-tips-v1';
@@ -53,6 +54,8 @@ export interface OfferSuggestion {
 }
 
 export interface TipsImportItem {
+  /** Same as `position`: the route document numbers its places by `index`. */
+  index: number;
   /** The place in the source. The author reorders afterwards; there is no number on a tip. */
   position: number;
   anchor: TipAnchor;
@@ -60,8 +63,8 @@ export interface TipsImportItem {
   name: string;
   name_truncated: boolean;
   /** The passage of the source, literal; empty when the author says nothing (the text is mandatory, BR-ROTA-015 item 2). */
-  text: string;
-  text_truncated: boolean;
+  description: string;
+  description_truncated: boolean;
   locality: string | null;
   admin_area: string | null;
   country_code: string | null;
@@ -82,7 +85,8 @@ export interface TipsImportResult {
   text_language: string | null;
   /** What the model made of the source; with `intent` `tips` it is only information. */
   looks_like: 'route' | 'tips';
-  tips: TipsImportItem[];
+  /** Under the key `places` because that is what `drive.route_import_result_problem` reads (contract portal-roteiros.md section 13.3): each item carries the fields of a route place (`name`, `description`, the two truncation flags, `evidence`, `match`) plus the tip ones. */
+  places: TipsImportItem[];
   /** A sign of publicity or coupon that belongs to no tip: its own line, off until the author registers it. */
   loose_offers: OfferSuggestion[];
   dropped: Record<string, number>;
@@ -257,12 +261,13 @@ export function buildTipsResult(draft: TipsDraft, located: Array<Record<string, 
     // an event is not searched on the map: the author fills in when and where (BR-EVENTO-010)
     const anchor: TipAnchor = isEvent ? 'event' : match.kind === 'poi' ? 'catalog_point' : 'new_place';
     tips.push({
+      index: tips.length,
       position: tips.length,
       anchor,
       name: place.name,
       name_truncated: place.name_truncated,
-      text: place.description,
-      text_truncated: place.description_truncated,
+      description: place.description,
+      description_truncated: place.description_truncated,
       locality: place.locality,
       admin_area: place.admin_area,
       country_code: place.country_code,
@@ -276,12 +281,13 @@ export function buildTipsResult(draft: TipsDraft, located: Array<Record<string, 
   }
   for (const c of draft.cityTips) {
     tips.push({
+      index: tips.length,
       position: tips.length,
       anchor: 'city',
       name: c.title,
       name_truncated: c.titleCut,
-      text: c.text,
-      text_truncated: c.textCut,
+      description: c.text,
+      description_truncated: c.textCut,
       locality: null,
       admin_area: null,
       country_code: null,
@@ -300,7 +306,7 @@ export function buildTipsResult(draft: TipsDraft, located: Array<Record<string, 
     title: draft.title,
     text_language: draft.textLanguage,
     looks_like: draft.lookedLike,
-    tips,
+    places: tips,
     loose_offers: draft.looseOffers,
     dropped: draft.dropped,
   };
