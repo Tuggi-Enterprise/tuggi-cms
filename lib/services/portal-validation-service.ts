@@ -301,13 +301,57 @@ export async function approvePortalSubmission(
   const prefill = buildPlacePrefill(answers)
   if (!prefill) return { ok: false, httpStatus: 422, error: 'nothing_to_prefill' }
 
+  // #1618, BR-B2B-044 item 5: the upgrade is the SAME place changing plan, never a new one.
+  const origin = await resolveUpgradeOrigin(submission, answers)
+  if (!origin.ok) return origin
+
   const claim = await claimApproval(submission.id, now)
   if (claim === 'error') return { ok: false, httpStatus: 503, error: 'claim_failed' }
   if (claim === 'busy') return { ok: false, httpStatus: 409, error: 'approval_in_progress' }
 
-  const outcome = await approveClaimed(submission, answers, prefill, operator, actorUserId, approverCmsUserId)
+  const outcome = await approveClaimed(
+    origin.attractionId ? { ...submission, attraction_id: origin.attractionId } : submission,
+    answers,
+    prefill,
+    operator,
+    actorUserId,
+    approverCmsUserId,
+    origin.attractionId !== null
+  )
   if (!outcome.ok) await releaseApproval(submission.id)
   return outcome
+}
+
+/**
+ * #1618, BR-B2B-044 item 5: the draft of a plan change (Presença to Experiência, from the panel) names the
+ * submission it was born from in `answers.upgrade_of`. The owner's browser writes that key, so it is a claim,
+ * not a fact: it counts only when the named submission belongs to the SAME account and already has its place.
+ * Never inferred from the CNPJ: two places of one CNPJ are two places (BR-B2B-045 item 11.c).
+ *  - no key, or the draft already has `attraction_id`: nothing to resolve;
+ *  - the origin is not the account's, or is this very submission: `422 upgrade_origin_invalid`;
+ *  - the origin has no place yet (still in validation): `409 upgrade_origin_not_approved`, so no second place is
+ *    born. The operator approves the origin first; this one then reuses its place.
+ */
+async function resolveUpgradeOrigin(
+  submission: SubmissionForApproval,
+  answers: PartnerAnswers
+): Promise<{ ok: true; attractionId: string | null } | { ok: false; httpStatus: number; error: string }> {
+  const originId = typeof answers.upgrade_of === 'string' ? answers.upgrade_of.trim() : ''
+  if (!originId || submission.attraction_id) return { ok: true, attractionId: null }
+  if (originId === submission.id || !submission.account_id) return { ok: false, httpStatus: 422, error: 'upgrade_origin_invalid' }
+  const { data, error } = await partner()
+    .from('place_submissions')
+    .select('id, attraction_id, account_id')
+    .eq('id', originId)
+    .maybeSingle()
+  if (error) {
+    console.error('[portal-validation] upgrade origin read failed', error.code)
+    return { ok: false, httpStatus: 503, error: 'lookup_failed' }
+  }
+  const origin = data as { id: string; attraction_id: string | null; account_id: string | null } | null
+  if (!origin || origin.account_id !== submission.account_id) return { ok: false, httpStatus: 422, error: 'upgrade_origin_invalid' }
+  if (!origin.attraction_id) return { ok: false, httpStatus: 409, error: 'upgrade_origin_not_approved' }
+  return { ok: true, attractionId: origin.attraction_id }
 }
 
 async function approveClaimed(
@@ -316,9 +360,18 @@ async function approveClaimed(
   prefill: PlacePrefill,
   operator: SupabaseClient,
   actorUserId: string,
-  approverCmsUserId: string
+  approverCmsUserId: string,
+  /** #1618: `submission.attraction_id` came from the upgrade origin, so the draft itself still has none stored. */
+  inherited = false
 ): Promise<PortalActOutcome> {
   let attractionId = submission.attraction_id
+  if (attractionId && inherited) {
+    const { error: linkError } = await partner().from('place_submissions').update({ attraction_id: attractionId }).eq('id', submission.id)
+    if (linkError) {
+      console.error('[portal-validation] attraction_id not written', attractionId, linkError.code)
+      return { ok: false, httpStatus: 503, error: 'link_failed', attractionId }
+    }
+  }
   if (!attractionId) {
     const created = await createPrefilledPlace(prefill, operator)
     if (created.status === 'failed') return { ok: false, httpStatus: 503, error: created.reason, attractionId: null }

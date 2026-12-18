@@ -77,6 +77,8 @@ export type PortalFieldId =
   | 'representative_cpf'
   | 'referral_source'
   | 'referral_code'
+  // #1618: the submission a plan-change draft was born from (BR-B2B-044 item 5); a claim, checked at the approval.
+  | 'upgrade_of'
   // The path without an address (#933, contract §8.1 and §8.6): the tour guide, and the transfer
   // without a base. Read through `lib/partnerships/partner-kind.ts`.
   | 'has_service_address'
