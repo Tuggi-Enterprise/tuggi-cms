@@ -10,7 +10,9 @@
  *
  *  · `place`         — the place path: a POI, a plan, the triage of BR-B2B-011;
  *  · `guide`         — the tour guide: no POI, a public profile in "Parceiros";
- *  · `referral_only` — the transfer without a base: no POI, no listing, only the QR and the code.
+ *  · `referral_only` — the transfer without a base: no POI, no listing, only the QR and the code;
+ *  · `institutional`  — the Parceiro without a place (accelerator, event, association, benefits club):
+ *    brand, page and gift days, no establishment (BR-B2B-070 item 2, #1621). It is `client_type = 'partner'`.
  *
  * Pure: the screen and the server read it alike.
  */
@@ -18,7 +20,7 @@
 import type { PartnerAnswers } from '@/lib/partner-form/schema'
 import type { ClientType } from '@/types/clients'
 
-export type PartnerKind = 'place' | 'guide' | 'referral_only'
+export type PartnerKind = 'place' | 'guide' | 'referral_only' | 'institutional'
 
 /**
  * `clientType` is the client's `client_type`, when the caller has the client. BR-B2B-066 items 1 and
@@ -32,6 +34,7 @@ export function partnerKindOf(
 ): PartnerKind {
   const category = answers?.category
   if (category === 'tour_guide' || clientType === 'tour_guide') return 'guide'
+  if (clientType === 'partner') return 'institutional'
   if (category === 'transfer' && answers?.has_service_address === 'false') return 'referral_only'
   return 'place'
 }
@@ -57,6 +60,7 @@ export function hasPublicContactConsent(answers: PartnerAnswers | null | undefin
 export function clientTypeOfKind(kind: PartnerKind): ClientType {
   if (kind === 'guide') return 'tour_guide'
   if (kind === 'referral_only') return 'driver'
+  if (kind === 'institutional') return 'partner'
   return 'venue'
 }
 
@@ -66,7 +70,7 @@ export function clientTypeOfKind(kind: PartnerKind): ClientType {
  */
 export function placesTabOf(kind: PartnerKind): 'places' | 'guide' | null {
   if (kind === 'guide') return 'guide'
-  if (kind === 'referral_only') return null
+  if (kind === 'referral_only' || kind === 'institutional') return null
   return 'places'
 }
 

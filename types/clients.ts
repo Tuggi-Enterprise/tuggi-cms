@@ -74,9 +74,9 @@ export type ClientType = (typeof CLIENT_TYPES)[number]
  *
  * This is the OFFERED set, and it is deliberately smaller than the ACCEPTED set above. The
  * distinction is the whole point of the item: *sair da oferta não é sair do `CHECK`*.
- *  · `business`, `partner` — generic, they name no role at all;
+ *  · `business`            — generic, it names no role at all (`partner` came back on 2026-12-18, #1621, as the institutional Parceiro);
  *  · `hotel`               — a subset of `venue` since item 5.
- * The three stay valid in `clients_client_type_check` and in `drive.register_partner_v1`, the
+ * The legacy ones stay valid in `clients_client_type_check` and in `drive.register_partner_v1`, the
  * rows already written stay valid, and NOBODY reclassifies them — reading, display and badge
  * go on accepting the seven.
  *
@@ -90,6 +90,8 @@ export const REGISTRABLE_CLIENT_TYPES = [
   'driver',
   'influencer',
   'creator',
+  // #1621, BR-B2B-070 item 2: the institutional Parceiro, a partner without a place.
+  'partner',
 ] as const satisfies readonly ClientType[]
 
 export type RegistrableClientType = (typeof REGISTRABLE_CLIENT_TYPES)[number]

@@ -56,7 +56,8 @@ const CHECK_CONSTRAINT_VALUES = [
 ]
 
 /** BR-B2B-020, item 8: out of the offer, still accepted by the database, never reclassified. */
-const LEGACY_CLIENT_TYPES = ['business', 'partner', 'hotel']
+// `partner` left this list on 2026-12-18 (#1621): it is the institutional Parceiro, offered again.
+const LEGACY_CLIENT_TYPES = ['business', 'hotel']
 
 test('BR-B2B-020: the CMS vocabulary is exactly the CHECK the database enforces', () => {
   assert.deepEqual([...CLIENT_TYPES], CHECK_CONSTRAINT_VALUES)
@@ -83,8 +84,8 @@ test('#357: a value outside the CHECK is refused before it reaches the database'
 
 // ── Direction 1: what a registration being born may choose (BR-B2B-020, item 8) ──────────────
 
-test('BR-B2B-020: a new registration is offered exactly four types', () => {
-  assert.deepEqual([...REGISTRABLE_CLIENT_TYPES], ['venue', 'driver', 'influencer', 'creator'])
+test('BR-B2B-020: a new registration is offered exactly five types (the institutional Parceiro since #1621)', () => {
+  assert.deepEqual([...REGISTRABLE_CLIENT_TYPES], ['venue', 'driver', 'influencer', 'creator', 'partner'])
 })
 
 test('BR-B2B-020: every offered type is one the database accepts', () => {
@@ -95,7 +96,7 @@ test('BR-B2B-020: every offered type is one the database accepts', () => {
   }
 })
 
-test('BR-B2B-020: no new registration can be born `business`, `partner` or `hotel`', () => {
+test('BR-B2B-020: no new registration can be born `business` or `hotel`', () => {
   // There is no "other" value: whoever does not fit the four is a NEW value, decided and
   // written into the rule before being stored — never one of these three as an escape hatch.
   for (const type of LEGACY_CLIENT_TYPES) {
@@ -113,7 +114,7 @@ test('BR-B2B-020: the default of a new registration is a type the rule still off
 
 // ── Direction 2: what goes on being read, displayed and badged (BR-B2B-020, itens 8 e 9) ─────
 
-test('BR-B2B-020: the three types out of the offer stay valid for reading', () => {
+test('BR-B2B-020: the types out of the offer stay valid for reading', () => {
   // The 10 `business` rows are not a defect, do not migrate, and nobody deduces what their
   // "right" type would be. Refusing them on the reading side breaks the screen that shows them.
   for (const type of LEGACY_CLIENT_TYPES) {
@@ -184,10 +185,10 @@ test('#357: no source file re-declares the client_type default', () => {
   assert.deepEqual(offenders, [], 'the default lives in types/clients.ts and is read from there')
 })
 
-test('BR-B2B-020: the client editor offers the four, not the seven', () => {
+test('BR-B2B-020: the client editor offers the five, not the eight', () => {
   // `\bCLIENT_TYPES\b` does not match inside `REGISTRABLE_CLIENT_TYPES` (the `_` is a word
   // character), so this is red exactly when the `<select>` goes back to mapping the accepted
-  // vocabulary — which would offer `business` and `partner` to a registration being born.
+  // vocabulary — which would offer `business` and `hotel` to a registration being born.
   const source = readFileSync(
     join(REPO_ROOT, 'components/admin/clients/tabs/ProfileTab.tsx'),
     'utf8'
@@ -280,7 +281,7 @@ test('BR-B2B-020: POST /api/admin/clients refuses a type that left the offer', a
   }
 })
 
-test('BR-B2B-020: POST /api/admin/clients accepts the four the rule offers', async () => {
+test('BR-B2B-020: POST /api/admin/clients accepts the five the rule offers', async () => {
   for (const client_type of REGISTRABLE_CLIENT_TYPES) {
     const response = await createClientRequest({ client_type })
 
@@ -297,4 +298,22 @@ test('BR-B2B-020: a client created with no type is born `venue`', async () => {
   assert.equal(response.status, 201)
   assert.equal(service.lastInsert?.client_type, DEFAULT_CLIENT_TYPE)
   assert.equal(service.lastInsert?.client_type, 'venue')
+})
+
+// ── #1621: `partner` is the institutional Parceiro, without a place ─────────────────────────
+
+import { hasNoPlace, partnerKindOf, placesTabOf, clientTypeOfKind } from '@/lib/partnerships/partner-kind'
+
+test('BR-B2B-070 item 2: `partner` is offered, and it is a partner without a place', () => {
+  assert.equal(isRegistrableClientType('partner'), true)
+  const kind = partnerKindOf(null, 'partner')
+  assert.equal(kind, 'institutional')
+  assert.equal(hasNoPlace(kind), true, 'no establishment is asked of the Parceiro')
+  assert.equal(placesTabOf(kind), null, 'no Locais tab on the record')
+  assert.equal(clientTypeOfKind(kind), 'partner')
+})
+
+test('BR-B2B-070 item 2: a `venue` keeps the place path', () => {
+  assert.equal(hasNoPlace(partnerKindOf(null, 'venue')), false)
+  assert.equal(placesTabOf(partnerKindOf(null, 'venue')), 'places')
 })
