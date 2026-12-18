@@ -7,6 +7,9 @@ import assert from 'node:assert/strict'
 import {
   alertsOf,
   approvalSummary,
+  eventPosterPath,
+  tuggiOfferProblem,
+  type NewTuggiOffer,
   canApprovePackage,
   categoryOf,
   destinationOf,
@@ -17,7 +20,6 @@ import {
   type CreatorEvent,
   type ReviewTip,
 } from '../../lib/tips/tips'
-import { unwiredGateway } from '../../lib/tips/tips-gateway'
 
 const tip = (over: Partial<ReviewTip>): ReviewTip => ({
   id: 't', anchor: 'new_place', name: 'Praia', text: 'x', photoUrls: [], alreadyPoi: false, event: null, offer: null, photoFlagged: false, ...over,
@@ -25,9 +27,9 @@ const tip = (over: Partial<ReviewTip>): ReviewTip => ({
 const event: CreatorEvent = {
   name: 'Festival de Verão', photoUrl: null, startsAt: '2027-01-14T20:00:00-03:00', endsAt: '2027-01-16T23:00:00-03:00', isFree: false,
   priceMin: 50, priceMax: 120, currency: 'BRL', ticketUrl: 'https://tickets.test/x', whatsapp: '+5522999990000',
-  host: { kind: 'new', latitude: -22.7, longitude: -41.9 }, similarEventName: null,
+  host: { kind: 'new', latitude: -22.7, longitude: -41.9 }, similarEventName: null, similarEvents: [], decision: { linkVenue: true, existingEventId: null },
 }
-const offer = { title: '10% no passeio', seal: 'paid_partnership' as const, owner: '@ana' }
+const offer = { title: '10% no passeio', seal: 'paid_partnership' as const, owner: '@ana', contact: { code: null, link: null, phone: null, whatsapp: null } }
 
 test('BR-ROTA-014 item 6 (#1612): the category comes from the anchor, and the offer wins over the others', () => {
   assert.equal(categoryOf(tip({ anchor: 'catalog_point' })), 'places')
@@ -78,8 +80,37 @@ test('BR-B2B-079 item 7 (#1612): an offer of the Tuggi cannot promise hours, pas
   assert.equal(offerPromisesAccess('10% de desconto no eSIM da Airalo'), false)
 })
 
-test('#1612: before the W3 every read and write answers not_wired, never a made-up success', async () => {
-  for (const call of [unwiredGateway.listQueue(), unwiredGateway.approve('x'), unwiredGateway.listPackages({ search: '', state: 'all', withOffer: false }), unwiredGateway.listTuggiOffers()]) {
-    assert.deepEqual(await call, { ok: false, error: 'not_wired' })
-  }
+test('BR-EVENTO-010 item 5 (#1612): the destination is what the database says the approval does, and the activation account makes no event', () => {
+  assert.equal(destinationOf(tip({ anchor: 'event', event, outcome: 'becomes_event' })), 'event_new')
+  assert.equal(destinationOf(tip({ anchor: 'event', event, outcome: 'updates_event' })), 'event_updates')
+  assert.equal(destinationOf(tip({ anchor: 'event', event, outcome: 'no_event' })), 'event_none')
+  assert.equal(destinationOf(tip({ anchor: 'new_place', offer, outcome: 'stays_marked' })), 'stays_marked')
+})
+
+const base: NewTuggiOffer = {
+  name: 'eSIM Airalo', benefit: '10% no primeiro eSIM com o código do Tuggi', seal: 'affiliate', redeem: 'spoken_code', code: 'TUGGI10',
+  link: '', phone: '', whatsapp: '', instruction: 'Digite o código ao pagar.', validUntil: null,
+}
+
+test('BR-B2B-079 items 4.b, 6 and 7, BR-B2B-080 item 2 (#1612): the form of an offer of the Tuggi applies the rules of core.offer_input', () => {
+  assert.equal(tuggiOfferProblem(base), null)
+  assert.deepEqual(tuggiOfferProblem({ ...base, seal: null }), { field: 'seal', problem: 'required' }, 'the seal has no default')
+  assert.deepEqual(tuggiOfferProblem({ ...base, name: 'x'.repeat(61) }), { field: 'name', problem: 'too_long' })
+  assert.deepEqual(tuggiOfferProblem({ ...base, benefit: 'x'.repeat(141) }), { field: 'benefit', problem: 'too_long' })
+  assert.deepEqual(tuggiOfferProblem({ ...base, benefit: '1 hora grátis no Tuggi' }), { field: 'benefit', problem: 'blocked' })
+  assert.deepEqual(tuggiOfferProblem({ ...base, instruction: 'x'.repeat(160) }), null, '160 is the limit')
+  assert.deepEqual(tuggiOfferProblem({ ...base, instruction: 'x'.repeat(161) }), { field: 'instruction', problem: 'too_long' })
+  assert.deepEqual(tuggiOfferProblem({ ...base, code: '' }), { field: 'code', problem: 'required' }, 'the code goes with the spoken code')
+  assert.deepEqual(tuggiOfferProblem({ ...base, redeem: 'link', link: 'http://x.test' }), { field: 'link', problem: 'format' }, 'https only')
+  assert.equal(tuggiOfferProblem({ ...base, redeem: 'link', link: 'https://airalo.test/tuggi' }), null)
+  assert.deepEqual(tuggiOfferProblem({ ...base, redeem: 'call', phone: '22999990000' }), { field: 'phone', problem: 'format' }, 'E.164')
+  assert.equal(tuggiOfferProblem({ ...base, redeem: 'whatsapp', whatsapp: '+55 (22) 99999-0000' }), null)
+})
+
+test('BR-EVENTO-010 item 4 (#1612): the poster goes to its own folder in the public bucket, only from a diary photo', () => {
+  const ev = '0a1b2c3d-0000-4000-8000-00000000aaaa'
+  const photo = '11111111-2222-4333-8444-555555555555'
+  assert.equal(eventPosterPath(ev, `u/d/${photo}.JPG`), `event-posters/${ev}/${photo}.jpg`)
+  assert.equal(eventPosterPath(ev, 'u/d/capa.jpg'), null)
+  assert.equal(eventPosterPath('../x', `u/d/${photo}.jpg`), null)
 })

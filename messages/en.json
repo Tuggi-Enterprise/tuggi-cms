@@ -3673,7 +3673,9 @@
           "stays_marked": "Stays as a marked position only",
           "event_new": "Becomes a Tuggi event",
           "city_tip": "City tip",
-          "offer_alone": "Offer alone"
+          "offer_alone": "Offer alone",
+          "event_updates": "Updates the event it already made",
+          "event_none": "Makes no event (activation account)"
         },
         "offerAlone": "Offer in the package",
         "advertising": "Advertising",
@@ -3718,7 +3720,22 @@
           "earnNote": "If the creator earns from this ticket, the link is an offer with a seal, not the event link.",
           "pastEnd": "The end date has passed.",
           "beforeStart": "The end is before the start.",
-          "approveNote": "Approving the package approves this event too. It becomes a Tuggi event, with the photo and details the creator provided."
+          "approveNote": "Approving the package approves this event too. It becomes a Tuggi event, with the photo and details the creator provided.",
+          "hostChoice": "Host",
+          "linkVenue": "Tie to the suggested place: {name}",
+          "sameAs": "Is it an event the catalog already has?",
+          "sameAsNone": "No, make a new event",
+          "sameAsOption": "Same one: {name}"
+        },
+        "alreadyDecided": "This version was already decided. Refresh the list.",
+        "approvedPosterFailed": "Package approved, but the poster of an event was not copied. Tell the team.",
+        "offerContact": {
+          "title": "How the person redeems",
+          "link": "Link",
+          "phone": "Phone",
+          "whatsapp": "WhatsApp",
+          "code": "Code",
+          "hint": "Check that the link and the numbers belong to whoever offers. A swapped link or number is the commonest scam."
         }
       },
       "offers": {
@@ -3726,19 +3743,19 @@
         "lead": "Coupons and services from Tuggi itself, to attach to tip packages.",
         "create": "New offer",
         "name": "What the person gets",
-        "nameHint": "One line, with the condition included.",
+        "nameHint": "Up to 60 characters.",
         "redeem": "How to use",
         "redeemWay": {
-          "code": "Code",
           "link": "Link",
-          "app": "In the app"
+          "spoken_code": "Spoken code",
+          "call": "Call",
+          "whatsapp": "WhatsApp"
         },
         "instruction": "Short instruction",
-        "instructionHint": "Translated automatically into the reader’s language.",
+        "instructionHint": "Up to 160 characters. Translated automatically into the reader’s language.",
         "validUntil": "Valid until",
         "noEnd": "No end date",
         "seal": "Seal",
-        "sealFixed": "The seal is always “Own service”: the offer is Tuggi’s.",
         "inPackages": "In packages",
         "active": "Active",
         "retiredState": "Taken down",
@@ -3749,7 +3766,42 @@
         "blocked": "The offer can’t promise Tuggi hours, passes, subscriptions or access.",
         "tooLong": "Up to {max} characters.",
         "retire": "Take down",
-        "retired": "{name} was taken down."
+        "retired": "{name} was taken down.",
+        "nameLabel": "Offer name",
+        "benefitHint": "One line, with the condition included. Up to 140 characters.",
+        "code": "Code",
+        "codeHint": "Up to 40 characters.",
+        "link": "Link",
+        "linkHint": "Full address, starting with https://.",
+        "phone": "Phone",
+        "phoneHint": "With the country code, like +5522999990000.",
+        "whatsapp": "WhatsApp",
+        "whatsappHint": "With the country code, like +5522999990000.",
+        "format": {
+          "link": "Use an address that starts with https://.",
+          "phone": "Use the format +5522999990000.",
+          "whatsapp": "Use the format +5522999990000.",
+          "code": "Check the code."
+        },
+        "required": "Fill in this field.",
+        "invalid": "The server refused a field. Check and try again.",
+        "contact": "How to redeem",
+        "sealChoose": "Choose the seal",
+        "sealHint": "Affiliate if Tuggi earns a commission on the sale; own service if the offer is Tuggi’s.",
+        "queue": {
+          "title": "Offers waiting for approval",
+          "empty": "No offers waiting.",
+          "failed": "Could not load the offers waiting.",
+          "owner": "Who offers",
+          "submitted": "Sent",
+          "review": "Review",
+          "dialogTitle": "Offer: {name}",
+          "approve": "Approve offer",
+          "reject": "Refuse offer",
+          "reasonLabel": "Reason, for whoever registered it to read",
+          "approved": "{name} was approved.",
+          "rejected": "{name} was refused. Whoever registered it sees the reason."
+        }
       }
     }
   },

@@ -14,12 +14,16 @@ import { CalendarDays, CheckCircle, ExternalLink, Info, Megaphone, MapPin, Messa
 import { cn } from '@/lib/utils'
 import { SAVE_ACTION, SECTION_CARD, SECTION_TITLE, SECONDARY_ACTION } from '@/components/ui/page-shell'
 import { RejectForm } from '@/components/admin/route-review/RejectForm'
+import { OfferContact } from './OfferContact'
+import type { EventChoice } from '@/lib/tips/tips-gateway'
 import {
   approvalSummary,
   canApprovePackage,
   categoryOf,
   destinationOf,
   eventEndProblem,
+  DEFAULT_EVENT_DECISION,
+  type EventDecision,
   whatsappHref,
   type CreatorEvent,
   type ReviewTip,
@@ -31,6 +35,8 @@ const DESTINATION_CLASS = {
   becomes_poi: 'bg-green-100 text-green-800',
   stays_marked: 'bg-amber-100 text-amber-900',
   event_new: 'bg-purple-100 text-purple-900',
+  event_updates: 'bg-purple-100 text-purple-900',
+  event_none: 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
   city_tip: 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
   offer_alone: 'bg-gray-900 text-white',
 } as const
@@ -39,7 +45,7 @@ export interface TipsReviewProps {
   item: TipsQueueItem
   busy: boolean
   notice: string | null
-  onApprove: () => void
+  onApprove: (choices: EventChoice[]) => void
   onReject: (reason: string) => void
 }
 
@@ -54,11 +60,13 @@ function OfferBox({ tip }: { tip: ReviewTip }) {
       </p>
       <p className="mt-1 text-gray-800 dark:text-gray-200">{tip.offer.title}</p>
       <p className="text-xs text-gray-600 dark:text-gray-400">{t('review.offerOwner', { owner: tip.offer.owner })}</p>
+      <OfferContact contact={tip.offer.contact} className="mt-2" />
+      <p className="mt-1 text-[11px] text-gray-600 dark:text-gray-400">{t('review.offerContact.hint')}</p>
     </div>
   )
 }
 
-function EventBox({ tip, event, checked, onCheck }: { tip: ReviewTip; event: CreatorEvent; checked: boolean; onCheck: () => void }) {
+function EventBox({ tip, event, checked, onCheck, decision, onDecide }: { tip: ReviewTip; event: CreatorEvent; checked: boolean; onCheck: () => void; decision: EventDecision; onDecide: (d: EventDecision) => void }) {
   const t = useTranslations('Pages.Tips')
   const format = useFormatter()
   const when = (iso: string) => format.dateTime(new Date(iso), { dateStyle: 'medium', timeStyle: 'short' })
@@ -127,10 +135,31 @@ function EventBox({ tip, event, checked, onCheck }: { tip: ReviewTip; event: Cre
             <span className="text-xs text-gray-500">{t('review.event.none')}</span>
           )}
         </dd>
-        {event.similarEventName && (
+        {event.similarEvents.length > 0 && (
           <>
             <dt className="text-xs text-gray-600 dark:text-gray-400">{t('review.event.similar')}</dt>
-            <dd className="text-amber-900 dark:text-amber-300">{event.similarEventName}</dd>
+            <dd className="text-amber-900 dark:text-amber-300">
+              <select
+                aria-label={t('review.event.sameAs')}
+                value={decision.existingEventId ?? ''}
+                onChange={(e) => onDecide({ ...decision, existingEventId: e.target.value || null })}
+                className="rounded-lg border border-gray-300 px-2 py-1 text-sm dark:border-gray-700 dark:bg-gray-900"
+              >
+                <option value="">{t('review.event.sameAsNone')}</option>
+                {event.similarEvents.map((s) => <option key={s.id} value={s.id}>{t('review.event.sameAsOption', { name: s.name })}</option>)}
+              </select>
+            </dd>
+          </>
+        )}
+        {event.host.kind === 'catalog' && !decision.existingEventId && (
+          <>
+            <dt className="text-xs text-gray-600 dark:text-gray-400">{t('review.event.hostChoice')}</dt>
+            <dd>
+              <label className="inline-flex items-center gap-1 text-xs font-semibold">
+                <input type="checkbox" checked={decision.linkVenue} onChange={() => onDecide({ ...decision, linkVenue: !decision.linkVenue })} />
+                {t('review.event.linkVenue', { name: event.host.name })}
+              </label>
+            </dd>
           </>
         )}
       </dl>
@@ -142,6 +171,11 @@ function EventBox({ tip, event, checked, onCheck }: { tip: ReviewTip; event: Cre
 export function TipsReview({ item, busy, notice, onApprove, onReject }: TipsReviewProps) {
   const t = useTranslations('Pages.Tips')
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set())
+  // BR-EVENTO-010 items 4.a and 5.a: what the curator chose per event, from what was decided before
+  const [decisions, setDecisions] = useState<Record<string, EventDecision>>(() =>
+    Object.fromEntries(item.tips.filter((tip) => tip.event).map((tip) => [tip.id, tip.event!.decision])),
+  )
+  const choices: EventChoice[] = item.tips.filter((tip) => tip.event).map((tip) => ({ itemRef: tip.id, ...(decisions[tip.id] ?? DEFAULT_EVENT_DECISION) }))
   const summary = approvalSummary(item.tips)
   const ready = canApprovePackage(item.tips, checked)
   const toggle = (id: string) =>
@@ -186,7 +220,7 @@ export function TipsReview({ item, busy, notice, onApprove, onReject }: TipsRevi
                   </div>
                 )}
                 {dest === 'becomes_poi' && <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">{t('review.newPlaceNote')}</p>}
-                {tip.event && <EventBox tip={tip} event={tip.event} checked={checked.has(tip.id)} onCheck={() => toggle(tip.id)} />}
+                {tip.event && <EventBox tip={tip} event={tip.event} checked={checked.has(tip.id)} onCheck={() => toggle(tip.id)} decision={decisions[tip.id] ?? DEFAULT_EVENT_DECISION} onDecide={(d) => setDecisions((prev) => ({ ...prev, [tip.id]: d }))} />}
                 <OfferBox tip={tip} />
               </li>
             )
@@ -199,7 +233,7 @@ export function TipsReview({ item, busy, notice, onApprove, onReject }: TipsRevi
       <section aria-labelledby="tr-decision" className={cn(SECTION_CARD, 'grid gap-4 lg:grid-cols-2')}>
         <h3 id="tr-decision" className="sr-only">{t('review.decision')}</h3>
         <div className="space-y-2">
-          <button type="button" onClick={onApprove} disabled={busy || !ready} className={SAVE_ACTION}>
+          <button type="button" onClick={() => onApprove(choices)} disabled={busy || !ready} className={SAVE_ACTION}>
             <CheckCircle className="h-4 w-4" aria-hidden="true" /> {t('review.approve')}
           </button>
           {!ready && <p className="flex items-center gap-1 text-xs text-amber-900 dark:text-amber-300"><ShieldCheck size={12} aria-hidden /> {t('review.event.checkFirst')}</p>}

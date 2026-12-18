@@ -20,11 +20,12 @@ import {
 import { ReviewDrawer } from '@/components/admin/route-review/RouteReviewPageContent'
 import { TipsReview } from './TipsReview'
 import { alertsOf, approvalSummary, type TipsQueueItem } from '@/lib/tips/tips'
-import { unwiredGateway, type TipsError, type TipsGateway } from '@/lib/tips/tips-gateway'
+import { httpTipsGateway } from '@/lib/tips/tips-http-gateway'
+import { type EventChoice, type TipsError, type TipsGateway } from '@/lib/tips/tips-gateway'
 
 const ALERT_CLASS = { offer: 'bg-gray-900 text-white', event: 'bg-purple-100 text-purple-900', photo: 'bg-red-100 text-red-800' } as const
 
-export function TipsReviewPageContent({ gateway = unwiredGateway }: { gateway?: TipsGateway }) {
+export function TipsReviewPageContent({ gateway = httpTipsGateway }: { gateway?: TipsGateway }) {
   const t = useTranslations('Pages.Tips')
   const format = useFormatter()
   const [items, setItems] = useState<TipsQueueItem[]>([])
@@ -47,19 +48,19 @@ export function TipsReviewPageContent({ gateway = unwiredGateway }: { gateway?: 
 
   const item = items.find((i) => i.revisionId === selected) ?? null
 
-  const decide = async (run: () => ReturnType<TipsGateway['approve']>, doneKey: 'review.approved' | 'review.rejected') => {
+  const decide = async (run: () => Promise<{ ok: true; data: unknown } | { ok: false; error: TipsError }>, done: (data: unknown) => string) => {
     if (!item) return
     setBusy(true)
     setNotice(null)
     const res = await run()
     setBusy(false)
     if (!res.ok) {
-      setNotice(t('review.failed'))
+      setNotice(res.error === 'already_decided' ? t('review.alreadyDecided') : t('review.failed'))
       return
     }
     setItems((prev) => prev.filter((i) => i.revisionId !== item.revisionId))
     setSelected(null)
-    setNotice(t(doneKey))
+    setNotice(done(res.data))
   }
 
   return (
@@ -150,8 +151,11 @@ export function TipsReviewPageContent({ gateway = unwiredGateway }: { gateway?: 
             item={item}
             busy={busy}
             notice={notice}
-            onApprove={() => void decide(() => gateway.approve(item.revisionId), 'review.approved')}
-            onReject={(reason) => void decide(() => gateway.reject(item.revisionId, reason), 'review.rejected')}
+            onApprove={(choices: EventChoice[]) => void decide(
+              () => gateway.approve(item.revisionId, choices),
+              (data) => t((data as { posters?: string } | null)?.posters === 'failed' ? 'review.approvedPosterFailed' : 'review.approved'),
+            )}
+            onReject={(reason) => void decide(() => gateway.reject(item.revisionId, reason), () => t('review.rejected'))}
           />
         </ReviewDrawer>
       )}

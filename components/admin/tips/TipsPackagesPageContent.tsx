@@ -17,13 +17,14 @@ import {
   STATUS_PILL, TABLE_ROW, TOOLBAR, TOOLBAR_COUNT, TOOLBAR_LABEL, TOOLBAR_ROW,
 } from '@/components/ui/page-shell'
 import type { PackageState, TipsPackageRow } from '@/lib/tips/tips'
-import { unwiredGateway, type PackagesFilter, type TipsError, type TipsGateway } from '@/lib/tips/tips-gateway'
+import { httpTipsGateway } from '@/lib/tips/tips-http-gateway'
+import { type PackagesFilter, type TipsError, type TipsGateway } from '@/lib/tips/tips-gateway'
 
 const STATES: PackageState[] = ['draft', 'in_review', 'live', 'paused', 'rejected', 'removed']
 const PILL: Record<PackageState, keyof typeof STATUS_PILL> = { draft: 'off', in_review: 'pending', live: 'on', paused: 'scheduled', rejected: 'failed', removed: 'off' }
 const LINK = 'inline-flex items-center rounded-lg px-2 py-1 text-xs font-semibold text-primary-800 underline hover:bg-gray-100 dark:text-tuggi-blue dark:hover:bg-gray-800'
 
-export function TipsPackagesPageContent({ gateway = unwiredGateway }: { gateway?: TipsGateway }) {
+export function TipsPackagesPageContent({ gateway = httpTipsGateway }: { gateway?: TipsGateway }) {
   const t = useTranslations('Pages.Tips')
   const [filter, setFilter] = useState<PackagesFilter>({ search: '', state: 'all', withOffer: false })
   const [rows, setRows] = useState<TipsPackageRow[]>([])

@@ -3661,7 +3661,9 @@
           "stays_marked": "Queda solo con la posición marcada",
           "event_new": "Se vuelve evento de Tuggi",
           "city_tip": "Consejo de la ciudad",
-          "offer_alone": "Oferta sola"
+          "offer_alone": "Oferta sola",
+          "event_updates": "Actualiza el evento que ya creó",
+          "event_none": "No crea evento (cuenta de activación)"
         },
         "offerAlone": "Oferta en el paquete",
         "advertising": "Publicidad",
@@ -3706,27 +3708,42 @@
           "earnNote": "Si el creador gana con esta entrada, el enlace es una oferta con sello, no el enlace del evento.",
           "pastEnd": "La fecha de fin ya pasó.",
           "beforeStart": "El fin es anterior al inicio.",
-          "approveNote": "Aprobar el paquete aprueba también este evento. Pasa a ser un evento de Tuggi, con la foto y los datos que informó el creador."
+          "approveNote": "Aprobar el paquete aprueba también este evento. Pasa a ser un evento de Tuggi, con la foto y los datos que informó el creador.",
+          "hostChoice": "Anfitrión",
+          "linkVenue": "Vincular al lugar sugerido: {name}",
+          "sameAs": "¿Es un evento que el catálogo ya tiene?",
+          "sameAsNone": "No, crear evento nuevo",
+          "sameAsOption": "Es el mismo: {name}"
+        },
+        "alreadyDecided": "Esta versión ya fue decidida. Actualiza la lista.",
+        "approvedPosterFailed": "Paquete aprobado, pero el cartel de un evento no se copió. Avisa al equipo.",
+        "offerContact": {
+          "title": "Cómo canjea la persona",
+          "link": "Enlace",
+          "phone": "Teléfono",
+          "whatsapp": "WhatsApp",
+          "code": "Código",
+          "hint": "Comprueba que el enlace y los números sean de quien ofrece. Un enlace o número cambiado es la estafa más común."
         }
       },
       "offers": {
         "title": "Ofertas de Tuggi",
         "lead": "Cupones y servicios del propio Tuggi, para vincular a paquetes de consejos.",
         "create": "Nueva oferta",
-        "name": "Qué recibe la persona",
-        "nameHint": "Una línea, con la condición incluida.",
+        "name": "Lo que recibe la persona",
+        "nameHint": "Hasta 60 caracteres.",
         "redeem": "Cómo usar",
         "redeemWay": {
-          "code": "Código",
           "link": "Enlace",
-          "app": "En la app"
+          "spoken_code": "Código dicho",
+          "call": "Llamada",
+          "whatsapp": "WhatsApp"
         },
         "instruction": "Instrucción corta",
-        "instructionHint": "Traducida sola al idioma de quien lee.",
+        "instructionHint": "Hasta 160 caracteres. Se traduce sola al idioma de quien lee.",
         "validUntil": "Válida hasta",
         "noEnd": "Sin fecha",
         "seal": "Sello",
-        "sealFixed": "El sello es siempre “Servicio propio”: la oferta es de Tuggi.",
         "inPackages": "En paquetes",
         "active": "Activa",
         "retiredState": "Dada de baja",
@@ -3737,7 +3754,42 @@
         "blocked": "La oferta no puede prometer horas, pases, suscripciones ni acceso de Tuggi.",
         "tooLong": "Hasta {max} caracteres.",
         "retire": "Dar de baja",
-        "retired": "{name} fue dada de baja."
+        "retired": "{name} fue dada de baja.",
+        "nameLabel": "Nombre de la oferta",
+        "benefitHint": "Una línea, con la condición incluida. Hasta 140 caracteres.",
+        "code": "Código",
+        "codeHint": "Hasta 40 caracteres.",
+        "link": "Enlace",
+        "linkHint": "Dirección completa, que empiece por https://.",
+        "phone": "Teléfono",
+        "phoneHint": "Con el prefijo del país, como +5522999990000.",
+        "whatsapp": "WhatsApp",
+        "whatsappHint": "Con el prefijo del país, como +5522999990000.",
+        "format": {
+          "link": "Usa una dirección que empiece por https://.",
+          "phone": "Usa el formato +5522999990000.",
+          "whatsapp": "Usa el formato +5522999990000.",
+          "code": "Revisa el código."
+        },
+        "required": "Rellena este campo.",
+        "invalid": "El servidor rechazó un campo. Revísalo e inténtalo de nuevo.",
+        "contact": "Cómo canjear",
+        "sealChoose": "Elige el sello",
+        "sealHint": "Afiliado si Tuggi gana comisión por la venta; servicio propio si la oferta es de Tuggi.",
+        "queue": {
+          "title": "Ofertas esperando aprobación",
+          "empty": "Ninguna oferta esperando.",
+          "failed": "No se pudieron cargar las ofertas en espera.",
+          "owner": "Quien ofrece",
+          "submitted": "Enviada",
+          "review": "Revisar",
+          "dialogTitle": "Oferta: {name}",
+          "approve": "Aprobar oferta",
+          "reject": "Rechazar oferta",
+          "reasonLabel": "Motivo, para que lo lea quien la registró",
+          "approved": "{name} fue aprobada.",
+          "rejected": "{name} fue rechazada. Quien la registró ve el motivo."
+        }
       }
     }
   },
