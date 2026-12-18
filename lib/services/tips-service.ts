@@ -118,18 +118,22 @@ export interface RouteEventsReview {
 
 /**
  * BR-ROTA-006 item 2.i: the event stops of a route version, from the same `core.get_tips_revision_v1` that serves the
- * packages. A version without event stops, or a database without the migration of #1623, answers an empty list: the
- * review of the stops it has goes on as before.
+ * packages. A version without event stops answers an empty list, and so does a database without the function
+ * (`PGRST202`, before the migration of #1623). Any other failure is a failure, never "no events": the curator would
+ * approve a version whose event stops he did not see, and the route would lose the extension of its end (BR-ROTA-004
+ * item 3.b). The end the author asked for is read before the filter, so it shows on a route without events too.
  */
-export async function readRouteEvents(db: Db, revisionId: string): Promise<RouteEventsReview> {
-  const read = await readRevisionDoc(db, revisionId)
-  const empty: RouteEventsReview = { events: [], authorValidUntil: null }
-  if (!read.ok) return empty
-  const items = itemsOf(read.data).filter((i) => i.kind === 'event')
-  if (items.length === 0) return empty
+export async function readRouteEvents(db: Db, revisionId: string): Promise<Result<RouteEventsReview>> {
+  const { data, error } = await db.schema('core').rpc('get_tips_revision_v1', { p_revision_id: revisionId })
+  if (error?.code === 'PGRST202') return { ok: true, data: { events: [], authorValidUntil: null } }
+  if (error) return fail(error, 'revision read')
+  if (!isDoc(data)) return { ok: false, status: 404, error: 'not_found' }
+  const until = data.author_valid_until
+  const authorValidUntil = typeof until === 'string' ? until : null
+  const items = itemsOf(data).filter((i) => i.kind === 'event')
+  if (items.length === 0) return { ok: true, data: { events: [], authorValidUntil } }
   const urls = await signPhotos(db, photoKeysOf(items))
-  const until = read.data.author_valid_until
-  return { events: items.map((i) => toReviewTip(i, urls, false)), authorValidUntil: typeof until === 'string' ? until : null }
+  return { ok: true, data: { events: items.map((i) => toReviewTip(i, urls, false)), authorValidUntil } }
 }
 
 export interface TipsApproval {

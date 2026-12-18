@@ -405,15 +405,17 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
         </ol>
       </section>
 
+      {/* BR-ROTA-004 item 3.b: the end the author asked for, with or without event stops */}
+      {detail.authorValidUntil && (
+        <p className={cn(SECTION_CARD, 'text-xs font-semibold text-gray-700 dark:text-gray-300')}>
+          {tEvents('author_end', { when: format.dateTime(new Date(detail.authorValidUntil), { dateStyle: 'medium', timeStyle: 'short' }) })}
+        </p>
+      )}
+
       {events.length > 0 && (
         <section aria-labelledby="rr-events" className={SECTION_CARD}>
           <h3 id="rr-events" className={SECTION_TITLE}>{tEvents('title')}</h3>
           <p className="mb-2 text-xs text-gray-600 dark:text-gray-400">{tEvents('hint')}</p>
-          {detail.authorValidUntil && (
-            <p className="mb-2 text-xs font-semibold text-gray-700 dark:text-gray-300">
-              {tEvents('author_end', { when: format.dateTime(new Date(detail.authorValidUntil), { dateStyle: 'medium', timeStyle: 'short' }) })}
-            </p>
-          )}
           <ul className="divide-y divide-gray-100 dark:divide-gray-800">
             {events.map((tip) => (
               <li key={tip.id} className="p-3">
@@ -453,8 +455,8 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
   )
 }
 
-type ErrorKey = 'already_decided' | 'route_removed' | 'revision_not_found' | 'not_available' | 'reason_required' | 'reason_too_long' | 'generic'
-const KNOWN_ERRORS: ErrorKey[] = ['already_decided', 'route_removed', 'revision_not_found', 'not_available', 'reason_required', 'reason_too_long']
+type ErrorKey = 'already_decided' | 'route_removed' | 'revision_not_found' | 'not_available' | 'events_unavailable' | 'reason_required' | 'reason_too_long' | 'generic'
+const KNOWN_ERRORS: ErrorKey[] = ['already_decided', 'route_removed', 'revision_not_found', 'not_available', 'events_unavailable', 'reason_required', 'reason_too_long']
 const errorKey = (code: unknown): ErrorKey => (KNOWN_ERRORS as unknown[]).includes(code) ? (code as ErrorKey) : 'generic'
 
 export function RouteReviewPageContent() {

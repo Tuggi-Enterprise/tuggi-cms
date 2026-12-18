@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import {
   classifyPublicationError, dateInputToInstant, hasPublicationColumns, instantToDateInput, isUserRoute,
   isLiveRouteStatus, moderationStatus, openReports, parseRoutePublication, reviewQueueIds, routeAvailability,
-  routeBadgeState, routeLink, ROUTE_STATUSES,
+  routeBadgeState, routeLink, ROUTE_STATUSES, completeValidity, needsCurrentValidity, validityBody,
 } from '@/lib/routes/route-publication'
 
 const NOW = new Date('2026-10-18T12:00:00.000Z')
@@ -32,9 +32,9 @@ test('BR-ROTA-003: visibility is public or link_only, nothing else', () => {
   assert.deepEqual(parseRoutePublication({}), { params: {} })
 })
 
-test('BR-ROTA-004: validity travels as a pair; an end on or before the start is refused', () => {
+test('BR-ROTA-004: validity is written whole by the database, the body carries the ends it changed; an end on or before the start is refused', () => {
   const ok = parseRoutePublication({ valid_until: '2026-11-01T00:00:00.000Z' })
-  assert.deepEqual(ok, { params: { p_set_validity: true, p_valid_from: null, p_valid_until: '2026-11-01T00:00:00.000Z' } })
+  assert.deepEqual(ok, { params: { p_set_validity: true, p_valid_until: '2026-11-01T00:00:00.000Z' } })
   assert.deepEqual(
     parseRoutePublication({ valid_from: '2026-11-01T00:00:00Z', valid_until: '2026-11-01T00:00:00Z' }),
     { error: 'validity_invalid' },
@@ -129,4 +129,39 @@ test('BR-ROTA-006 item 6 (#1494): a paused route is still live for the moderatio
   ]
   const reports = ['paused', 'deleted'].map((route_id) => ({ route_id, reason: 'x', created_at: '2026-10-17T00:00:00Z' }))
   assert.deepEqual(reviewQueueIds([], reported, reports), ['paused'])
+})
+
+// ── #1623: changing one end never rewrites the other (BR-ROTA-004 item 3.b, contract 18.3 and 18.6) ──
+
+test('BR-ROTA-004 item 3.b (#1623): changing only the start sends no end, so the end an event extended is not read as an edit', () => {
+  const body = validityBody({ from: '2026-12-01', until: '2026-12-20' }, { from: '2026-12-05', until: '2026-12-20' })
+  assert.ok('valid_from' in body)
+  assert.ok(!('valid_until' in body), 'the end did not change: it does not travel')
+  assert.equal(body.valid_from, dateInputToInstant('2026-12-05', 'start'))
+})
+
+test('BR-ROTA-004 item 3.b (#1623): changing only the end sends no start; changing neither sends nothing', () => {
+  const body = validityBody({ from: '2026-12-01', until: '2026-12-20' }, { from: '2026-12-01', until: '2026-12-25' })
+  assert.ok(!('valid_from' in body))
+  assert.equal(body.valid_until, dateInputToInstant('2026-12-25', 'end'))
+  assert.deepEqual(validityBody({ from: '2026-12-01', until: '2026-12-20' }, { from: '2026-12-01', until: '2026-12-20' }), {})
+  assert.deepEqual(validityBody({ from: '', until: '' }, { from: '', until: '2026-12-25' }).valid_until, dateInputToInstant('2026-12-25', 'end'))
+  assert.equal(validityBody({ from: '2026-12-01', until: '2026-12-20' }, { from: '2026-12-01', until: '' }).valid_until, null, 'clearing the end is a change')
+})
+
+test('BR-ROTA-004 item 3.b (#1623): the API completes the end the body left out with the one the row has, to the microsecond', () => {
+  const current = { valid_from: '2026-12-01T03:00:00+00:00', valid_until: '2026-12-22T14:30:15.123456+00:00' }
+  const parsed = parseRoutePublication({ valid_from: '2026-12-05T03:00:00.000Z' })
+  assert.ok('params' in parsed)
+  assert.ok(needsCurrentValidity(parsed.params))
+  assert.deepEqual(completeValidity(parsed.params, current), {
+    p_set_validity: true, p_valid_from: '2026-12-05T03:00:00.000Z', p_valid_until: current.valid_until,
+  })
+  const endOnly = parseRoutePublication({ valid_until: '2026-12-25T02:59:59.999Z' })
+  assert.ok('params' in endOnly)
+  assert.equal(completeValidity(endOnly.params, current).p_valid_from, current.valid_from)
+  const both = parseRoutePublication({ valid_from: null, valid_until: null })
+  assert.ok('params' in both)
+  assert.ok(!needsCurrentValidity(both.params), 'both ends in the body need no read')
+  assert.deepEqual(completeValidity({ p_visibility: 'public' }, current), { p_visibility: 'public' })
 })

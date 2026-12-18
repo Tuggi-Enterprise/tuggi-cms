@@ -3148,6 +3148,7 @@
         "route_removed": "A rota saiu do ar e esta versão não pode mais ser aprovada.",
         "revision_not_found": "Versão não encontrada.",
         "not_available": "A fila aparece depois que a migração do banco for aplicada.",
+        "events_unavailable": "Não deu para ler as paradas de evento desta versão. Recarregue antes de aprovar.",
         "reason_required": "Escreva o motivo: o autor precisa dele para corrigir.",
         "reason_too_long": "O motivo tem no máximo 1.000 caracteres.",
         "generic": "Não deu certo. Tente de novo."

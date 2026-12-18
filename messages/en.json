@@ -2800,6 +2800,7 @@
         "route_removed": "The route was taken down and this version can no longer be approved.",
         "revision_not_found": "Version not found.",
         "not_available": "The queue shows up once the database migration is applied.",
+        "events_unavailable": "The event stops of this version could not be read. Reload before approving.",
         "reason_required": "Write the reason: the author needs it to fix the route.",
         "reason_too_long": "The reason has at most 1,000 characters.",
         "generic": "That did not work. Try again."

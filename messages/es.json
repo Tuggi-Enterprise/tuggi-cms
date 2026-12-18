@@ -2788,6 +2788,7 @@
         "route_removed": "La ruta salió del aire y esta versión ya no se puede aprobar.",
         "revision_not_found": "Versión no encontrada.",
         "not_available": "La cola aparece cuando se aplique la migración de la base de datos.",
+        "events_unavailable": "No se pudieron leer las paradas de evento de esta versión. Recarga antes de aprobar.",
         "reason_required": "Escribe el motivo: el autor lo necesita para corregir.",
         "reason_too_long": "El motivo tiene como máximo 1.000 caracteres.",
         "generic": "No funcionó. Inténtalo de nuevo."

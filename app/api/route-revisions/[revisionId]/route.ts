@@ -20,6 +20,8 @@ export const GET = withAuth<Params>({ roles: ['admin'] }, async (_req, ctx, auth
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
   if (!result.data) return NextResponse.json({ error: 'revision_not_found' }, { status: 404 })
   // BR-ROTA-006 item 2.i: the event stops, read apart because the stops of the version have no event kind
-  const { events, authorValidUntil } = await readRouteEvents(auth.supabase, revisionId)
-  return NextResponse.json({ ...result.data, events, authorValidUntil })
+  // A failed read is never "no events": the screen cannot approve without them, so the answer is 503 and the curator reloads.
+  const read = await readRouteEvents(auth.supabase, revisionId)
+  if (!read.ok) return NextResponse.json({ error: 'events_unavailable' }, { status: 503 })
+  return NextResponse.json({ ...result.data, events: read.data.events, authorValidUntil: read.data.authorValidUntil })
 })

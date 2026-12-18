@@ -5,12 +5,14 @@
  * Run: npx tsx --import ./tests/api/setup/console-to-stderr.mjs --experimental-test-module-mocks --test tests/api/route-review-events-1623.test.ts
  */
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { createElement, type ComponentProps } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { NextIntlClientProvider } from 'next-intl'
 import ptMessages from '../../messages/pt.json'
-import { approveTipsRevision, parseDecisions, readRouteEvents } from '../../lib/services/tips-service'
+import { approveTipsRevision, parseDecisions, readRouteEvents, type RouteEventsReview } from '../../lib/services/tips-service'
 import { diffRevisions, toRevisionContent, type QueueItem } from '../../lib/routes/route-revisions'
 import { RevisionReview } from '../../components/admin/route-review/RouteReviewPageContent'
 import type { RevisionDetail } from '../../lib/services/route-revision-service'
@@ -64,7 +66,9 @@ const routeDoc = { revision_id: REV, route_kind: 'route', author_valid_until: '2
 
 test('BR-ROTA-006 item 2.i (#1623): the event stops of a route version are read as event tips, with the end of the author', async () => {
   const { db, calls } = fakeDb({ get_tips_revision_v1: routeDoc })
-  const res = await readRouteEvents(db, REV)
+  const read = await readRouteEvents(db, REV)
+  assert.ok(read.ok)
+  const res = read.data
   assert.equal(res.events.length, 1, 'the POI stop is not an event')
   assert.equal(res.events[0].id, EVENT_REF)
   assert.equal(res.events[0].event?.photoUrl, `https://signed.test/${KEY}`)
@@ -75,9 +79,38 @@ test('BR-ROTA-006 item 2.i (#1623): the event stops of a route version are read 
 
 test('BR-ROTA-006 item 2.i (#1623): a database without the function, or a version without events, leaves the review as it was', async () => {
   const missing = fakeDb({}, { get_tips_revision_v1: { code: 'PGRST202' } })
-  assert.deepEqual(await readRouteEvents(missing.db, REV), { events: [], authorValidUntil: null })
+  assert.deepEqual(await readRouteEvents(missing.db, REV), { ok: true, data: { events: [], authorValidUntil: null } })
   const none = fakeDb({ get_tips_revision_v1: { ...routeDoc, items: [routeDoc.items[1]] } })
-  assert.deepEqual(await readRouteEvents(none.db, REV), { events: [], authorValidUntil: null })
+  const read = await readRouteEvents(none.db, REV)
+  assert.ok(read.ok && read.data.events.length === 0)
+})
+
+test('BR-ROTA-004 item 3.b (#1623): the end the author asked for shows on a route without event stops too', async () => {
+  const none = fakeDb({ get_tips_revision_v1: { ...routeDoc, items: [routeDoc.items[1]] } })
+  const read = await readRouteEvents(none.db, REV)
+  assert.ok(read.ok)
+  assert.equal(read.data.authorValidUntil, '2027-01-20T23:00:00Z')
+})
+
+test('BR-ROTA-006 item 2.i (#1623): any failure but the missing function is a failure, never "no events"', async () => {
+  for (const code of ['XX000', '57014', '42501', 'PGRST301']) {
+    const down = fakeDb({}, { get_tips_revision_v1: { code } })
+    const read = await readRouteEvents(down.db, REV)
+    assert.equal(read.ok, false, code)
+  }
+  const notDoc = fakeDb({ get_tips_revision_v1: null })
+  assert.equal((await readRouteEvents(notDoc.db, REV)).ok, false, 'an answer that is not a document is not "no events" either')
+})
+
+test('BR-ROTA-006 item 2.i (#1623): the detail route answers 503 when the events cannot be read, so the screen cannot approve', async () => {
+  const source = readFileSync(join(import.meta.dirname, '../../app/api/route-revisions/[revisionId]/route.ts'), 'utf8')
+  assert.match(source, /if \(!read\.ok\) return NextResponse\.json\(\{ error: 'events_unavailable' \}, \{ status: 503 \}\)/)
+  const screen = readFileSync(join(import.meta.dirname, '../../components/admin/route-review/RouteReviewPageContent.tsx'), 'utf8')
+  assert.match(screen, /KNOWN_ERRORS[^\n]*'events_unavailable'/, 'the screen knows the error and shows its own text, with the retry button')
+  for (const l of ['pt', 'en', 'es']) {
+    const msgs = JSON.parse(readFileSync(join(import.meta.dirname, `../../messages/${l}.json`), 'utf8'))
+    assert.ok(msgs.Pages.RouteReview.errors.events_unavailable, l)
+  }
 })
 
 test('BR-ROTA-006 item 2.i, BR-EVENTO-010 items 4.a and 5.a (#1623): the choice per event is recorded, then the version is approved', async () => {
@@ -106,8 +139,9 @@ const rev = toRevisionContent({
   uncovered_segments: [], filter_flag_reason: null, submitted_at: '2026-12-18T14:05:00Z', travel_mode: 'walk', route_metadata: { source_kind: 'map' }, stops: [],
 })
 
-async function render(withEvents: boolean): Promise<string> {
-  const events = withEvents ? (await readRouteEvents(fakeDb({ get_tips_revision_v1: routeDoc }).db, REV)) : { events: [], authorValidUntil: null }
+async function render(withEvents: boolean, given?: RouteEventsReview): Promise<string> {
+  const read = withEvents ? await readRouteEvents(fakeDb({ get_tips_revision_v1: routeDoc }).db, REV) : null
+  const events = given ?? (read?.ok ? read.data : { events: [], authorValidUntil: null })
   const detail: RevisionDetail = {
     revision: rev, live: null, route: { id: 'x1', slug: null, status: 'pending_review', live_revision_id: null },
     line: [], liveLine: [], diff: diffRevisions(null, rev), photoUrls: {}, nearby: {}, promoted: {}, ...events,
@@ -137,4 +171,13 @@ test('BR-ROTA-006 item 3 (#1623): a version without event stops reads and approv
   const html = await render(false)
   assert.doesNotMatch(text(html), /Paradas de evento/)
   assert.doesNotMatch(html, /<button[^>]*disabled=""[^>]*>[^]*?Aprovar/)
+})
+
+test('BR-ROTA-004 item 3.b (#1623): the screen shows the end the author asked for on a version without event stops', async () => {
+  const none = fakeDb({ get_tips_revision_v1: { ...routeDoc, items: [routeDoc.items[1]] } })
+  const read = await readRouteEvents(none.db, REV)
+  assert.ok(read.ok)
+  const html = await render(false, read.data)
+  assert.match(text(html), /Fim pedido pelo autor/)
+  assert.doesNotMatch(text(html), /Paradas de evento/)
 })

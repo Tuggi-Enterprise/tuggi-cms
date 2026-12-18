@@ -136,7 +136,8 @@ function parseInstant(value: unknown): string | null | 'invalid' {
 /**
  * Reads `visibility`, `slug`, `valid_from` and `valid_until` from a PUT body. A key that is absent
  * stays out (the column keeps its value); a key that is present and malformed is an error, never a
- * silent default. Validity travels as a pair: sending either one writes both (NULL clears).
+ * silent default. `p_set_validity` writes both ends in the database (NULL clears), so a body that carries one
+ * end leaves the other key out here and `completeValidity` fills it with what the row already has.
  */
 export function parseRoutePublication(
   body: Record<string, unknown>,
@@ -160,11 +161,48 @@ export function parseRoutePublication(
     if (from === 'invalid' || until === 'invalid') return { error: 'validity_invalid' }
     if (from && until && Date.parse(until) <= Date.parse(from)) return { error: 'validity_invalid' }
     params.p_set_validity = true
-    params.p_valid_from = from
-    params.p_valid_until = until
+    if (body.valid_from !== undefined) params.p_valid_from = from
+    if (body.valid_until !== undefined) params.p_valid_until = until
   }
 
   return { params }
+}
+
+/**
+ * BR-ROTA-004 item 3.b (#1623): the trigger reads any `valid_until` that differs from the stored one as the curator
+ * editing the end, and that end becomes a ceiling an event no longer extends. Writing the start alone must then send
+ * the end the row already has (writing the same value is not an edit, contract 18.6), and writing the end alone must
+ * keep the start. The ends the body did not carry come from the row, untouched.
+ */
+export function completeValidity(
+  params: PublicationParams,
+  current: { valid_from: string | null; valid_until: string | null },
+): PublicationParams {
+  if (!params.p_set_validity) return params
+  return {
+    ...params,
+    p_valid_from: 'p_valid_from' in params ? params.p_valid_from : current.valid_from,
+    p_valid_until: 'p_valid_until' in params ? params.p_valid_until : current.valid_until,
+  }
+}
+
+/**
+ * The validity keys of the PUT body: each end travels only when its own field changed (BR-ROTA-004 item 3.b, #1623).
+ * `initial` and `now` are the `YYYY-MM-DD` values of the date inputs, empty for no date.
+ */
+export function validityBody(
+  initial: { from: string; until: string },
+  now: { from: string; until: string },
+): { valid_from?: string | null; valid_until?: string | null } {
+  const body: { valid_from?: string | null; valid_until?: string | null } = {}
+  if (now.from !== initial.from) body.valid_from = dateInputToInstant(now.from, 'start')
+  if (now.until !== initial.until) body.valid_until = dateInputToInstant(now.until, 'end')
+  return body
+}
+
+/** True when a validity write carries one end only, so the caller must read the row before `completeValidity`. */
+export function needsCurrentValidity(params: PublicationParams): boolean {
+  return Boolean(params.p_set_validity) && !('p_valid_from' in params && 'p_valid_until' in params)
 }
 
 /**

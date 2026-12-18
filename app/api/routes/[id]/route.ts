@@ -4,7 +4,7 @@ import { withAuth } from '@/lib/auth-middleware'
 import { getSupabaseService } from '@/lib/core/supabase-client'
 import { storedLineToLatLngs } from '@/lib/services/routing/route-geometry'
 import { parseRouteOwnership } from '@/lib/routes/route-ownership'
-import { classifyPublicationError, isUserRoute, parseRoutePublication } from '@/lib/routes/route-publication'
+import { classifyPublicationError, completeValidity, isUserRoute, needsCurrentValidity, parseRoutePublication } from '@/lib/routes/route-publication'
 
 /**
  * PORTÃO (#780): `withAuth({ roles: ['admin', 'client'] })` nos três métodos. Quem chama é o editor
@@ -102,6 +102,14 @@ export const PUT = withAuth<Params>({ roles: ['admin', 'client'] }, async (reque
 
     // Get the authenticated user ID
     const userId = auth.user.id
+
+    // BR-ROTA-004 item 3.b (#1623): one end in the body keeps the other as the row has it; the end sent back unchanged is not an edit
+    if (needsCurrentValidity(publication.params)) {
+      const { data: current, error: currentError } = await (supabaseAuth as any)
+        .schema('core').from('custom_routes').select('valid_from, valid_until').eq('id', id).maybeSingle()
+      if (currentError || !current) throw new Error(`Failed to read route validity: ${currentError?.message ?? 'not found'}`)
+      publication.params = completeValidity(publication.params, current)
+    }
 
     const route = await RouteService.updateRoute(supabaseAuth, id, {
       name: body.name,

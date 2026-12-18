@@ -37,7 +37,7 @@ import { mustRegenerate, storedSnapToRoads } from '@/lib/services/routing/route-
 import { TRAVEL_MODES, type TravelMode, type RoutePartner } from '@/lib/routes/route-ownership'
 import {
   ROUTE_VISIBILITIES, ROUTE_LINK_BASE, dateInputToInstant, hasPublicationColumns, instantToDateInput,
-  isLiveRouteStatus, isUserRoute, isValidRouteSlug, routeBadgeState, routeLink,
+  isLiveRouteStatus, isUserRoute, isValidRouteSlug, routeBadgeState, routeLink, validityBody,
   type ModerationAction, type RouteVisibility,
 } from '@/lib/routes/route-publication'
 import { appUserLabel } from '@/lib/format/user-identity'
@@ -705,10 +705,10 @@ function RouteEditorModalInner({
     if (!pubAvailable) return {}
     const body: Record<string, unknown> = { visibility }
     if (slug !== initialSlug) body.slug = slug
-    if (`${validFrom}|${validUntil}` !== initialValidity) {
-      body.valid_from = dateInputToInstant(validFrom, 'start')
-      body.valid_until = dateInputToInstant(validUntil, 'end')
-    }
+    // BR-ROTA-004 item 3.b (#1623): an end travels only when its own field changed; sending the end after a change of
+    // the start reads as the curator editing it, and the route loses the extension its events give
+    const [initialFrom, initialUntil] = initialValidity.split('|')
+    Object.assign(body, validityBody({ from: initialFrom, until: initialUntil }, { from: validFrom, until: validUntil }))
     return body
   }
 
