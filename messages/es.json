@@ -5101,6 +5101,10 @@
         "city": "Ciudad",
         "state": "Estado / Provincia",
         "country": "País",
+        "portalAccess": {
+          "linked": "Esta cuenta ya está vinculada al portal: el socio entra con su propio correo.",
+          "unlinked": "Para que el socio entre al portal, envíale {address} y pídele que inicie sesión con el correo {email}."
+        },
         "selectCountry": "Seleccionar país...",
         "postalCode": "Código postal"
       },

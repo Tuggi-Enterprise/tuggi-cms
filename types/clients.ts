@@ -159,6 +159,8 @@ export interface Client {
   rejection_reason?: string
   approved_by?: string
   cms_user_id?: string
+  /** The portal account that owns the record (`partner.clients.owner_user_id`); `null` until linked (#1624). */
+  owner_user_id?: string | null
   created_at: string
   updated_at: string
   approved_at?: string

@@ -5118,6 +5118,10 @@
         "city": "City",
         "state": "State / Province",
         "country": "Country",
+        "portalAccess": {
+          "linked": "This account is already linked to the portal: the partner signs in with their own e-mail.",
+          "unlinked": "For the partner to enter the portal, send {address} and ask them to sign in with the e-mail {email}."
+        },
         "selectCountry": "Select country...",
         "postalCode": "Postal code"
       },

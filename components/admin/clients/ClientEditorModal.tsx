@@ -36,6 +36,8 @@ import { AffiliateNetworkSection, TeamTab } from '@/components/admin/clients/tab
 import { AppUsersTab, type AppUserLite } from '@/components/admin/clients/tabs/AppUsersTab'
 import { PlacesTab } from '@/components/admin/clients/tabs/PlacesTab'
 import { GuideProfileTab } from '@/components/admin/clients/tabs/GuideProfileTab'
+import { DEFAULT_PLACES_PORTAL_ORIGIN } from '@/lib/partnerships/acceptance-link'
+import { portalAccessOf } from '@/lib/partnerships/portal-access'
 import { isAppPartnerType, partnerKindOf, placesTabOf, type PartnerKind } from '@/lib/partnerships/partner-kind'
 import { PartnershipTab } from '@/components/admin/clients/tabs/PartnershipTab'
 import { CouponsTab } from '@/components/admin/clients/tabs/CouponsTab'
@@ -99,11 +101,12 @@ function PortalSubmissionsReader({
   onRead,
 }: {
   clientId?: string
-  onRead: (records: ClientPortalRecord[]) => void
+  onRead: (records: ClientPortalRecord[], known: boolean) => void
 }) {
   const { summary } = useClientContract(clientId)
   useEffect(() => {
-    onRead(summary?.portal ?? [])
+    // `known`: the portal read answered. Before it (or after a failure) `[]` does not mean "no submission" (#1624).
+    onRead(summary?.portal ?? [], summary?.portal != null)
   }, [summary, onRead])
   return null
 }
@@ -163,6 +166,11 @@ export function ClientEditorModal({
    * pre-registration. Opened by `?clientId=`, the tab shows the URL's submission or the newest.
    */
   const [portalRecords, setPortalRecords] = useState<ClientPortalRecord[]>([])
+  const [portalKnown, setPortalKnown] = useState(false)
+  const readPortal = useCallback((records: ClientPortalRecord[], known: boolean) => {
+    setPortalRecords(records)
+    setPortalKnown(known)
+  }, [])
   const newestSubmission = useMemo(
     () =>
       [...portalRecords].sort((a, b) => String(b.submittedAt ?? '').localeCompare(String(a.submittedAt ?? '')))[0]
@@ -266,6 +274,7 @@ export function ClientEditorModal({
   const review = validation.review
   // #1184: the guide of the app request has no submission; its `client_type` names the kind.
   const partnerKind = partnerKindOf(review?.answers, client?.client_type)
+  const portalAccess = portalAccessOf(client, DEFAULT_PLACES_PORTAL_ORIGIN)
   const reviewAnswers = review?.answers
   const headerName = useMemo(() => {
     if (preRegistration) return reviewAnswers?.trade_name || tValidation('noTradeName')
@@ -564,7 +573,14 @@ export function ClientEditorModal({
                 {/* Right content area */}
                 <main className="flex-1 overflow-y-auto p-4 lg:p-8">
                 <RecordCacheProvider cache={recordCache}>
-            {clientId ? <PortalSubmissionsReader clientId={clientId} onRead={setPortalRecords} /> : null}
+            {clientId ? <PortalSubmissionsReader clientId={clientId} onRead={readPortal} /> : null}
+            {isEditing && portalKnown && portalRecords.length === 0 && portalAccess ? (
+              <p className="mb-4 text-sm text-gray-600 dark:text-gray-300" data-testid="portal-access">
+                {portalAccess.linked
+                  ? tProfile('fields.portalAccess.linked')
+                  : tProfile('fields.portalAccess.unlinked', { address: portalAccess.address, email: portalAccess.email })}
+              </p>
+            ) : null}
             {activeTab === 'partnership' && (
               <PartnershipTab
                 clientId={clientId}

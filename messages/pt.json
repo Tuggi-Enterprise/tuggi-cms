@@ -5577,6 +5577,10 @@
         "city": "Cidade",
         "state": "Estado / Província",
         "country": "País",
+        "portalAccess": {
+          "linked": "Esta conta já está ligada ao portal: o parceiro entra pelo próprio e-mail.",
+          "unlinked": "Para o parceiro entrar no portal, mande o endereço {address} e peça que entre com o e-mail {email}."
+        },
         "selectCountry": "Selecionar país...",
         "postalCode": "CEP / Código postal"
       },
