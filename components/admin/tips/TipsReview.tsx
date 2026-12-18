@@ -66,7 +66,7 @@ function OfferBox({ tip }: { tip: ReviewTip }) {
   )
 }
 
-function EventBox({ tip, event, checked, onCheck, decision, onDecide }: { tip: ReviewTip; event: CreatorEvent; checked: boolean; onCheck: () => void; decision: EventDecision; onDecide: (d: EventDecision) => void }) {
+export function EventBox({ tip, event, checked, onCheck, decision, onDecide }: { tip: ReviewTip; event: CreatorEvent; checked: boolean; onCheck: () => void; decision: EventDecision; onDecide: (d: EventDecision) => void }) {
   const t = useTranslations('Pages.Tips')
   const format = useFormatter()
   const when = (iso: string) => format.dateTime(new Date(iso), { dateStyle: 'medium', timeStyle: 'short' })

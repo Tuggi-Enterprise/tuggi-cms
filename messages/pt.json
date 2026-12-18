@@ -3130,6 +3130,12 @@
       "approving": "Aprovando…",
       "approved": "Versão aprovada e no ar. A tradução e o áudio foram pedidos.",
       "approved_translation_failed": "Versão aprovada e no ar, mas a tradução não saiu (código {status}). Gere pela aba Idiomas da rota.",
+      "events": {
+        "title": "Paradas de evento",
+        "hint": "Confira o evento como numa dica de evento: o link do ingresso, o WhatsApp do organizador e o anfitrião. Aprovar cria o evento no catálogo.",
+        "author_end": "Fim pedido pelo autor: {when}",
+        "check_first": "Confira o WhatsApp do organizador antes de aprovar."
+      },
       "reject_label": "Motivo da recusa. O autor lê este texto como você escrever.",
       "reject_placeholder": "Diga o que o autor precisa corrigir para enviar de novo.",
       "reject": "Recusar com motivo",
@@ -5215,6 +5221,10 @@
       "valid_from": "De",
       "valid_until": "Até",
       "validity_hint": "Em branco, não expira. Fora da validade, a rota sai da busca, e quem tem o link continua usando.",
+      "effective_end": "Fim em vigor: {when}",
+      "author_end": "Fim pedido pelo autor: {when}",
+      "events_end": "Último evento termina: {when}",
+      "cms_cap": "Fim definido pelo curador: nenhum evento o estende.",
       "validity_error": "A data final vem depois da inicial.",
       "slug_label": "Endereço do link",
       "slug_hint": "Ao mudar, o link antigo continua funcionando.",

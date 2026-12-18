@@ -13,6 +13,7 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import type { ReviewTip } from '@/lib/tips/tips'
 import { getSupabaseService } from '@/lib/core/supabase-client'
 import { storedLineToLatLngs } from '@/lib/services/routing/route-geometry'
 import { calculateDistance } from '@/lib/services/trigger-points-google/utils/calculations'
@@ -130,6 +131,10 @@ export interface RevisionDetail {
   nearby: Record<string, NearbyPoi[]>
   /** Annotations of this version already promoted, annotation id -> POI id. */
   promoted: Record<string, string>
+  /** The event stops of the version (BR-ROTA-006 item 2.i); added by the route that serves the detail. */
+  events?: ReviewTip[]
+  /** The end the author asked for, or `null` (BR-ROTA-004 item 3.b). */
+  authorValidUntil?: string | null
 }
 
 function lineOf(linestring: unknown): LatLng[] {

@@ -2782,6 +2782,12 @@
       "approving": "Approving…",
       "approved": "Version approved and live. Translation and audio were requested.",
       "approved_translation_failed": "Version approved and live, but the translation failed (code {status}). Generate it from the route's Languages tab.",
+      "events": {
+        "title": "Event stops",
+        "hint": "Check the event as on an event tip: the ticket link, the organizer WhatsApp and the host. Approving creates the event in the catalog.",
+        "author_end": "End the author asked for: {when}",
+        "check_first": "Check the organizer WhatsApp before approving."
+      },
       "reject_label": "Reason for refusing. The author reads this text as you write it.",
       "reject_placeholder": "Tell the author what to fix before sending again.",
       "reject": "Refuse with reason",
@@ -4855,6 +4861,10 @@
       "valid_from": "From",
       "valid_until": "Until",
       "validity_hint": "Blank means no expiry. Outside it, the route leaves search, and anyone with the link keeps using it.",
+      "effective_end": "Effective end: {when}",
+      "author_end": "End the author asked for: {when}",
+      "events_end": "Last event ends: {when}",
+      "cms_cap": "End set by the curator: no event extends it.",
       "validity_error": "The end date must be after the start date.",
       "slug_label": "Link address",
       "slug_hint": "If you change it, the old link keeps working.",

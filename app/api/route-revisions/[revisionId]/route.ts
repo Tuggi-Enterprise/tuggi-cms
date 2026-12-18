@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { withAuth } from '@/lib/auth-middleware'
 import { isUuid } from '@/lib/routes/route-revisions'
 import { getRevisionDetail } from '@/lib/services/route-revision-service'
+import { readRouteEvents } from '@/lib/services/tips-service'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,5 +19,7 @@ export const GET = withAuth<Params>({ roles: ['admin'] }, async (_req, ctx, auth
   const result = await getRevisionDetail(auth.supabase, revisionId)
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
   if (!result.data) return NextResponse.json({ error: 'revision_not_found' }, { status: 404 })
-  return NextResponse.json(result.data)
+  // BR-ROTA-006 item 2.i: the event stops, read apart because the stops of the version have no event kind
+  const { events, authorValidUntil } = await readRouteEvents(auth.supabase, revisionId)
+  return NextResponse.json({ ...result.data, events, authorValidUntil })
 })

@@ -26,6 +26,7 @@ import {
   toOfferQueueItem,
   toPackageRow,
   toQueueItem,
+  toReviewTip,
   toTuggiOffer,
 } from '@/lib/tips/tips-mapper'
 import {
@@ -38,6 +39,7 @@ import {
   type NewTuggiOffer,
   type OfferQueueItem,
   type PackageState,
+  type ReviewTip,
   type TipsPackageRow,
   type TipsQueueItem,
   type TuggiOffer,
@@ -105,6 +107,29 @@ export async function listTipsQueue(db: Db): Promise<Result<TipsQueueItem[]>> {
   const revisions = docs.map((d) => (d as { ok: true; data: Record<string, unknown> }).data)
   const urls = await signPhotos(db, photoKeysOf(revisions.flatMap((r) => (Array.isArray(r.items) ? r.items.filter(isDoc) : []))))
   return { ok: true, data: rows.map((r, i) => toQueueItem(r, revisions[i], urls)) }
+}
+
+export interface RouteEventsReview {
+  /** The event stops of the version, as the curator reads an event tip (BR-ROTA-006 item 2.i, BR-EVENTO-010 items 2.d and 4.a). */
+  events: ReviewTip[]
+  /** The end the author asked for, or `null` (BR-ROTA-004 item 3.b). */
+  authorValidUntil: string | null
+}
+
+/**
+ * BR-ROTA-006 item 2.i: the event stops of a route version, from the same `core.get_tips_revision_v1` that serves the
+ * packages. A version without event stops, or a database without the migration of #1623, answers an empty list: the
+ * review of the stops it has goes on as before.
+ */
+export async function readRouteEvents(db: Db, revisionId: string): Promise<RouteEventsReview> {
+  const read = await readRevisionDoc(db, revisionId)
+  const empty: RouteEventsReview = { events: [], authorValidUntil: null }
+  if (!read.ok) return empty
+  const items = itemsOf(read.data).filter((i) => i.kind === 'event')
+  if (items.length === 0) return empty
+  const urls = await signPhotos(db, photoKeysOf(items))
+  const until = read.data.author_valid_until
+  return { events: items.map((i) => toReviewTip(i, urls, false)), authorValidUntil: typeof until === 'string' ? until : null }
 }
 
 export interface TipsApproval {

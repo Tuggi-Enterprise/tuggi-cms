@@ -252,7 +252,8 @@ function RouteEditorModalInner({
           setSlug(route.slug || '')
           setInitialSlug(route.slug || '')
           const from = instantToDateInput(route.valid_from)
-          const until = instantToDateInput(route.valid_until)
+          // BR-ROTA-004 item 3.b: the field is the end of the CMS side; the effective end is shown apart (read only)
+          const until = instantToDateInput(route.cms_valid_until ?? route.valid_until)
           setValidFrom(from)
           setValidUntil(until)
           setInitialValidity(`${from}|${until}`)
@@ -1393,6 +1394,18 @@ function RouteEditorModalInner({
                                 validityInvalid ? 'border-red-500' : 'border-transparent')} />
                           </div>
                         </div>
+                        {initialData && hasPublicationColumns(initialData) && (initialData.author_valid_until || initialData.events_valid_until || initialData.cms_valid_until_edited) && (
+                          <ul className="text-[11px] text-gray-600 dark:text-gray-400 mt-1 space-y-0.5">
+                            {([
+                              ['effective_end', initialData.valid_until],
+                              ['author_end', initialData.author_valid_until],
+                              ['events_end', initialData.events_valid_until],
+                            ] as const).filter(([, v]) => v).map(([key, v]) => (
+                              <li key={key}>{tp(key, { when: new Date(v).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }) })}</li>
+                            ))}
+                            {initialData.cms_valid_until_edited && <li>{tp('cms_cap')}</li>}
+                          </ul>
+                        )}
                         {validityInvalid
                           ? <p id="route-validity-error" className="text-[11px] text-red-700 mt-1">{tp('validity_error')}</p>
                           : <p className="text-[11px] text-gray-500 mt-1">{tp('validity_hint')}</p>}

@@ -68,6 +68,9 @@ import { PromoteForm, type PromoteValues } from './PromoteForm'
 import { RevisionMap } from './RevisionMap'
 import { PlaceDetailsList, RouteGoodFor } from './PlaceDetails'
 import { categoryLabel } from '@/lib/shared/poi-taxonomy'
+import { EventBox } from '@/components/admin/tips/TipsReview'
+import type { EventChoice } from '@/lib/tips/tips-gateway'
+import { canApprovePackage, DEFAULT_EVENT_DECISION, type EventDecision } from '@/lib/tips/tips'
 
 export interface PhotoVerdict {
   key: string
@@ -83,7 +86,7 @@ export interface RevisionReviewProps {
   photoCheck: PhotoCheck
   busy: boolean
   notice: string | null
-  onApprove: () => void
+  onApprove: (choices: EventChoice[]) => void
   onReject: (reason: string) => void
   onPromote: (annotationId: string, values: PromoteValues) => void
 }
@@ -175,6 +178,22 @@ function RouteMeasure({ revision }: { revision: RevisionContent }) {
 export function RevisionReview({ item, detail, photoCheck, busy, notice, onApprove, onReject, onPromote }: RevisionReviewProps) {
   const t = useTranslations('Pages.RouteReview')
   const [promoting, setPromoting] = useState<string | null>(null)
+  // BR-ROTA-006 item 2.i: the curator checks an event stop as an event tip (BR-EVENTO-010 items 2.d and 4.a)
+  const events = detail.events ?? []
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set())
+  const [decisions, setDecisions] = useState<Record<string, EventDecision>>(() =>
+    Object.fromEntries(events.flatMap((e) => (e.event ? [[e.id, e.event.decision]] : []))),
+  )
+  const toggleChecked = (id: string) =>
+    setChecked((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  const choices: EventChoice[] = events.filter((e) => e.event).map((e) => ({ itemRef: e.id, ...(decisions[e.id] ?? DEFAULT_EVENT_DECISION) }))
+  const ready = canApprovePackage(events, checked)
+  const tEvents = useTranslations('Pages.RouteReview.events')
+  const format = useFormatter()
   const { revision, diff } = detail
   const partner = item.author_partner ?? null
   const changeOf = new Map(diff.stops.map((s) => [`${s.kind}:${s.ref}`, s.change]))
@@ -386,6 +405,36 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
         </ol>
       </section>
 
+      {events.length > 0 && (
+        <section aria-labelledby="rr-events" className={SECTION_CARD}>
+          <h3 id="rr-events" className={SECTION_TITLE}>{tEvents('title')}</h3>
+          <p className="mb-2 text-xs text-gray-600 dark:text-gray-400">{tEvents('hint')}</p>
+          {detail.authorValidUntil && (
+            <p className="mb-2 text-xs font-semibold text-gray-700 dark:text-gray-300">
+              {tEvents('author_end', { when: format.dateTime(new Date(detail.authorValidUntil), { dateStyle: 'medium', timeStyle: 'short' }) })}
+            </p>
+          )}
+          <ul className="divide-y divide-gray-100 dark:divide-gray-800">
+            {events.map((tip) => (
+              <li key={tip.id} className="p-3">
+                <p className="text-sm font-semibold text-gray-900 dark:text-white">{tip.name ?? t('no_text')}</p>
+                {tip.text && <p className="mt-1 whitespace-pre-line text-sm text-gray-700 dark:text-gray-300">{tip.text}</p>}
+                {tip.event && (
+                  <EventBox
+                    tip={tip}
+                    event={tip.event}
+                    checked={checked.has(tip.id)}
+                    onCheck={() => toggleChecked(tip.id)}
+                    decision={decisions[tip.id] ?? DEFAULT_EVENT_DECISION}
+                    onDecide={(d) => setDecisions((prev) => ({ ...prev, [tip.id]: d }))}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {notice && (
         <p role="status" className={cn(CARD, 'px-4 py-3 text-sm text-gray-800 dark:text-gray-200')}>{notice}</p>
       )}
@@ -393,9 +442,10 @@ export function RevisionReview({ item, detail, photoCheck, busy, notice, onAppro
       <section aria-labelledby="rr-decision" className={cn(SECTION_CARD, 'grid gap-4 lg:grid-cols-2')}>
         <h3 id="rr-decision" className="sr-only">{t('decision')}</h3>
         <div>
-          <button type="button" onClick={onApprove} disabled={busy} className={SAVE_ACTION}>
+          <button type="button" onClick={() => onApprove(choices)} disabled={busy || !ready} className={SAVE_ACTION}>
             <CheckCircle className="h-4 w-4" aria-hidden="true" /> {busy ? t('approving') : t('approve')}
           </button>
+          {!ready && <p className="mt-2 text-xs text-amber-900 dark:text-amber-300">{tEvents('check_first')}</p>}
         </div>
         <RejectForm busy={busy} onReject={onReject} />
       </section>
@@ -632,7 +682,7 @@ export function RouteReviewPageContent() {
               photoCheck={photoCheck}
               busy={busy}
               notice={notice}
-              onApprove={() => void decide('approve')}
+              onApprove={(choices) => void decide('approve', choices.length > 0 ? { decisions: choices } : undefined)}
               onReject={(reason) => void decide('reject', { reason })}
               onPromote={(id, values) => void promote(id, values)}
             />

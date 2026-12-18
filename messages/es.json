@@ -2770,6 +2770,12 @@
       "approving": "Aprobando…",
       "approved": "Versión aprobada y en el aire. Se pidieron la traducción y el audio.",
       "approved_translation_failed": "Versión aprobada y en el aire, pero la traducción falló (código {status}). Genérala desde la pestaña Idiomas de la ruta.",
+      "events": {
+        "title": "Paradas de evento",
+        "hint": "Revisa el evento como en un consejo de evento: el enlace de la entrada, el WhatsApp del organizador y el anfitrión. Aprobar crea el evento en el catálogo.",
+        "author_end": "Fin pedido por el autor: {when}",
+        "check_first": "Revisa el WhatsApp del organizador antes de aprobar."
+      },
       "reject_label": "Motivo del rechazo. El autor lee este texto tal como lo escribas.",
       "reject_placeholder": "Dile al autor qué debe corregir para enviar de nuevo.",
       "reject": "Rechazar con motivo",
@@ -4838,6 +4844,10 @@
       "valid_from": "Desde",
       "valid_until": "Hasta",
       "validity_hint": "En blanco, no vence. Fuera de la vigencia, la ruta sale de la búsqueda y quien tiene el enlace sigue usándola.",
+      "effective_end": "Fin vigente: {when}",
+      "author_end": "Fin pedido por el autor: {when}",
+      "events_end": "El último evento termina: {when}",
+      "cms_cap": "Fin definido por el curador: ningún evento lo extiende.",
       "validity_error": "La fecha final debe ser posterior a la inicial.",
       "slug_label": "Dirección del enlace",
       "slug_hint": "Si lo cambias, el enlace anterior sigue funcionando.",
